@@ -49,7 +49,9 @@ from omnipush.server.auth import (
     apply_settings_update,
     mask_channel_instance,
     mask_settings_dict,
+    parse_token_and_target,
     resolve_configured_api_key,
+    resolve_target_routing,
     restore_masked_channel_config,
     verify_api_auth,
 )
@@ -70,10 +72,12 @@ def _parse_csv_list(raw: Optional[str]) -> Optional[List[str]]:
 
 
 class PushAPIRequest(BaseModel):
-    """REST JSON payload for `POST /api/v1/push` (accepts `content` or alias `message`)."""
+    """REST JSON payload for `POST /api/v1/push` (accepts `content` or alias `message`, plus optional body `token`/`api_key`)."""
 
     model_config = ConfigDict(extra="ignore")
 
+    token: Optional[str] = None
+    api_key: Optional[str] = None
     title: str = "有新推送消息"
     content: str
     format: MessageFormat = MessageFormat.MARKDOWN
@@ -478,11 +482,85 @@ def create_app(
 
     # --- Push Dispatch Endpoints ---
 
-    @protected.post("/api/v1/push", response_model=PushDispatchReport, tags=["push"])
-    async def rest_push(
-        payload: PushAPIRequest, request: Request
-    ) -> PushDispatchReport:
+    async def _parse_push_api_request(request: Request) -> PushAPIRequest:
+        content_type = request.headers.get("content-type", "").lower()
+        raw_bytes = await request.body()
+        raw_dict: Dict[str, Any] = {k: v for k, v in request.query_params.items()}
+
+        if raw_bytes:
+            raw_text = raw_bytes.decode("utf-8", errors="replace").strip()
+            if "application/json" in content_type or raw_text.startswith("{"):
+                try:
+                    parsed = json.loads(raw_text)
+                except json.JSONDecodeError as exc:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"Invalid JSON payload: {exc}",
+                    ) from exc
+                if not isinstance(parsed, dict):
+                    raise HTTPException(
+                        status_code=422,
+                        detail="JSON body must be an object.",
+                    )
+                raw_dict.update(parsed)
+            elif "multipart/form-data" in content_type:
+                form = await request.form()
+                for k, v in form.items():
+                    if isinstance(v, str):
+                        raw_dict[k] = v
+            else:
+                qs = urllib.parse.parse_qs(raw_text, keep_blank_values=True)
+                for k, vals in qs.items():
+                    raw_dict[k] = vals[0] if len(vals) == 1 else vals
+
+        try:
+            return PushAPIRequest.model_validate(raw_dict)
+        except ValidationError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=exc.errors(),
+            ) from exc
+
+    @protected.post(
+        "/api/v1/push",
+        response_model=PushDispatchReport,
+        tags=["push"],
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": PushAPIRequest.model_json_schema()
+                    },
+                    "application/x-www-form-urlencoded": {
+                        "schema": PushAPIRequest.model_json_schema()
+                    },
+                },
+            }
+        },
+    )
+    async def rest_push(request: Request) -> PushDispatchReport:
+        payload = await _parse_push_api_request(request)
         eng: OmniPushEngine = request.app.state.engine
+        st: OmniPushStorage = request.app.state.storage
+
+        effective_profile = payload.profile
+        effective_channels = payload.channels
+        if not effective_profile and not effective_channels:
+            target = getattr(request.state, "auth_target", None)
+            if not target:
+                inline_tok = payload.token or payload.api_key
+                if inline_tok and "@" in inline_tok:
+                    _, target = parse_token_and_target(
+                        inline_tok,
+                        resolve_configured_api_key(st),
+                        bypass_auth=True,
+                    )
+            if target:
+                effective_profile, effective_channels = resolve_target_routing(
+                    target, st
+                )
+
         msg = PushMessage(
             title=payload.title,
             content=payload.content,
@@ -490,8 +568,8 @@ def create_app(
             level=payload.level,
             url=payload.url,
             tags=payload.tags,
-            channels=payload.channels,
-            profile=payload.profile,
+            channels=effective_channels,
+            profile=effective_profile,
             extra=payload.extra,
             analyze=payload.analyze,
             source=payload.source or "rest_api",
@@ -511,6 +589,15 @@ def create_app(
         analyze: bool,
     ) -> PushDispatchReport:
         eng: OmniPushEngine = request.app.state.engine
+        st: OmniPushStorage = request.app.state.storage
+        parsed_channels = _parse_csv_list(channels)
+        effective_profile = profile
+        if not effective_profile and not parsed_channels:
+            auth_target = getattr(request.state, "auth_target", None)
+            if auth_target:
+                effective_profile, parsed_channels = resolve_target_routing(
+                    auth_target, st
+                )
         msg = PushMessage(
             title=title,
             content=message,
@@ -518,8 +605,8 @@ def create_app(
             level=level,
             url=url,
             tags=_parse_csv_list(tags) or [],
-            channels=_parse_csv_list(channels),
-            profile=profile,
+            channels=parsed_channels,
+            profile=effective_profile,
             analyze=analyze,
             source="bark_url",
         )
@@ -1235,12 +1322,22 @@ def create_app(
         if not isinstance(body, dict):
             body = {"content": body}
 
+        parsed_channels = _parse_csv_list(channels)
+        effective_profile = profile
+        if not effective_profile and not parsed_channels:
+            auth_target = getattr(request.state, "auth_target", None)
+            if auth_target:
+                st: OmniPushStorage = request.app.state.storage
+                effective_profile, parsed_channels = resolve_target_routing(
+                    auth_target, st
+                )
+
         msg = normalize_inbound_webhook(
             provider=provider,
             payload=body,
             headers=request.headers,
-            channels=_parse_csv_list(channels),
-            profile=profile,
+            channels=parsed_channels,
+            profile=effective_profile,
         )
         report = await eng.dispatch(msg)
         return {
@@ -1387,9 +1484,11 @@ def create_app(
             },
         )
 
+    from omnipush.server.compat import mount_compat_routes
     from omnipush.web import mount_web_console
 
     app.include_router(protected)
     mount_mcp_routes(app, mcp_server=resolved_mcp)
     mount_web_console(app)
+    mount_compat_routes(app)
     return app

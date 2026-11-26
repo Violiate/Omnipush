@@ -172,6 +172,7 @@
     channelSearch: "",
     pgCodeTab: "python",
     webhookProvider: "github",
+    compatProtocol: "serverchan",
     mcpClient: "claude_desktop",
     mcpTransport: "stdio",
     approvalStatusFilter: "",
@@ -1803,6 +1804,7 @@
 
     updatePlaygroundSnippets();
     updateWebhookGuide();
+    updateCompatGuide();
   }
 
   function collectPlaygroundPayload() {
@@ -1841,6 +1843,9 @@
     const p = collectPlaygroundPayload();
     const origin = window.location.origin;
     const apiKey = getSessionApiKey();
+    const hasConfiguredKey = Boolean(state.settings && state.settings.api_key);
+    const bodyToken = apiKey || (hasConfiguredKey ? "你的API密钥" : "");
+    const payloadWithToken = bodyToken ? Object.assign({ token: bodyToken }, p) : p;
 
     if (state.pgCodeTab === "python") {
       const pyContent = JSON.stringify(p.content);
@@ -1854,25 +1859,26 @@
         '    level="' + p.level + '",\n' +
         "    desktop_toast_enabled=True,  # 或传入 feishu_token / bark_token / ntfy_topic\n" +
         ")\n\n" +
-        "# 方式二：调用本地/远程 OmniPush 网关 REST API\n" +
+        "# 方式二：调用本地/远程 OmniPush 网关 REST API（免写 Auth Header，直接在 JSON 传 token 即可）\n" +
         "import httpx\n\n" +
         'resp = httpx.post(\n    "' + origin + '/api/v1/push",\n' +
-        (apiKey ? '    headers={"Authorization": "Bearer ' + apiKey + '"},\n' : "") +
-        "    json=" + JSON.stringify(p, null, 4) + "\n)\n" +
+        "    json=" + JSON.stringify(payloadWithToken, null, 4) + "\n)\n" +
         "print(resp.json())";
       return;
     }
 
     if (state.pgCodeTab === "curl") {
-      const authFlag = apiKey ? ' \\\n  -H "Authorization: Bearer ' + apiKey + '"' : "";
-      const bodyStr = JSON.stringify(p, null, 2).replace(/'/g, "'\\''");
+      const bodyStr = JSON.stringify(payloadWithToken, null, 2).replace(/'/g, "'\\''");
+      const hintLine = bodyToken
+        ? ""
+        : '# 若开启了远程网关密码，直接在下方 JSON 里加一行 "token": "你的密钥" 即可（免写 Header）\n';
       codeEl.textContent =
+        hintLine +
         'curl -X POST "' +
         origin +
         '/api/v1/push" \\\n' +
-        '  -H "Content-Type: application/json"' +
-        authFlag +
-        " \\\n  -d '" +
+        '  -H "Content-Type: application/json" \\\n' +
+        "  -d '" +
         bodyStr +
         "'";
       return;
@@ -1886,7 +1892,7 @@
     if (p.channels && p.channels.length) qs.set("channels", p.channels.join(","));
     if (p.url) qs.set("url", p.url);
     if (p.analyze) qs.set("analyze", "true");
-    if (apiKey) qs.set("api_key", apiKey);
+    if (bodyToken) qs.set("token", bodyToken);
     const queryStr = qs.toString() ? "?" + qs.toString() : "";
     const barkUrl =
       origin +
@@ -1950,6 +1956,136 @@
       guides[provider] +
       "\n\n# 示例入站 JSON 负载预览：\n" +
       JSON.stringify(sample.body, null, 2);
+  }
+
+  function getCompatSpec(proto) {
+    const baseUrl =
+      (state.settings && state.settings.public_base_url
+        ? String(state.settings.public_base_url).replace(/\/+$/, "")
+        : "") || window.location.origin;
+    const rawKey =
+      getSessionApiKey() ||
+      (state.settings && state.settings.api_key ? "你的API密钥" : "local");
+    const prof = $("pg-profile") ? $("pg-profile").value : "";
+    const tokenExpr = prof ? rawKey + "@" + prof : rawKey;
+    const tipSuffix =
+      "\n\n# 💡 定向分流小技巧：把密钥写成 `密钥@路由组名` 或 `密钥@渠道名`（本机免密可直接写 `@feishu` 或 `local@ops`），\n" +
+      "#    就算老软件没有选渠道的输入框，也能精准指定走哪条路线！";
+
+    const specs = {
+      serverchan: {
+        copyUrl: baseUrl + "/" + tokenExpr + ".send",
+        simPath: "/" + encodeURIComponent(tokenExpr) + ".send",
+        simBody: { title: "方糖兼容接管测试", desp: "老项目无需改代码，换个域名直接推全渠道！", tags: "compat|serverchan" },
+        guide:
+          "# 【方糖 Server酱 Turbo / 经典版 / Server酱³ (SC³) 无缝替换】\n" +
+          "# 原官方地址: https://sctapi.ftqq.com/SCTxxx.send  或  https://xxx.push.ft07.com/send/sctpxxx.send\n" +
+          "# 替换为本软件: " + baseUrl + "/" + tokenExpr + ".send  （也支持 " + baseUrl + "/send/" + tokenExpr + ".send）\n" +
+          "# 原样伪装返回: {\"code\": 0, \"message\": \"success\", \"data\": {\"errno\": 0, ...}}\n\n" +
+          'curl -X POST "' + baseUrl + "/" + tokenExpr + '.send" \\\n' +
+          '  -d "title=NAS备份完成&desp=今日快照已同步完成"' +
+          tipSuffix,
+      },
+      pushplus: {
+        copyUrl: baseUrl + "/send",
+        simPath: "/send",
+        simBody: { token: tokenExpr, title: "PushPlus 兼容接管测试", content: "<b>HTML/Markdown</b> 自动识别转发成功！", template: "html" },
+        guide:
+          "# 【PushPlus (推送加) 无缝替换】\n" +
+          "# 原官方地址: http://www.pushplus.plus/send\n" +
+          "# 替换为本软件: " + baseUrl + "/send  （或 " + baseUrl + "/compat/pushplus/send）\n" +
+          "# 老软件里的 token 框填: " + tokenExpr + " （本机免密时保留原假 token 也能直接通；传 topic 若同名路由组存在会自动匹配）\n" +
+          "# 原样伪装返回: {\"code\": 200, \"msg\": \"请求成功\", \"data\": \"msg_xxx\"}\n\n" +
+          'curl -X POST "' + baseUrl + '/send" -H "Content-Type: application/json" \\\n' +
+          "  -d '" + JSON.stringify({ token: tokenExpr, title: "签到脚本跑完啦", content: "全部账号签到成功", template: "markdown" }) + "'" +
+          tipSuffix,
+      },
+      bark: {
+        copyUrl: baseUrl + "/bark/" + tokenExpr,
+        simPath: "/bark/push",
+        simBody: { device_key: tokenExpr, title: "Bark 自建服务端兼容测试", body: "支持 V1 路径与 V2 JSON 及 critical 级别映射！", level: "timeSensitive" },
+        guide:
+          "# 【Bark 自建服务器地址无缝替换（支持 V1 URL 路径 & V2 /push JSON）】\n" +
+          "# 1) 若老软件让你填「Bark 服务器地址」+「Bark Key」分开填：\n" +
+          "#    服务器地址填: " + baseUrl + "/bark   （或直接填根地址 " + baseUrl + "）\n" +
+          "#    Bark Key 填: " + tokenExpr + "\n" +
+          "# 2) 若老软件让你填包含 Key 的前缀链接：\n" +
+          "#    直接填: " + baseUrl + "/bark/" + tokenExpr + "\n" +
+          "# 自动把 Bark 的 critical 转为最高紧急穿透级别、group 自动匹配同名路由组！\n" +
+          "# 原样伪装返回: {\"code\": 200, \"message\": \"success\", \"timestamp\": ...}\n\n" +
+          'curl "' + baseUrl + "/bark/" + tokenExpr + '/编译已完成/所有单元测试通过?level=timeSensitive"' +
+          tipSuffix,
+      },
+      dingtalk: {
+        copyUrl: baseUrl + "/robot/send?access_token=" + tokenExpr,
+        simPath: "/robot/send?access_token=" + encodeURIComponent(tokenExpr),
+        simBody: { msgtype: "markdown", markdown: { title: "钉钉伪装接管测试", text: "### 告警恢复\n- 节点负载已回落正常范围" } },
+        guide:
+          "# 【钉钉群机器人 Webhook 无缝替换（适合群晖 / 1Panel / 宝塔 / 各类监控）】\n" +
+          "# 原官方地址: https://oapi.dingtalk.com/robot/send?access_token=xxx\n" +
+          "# 替换为本软件: " + baseUrl + "/robot/send?access_token=" + tokenExpr + "\n" +
+          "# 自动解析 text / markdown / actionCard / link，无需加签即可转发到你配置的全部渠道（如 Bark/飞书/TG）！\n" +
+          "# 原样伪装返回: {\"errcode\": 0, \"errmsg\": \"ok\"}" +
+          tipSuffix,
+      },
+      wecom: {
+        copyUrl: baseUrl + "/cgi-bin/webhook/send?key=" + tokenExpr,
+        simPath: "/cgi-bin/webhook/send?key=" + encodeURIComponent(tokenExpr),
+        simBody: { msgtype: "markdown", markdown: { content: "# 企微伪装接管测试\n> 磁盘空间巡检正常" } },
+        guide:
+          "# 【企业微信群机器人 Webhook 无缝替换】\n" +
+          "# 原官方地址: https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx\n" +
+          "# 替换为本软件: " + baseUrl + "/cgi-bin/webhook/send?key=" + tokenExpr + "\n" +
+          "# 自动解析 text / markdown / news 图文卡片！\n" +
+          "# 原样伪装返回: {\"errcode\": 0, \"errmsg\": \"ok\"}" +
+          tipSuffix,
+      },
+      feishu: {
+        copyUrl: baseUrl + "/open-apis/bot/v2/hook/" + tokenExpr,
+        simPath: "/open-apis/bot/v2/hook/" + encodeURIComponent(tokenExpr),
+        simBody: { msg_type: "text", content: { text: "飞书机器人 Webhook 伪装接管测试成功！" } },
+        guide:
+          "# 【飞书群机器人 Webhook 无缝替换】\n" +
+          "# 原官方地址: https://open.feishu.cn/open-apis/bot/v2/hook/xxx\n" +
+          "# 替换为本软件: " + baseUrl + "/open-apis/bot/v2/hook/" + tokenExpr + "\n" +
+          "# 自动提炼 text / post 富文本 / interactive 交互卡片的标题与正文！\n" +
+          "# 原样伪装返回: {\"code\": 0, \"msg\": \"success\", \"StatusCode\": 0, \"StatusMessage\": \"success\"}" +
+          tipSuffix,
+      },
+      telegram: {
+        copyUrl: baseUrl + "/bot" + tokenExpr + "/sendMessage",
+        simPath: "/bot" + encodeURIComponent(tokenExpr) + "/sendMessage",
+        simBody: { chat_id: 10001, text: "Telegram Bot API 反代接管测试成功（国内免翻墙直转国内渠道）！" },
+        guide:
+          "# 【Telegram Bot API 反代模式无缝接管（免代理把国外软件 TG 通知转回国内）】\n" +
+          "# 原官方地址: https://api.telegram.org/bot<TOKEN>/sendMessage\n" +
+          "# 1) 若软件支持填「自定义 Telegram API 反代域名 / Host」: 直接填 " + baseUrl + "\n" +
+          "#    Bot Token 填: " + tokenExpr + " （也支持填 123456:" + tokenExpr + " 格式，chat_id 随便填数字或填路由组名）\n" +
+          "# 2) 若软件直接调完整接口网址: 填 " + baseUrl + "/bot" + tokenExpr + "/sendMessage\n" +
+          "# 原样伪装返回: {\"ok\": true, \"result\": {\"message_id\": 1, ...}}" +
+          tipSuffix,
+      },
+      gotify: {
+        copyUrl: baseUrl + "/message?token=" + tokenExpr,
+        simPath: "/message?token=" + encodeURIComponent(tokenExpr),
+        simBody: { title: "Gotify 伪装接管测试", message: "priority>=8 自动升级为最高紧急级别！", priority: 6 },
+        guide:
+          "# 【Gotify 服务端无缝替换】\n" +
+          "# Gotify Server URL 填: " + baseUrl + "\n" +
+          "# App Token 填: " + tokenExpr + " （同时兼容 ?token= 与 Header X-Gotify-Key）\n" +
+          "# 自动将 priority >= 8 映射为 CRITICAL 紧急穿透告警，priority >= 5 映射为 WARNING！\n" +
+          "# 原样伪装返回: {\"id\": 1, \"appid\": 1, \"title\": ..., \"message\": ..., \"priority\": ...}" +
+          tipSuffix,
+      },
+    };
+    return specs[proto] || specs.serverchan;
+  }
+
+  function updateCompatGuide() {
+    if (!$("compat-url-display") || !$("compat-guide-code")) return;
+    const spec = getCompatSpec(state.compatProtocol);
+    $("compat-url-display").value = spec.copyUrl;
+    $("compat-guide-code").textContent = spec.guide;
   }
 
   function renderDispatchReportCard(rep) {
@@ -2729,10 +2865,12 @@
           el.addEventListener("input", function () {
             updatePlaygroundSnippets();
             updateWebhookGuide();
+            updateCompatGuide();
           });
           el.addEventListener("change", function () {
             updatePlaygroundSnippets();
             updateWebhookGuide();
+            updateCompatGuide();
           });
         }
       }
@@ -2834,6 +2972,41 @@
         showToast("模拟 Webhook 失败: " + err.message, "error");
       }
     });
+
+    // Legacy Protocol Disguise Compatibility controls
+    document.querySelectorAll("#compat-protocol-tabs .seg-tab").forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        document.querySelectorAll("#compat-protocol-tabs .seg-tab").forEach(function (t) {
+          t.classList.remove("active");
+        });
+        tab.classList.add("active");
+        state.compatProtocol = tab.getAttribute("data-compat");
+        updateCompatGuide();
+      });
+    });
+    if ($("btn-copy-compat-url")) {
+      $("btn-copy-compat-url").addEventListener("click", function () {
+        copyText($("compat-url-display").value, "兼容替换地址");
+      });
+    }
+    if ($("btn-sim-compat")) {
+      $("btn-sim-compat").addEventListener("click", async function () {
+        const spec = getCompatSpec(state.compatProtocol);
+        try {
+          const res = await apiFetch(spec.simPath, {
+            method: "POST",
+            body: spec.simBody,
+          });
+          showToast(
+            "协议兼容测试成功！返回原生回执: " + JSON.stringify(res).slice(0, 90),
+            "success"
+          );
+          await loadDashboardStats();
+        } catch (err) {
+          showToast("协议兼容测试失败: " + err.message, "error");
+        }
+      });
+    }
 
     // AI Agent controls
     document.querySelectorAll("[data-llm-preset]").forEach(function (btn) {

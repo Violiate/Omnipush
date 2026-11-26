@@ -416,6 +416,37 @@
               </div>
             </div>
           </div>
+
+          <div class="card" style="margin-top:16px;">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">🔄 老项目零改代码兼容接入（直接替换推送地址）</h2>
+                <p class="card-desc">已有脚本、NAS（群晖/飞牛）、面板（1Panel/宝塔/青龙）或现成软件只支持固定推送平台？不用改任何代码，直接把它的推送地址换成下面本软件地址即可无缝接管并原样返回官方成功状态码！还支持 `密钥@路由组或渠道` 语法定向分流。</p>
+              </div>
+            </div>
+            <div class="code-toolbar">
+              <div class="segmented-tabs" id="compat-protocol-tabs" style="flex-wrap:wrap;">
+                <button type="button" class="seg-tab active" data-compat="serverchan">方糖 Server酱 / SC³</button>
+                <button type="button" class="seg-tab" data-compat="pushplus">PushPlus (推送加)</button>
+                <button type="button" class="seg-tab" data-compat="bark">Bark 自建服务端</button>
+                <button type="button" class="seg-tab" data-compat="dingtalk">钉钉机器人</button>
+                <button type="button" class="seg-tab" data-compat="wecom">企微机器人</button>
+                <button type="button" class="seg-tab" data-compat="feishu">飞书机器人</button>
+                <button type="button" class="seg-tab" data-compat="telegram">Telegram 反代</button>
+                <button type="button" class="seg-tab" data-compat="gotify">Gotify 服务</button>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn btn-sm" id="btn-copy-compat-url">📋 一键复制替换地址</button>
+                <button type="button" class="btn btn-sm btn-primary" id="btn-sim-compat">⚡ 发送兼容协议测试</button>
+              </div>
+            </div>
+            <div class="form-group" style="margin-bottom:10px;">
+              <input type="text" class="input mono" id="compat-url-display" readonly />
+            </div>
+            <div class="code-box">
+              <pre id="compat-guide-code"></pre>
+            </div>
+          </div>
         </section>
 
         <!-- 5. AI AGENT VIEW -->

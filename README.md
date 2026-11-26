@@ -19,7 +19,7 @@
 3. [重点讲透：AI Agent 到底用在哪？“双向审批”到底是谁审谁？](#三重点讲透ai-agent-到底用在哪双向审批到底是谁审谁)
 4. [桌面客户端是怎么实现的？（两种打开方式）](#四桌面客户端是怎么实现的两种打开方式)
 5. [手把手快速上手教程](#五手把手快速上手教程)
-6. [平时怎么调用它发消息？（五种调用方式）](#六平时怎么调用它发消息五种调用方式)
+6. [平时怎么调用它发消息？（六种调用方式）](#六平时怎么调用它发消息六种调用方式)
 7. [怎么接入 Cursor / Claude Code 等 AI 客户端（MCP 配置）](#七怎么接入-cursor--claude-code-等-ai-客户端mcp-配置)
 8. [支持的全部 20 种推送渠道参数表](#八支持的全部-20-种推送渠道参数表)
 9. [代码目录结构说明（方便二次开发）](#九代码目录结构说明方便二次开发)
@@ -236,9 +236,9 @@ python -m omnipush serve --host 0.0.0.0 --port 8765
 
 ---
 
-## 六、平时怎么调用它发消息？（五种调用方式）
+## 六、平时怎么调用它发消息？（六种调用方式）
 
-配好渠道之后，你有 **5 种方式** 可以随时发消息（在桌面端的 **「推送实验室 & Webhooks」** 页面里，你填好内容它也会自动帮你生成下面这些复制即用的代码）：
+配好渠道之后，你有 **6 种方式** 可以随时发消息（在桌面端的 **「推送实验室 & Webhooks」** 页面里，你填好内容它也会自动帮你生成下面这些复制即用的代码与替换网址）：
 
 ### 方式 1：浏览器或 curl 一行网址直接发（最省事，类似 Bark）
 
@@ -251,19 +251,19 @@ curl "http://127.0.0.1:8765/push/爬虫跑完了/一共抓取了3500条数据"
 # 也可以加上严重级别、指定只发某个渠道、或者让 AI 顺便分析一下：
 curl "http://127.0.0.1:8765/push/数据库连接超时/重试3次均失败?level=error&analyze=true"
 
-# 如果是从外网远程调用且设了 API Key，在后面拼上 api_key 参数即可：
-curl "http://你的IP:8765/push/服务器报警/CPU占用99%25?level=critical&api_key=你的密钥"
+# 如果是从外网远程调用且设了 API Key，在后面拼上 token（或 api_key）参数即可：
+curl "http://你的IP:8765/push/服务器报警/CPU占用99%25?level=critical&token=你的密钥"
 ```
 
 ### 方式 2：发标准的 HTTP POST 请求（适合任何编程语言调用）
 
-不管是 Node.js、Go、Java、C# 还是 Python，往 `/api/v1/push` 发一个 JSON 即可：
+不管是 Node.js、Go、Java、C# 还是 Python，往 `/api/v1/push` 发一个 JSON 即可。不需要专门拼长长的请求头（Header），需要验证密码时直接在 `-d` 的 JSON 里传一行 `"token"` 就行：
 
 ```bash
 curl -X POST "http://127.0.0.1:8765/api/v1/push" \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer 你的密钥(本机免密可不传)" \
   -d '{
+    "token": "你的密钥(本机免密可不填)",
     "title": "每日账单核对完成",
     "content": "### 核对结果\n- 成功笔数：128\n- 异常笔数：0",
     "level": "success",
@@ -273,7 +273,10 @@ curl -X POST "http://127.0.0.1:8765/api/v1/push" \
   }'
 ```
 
+*(注：除了在 JSON 或普通表单里直接传 `token`，软件也同时兼容网址末尾拼 `?token=你的密钥`，或者传统的 `-H "Authorization: Bearer 你的密钥"` / `-H "X-API-Key: 你的密钥"` 传参，哪种顺手用哪种。)*
+
 常用字段说明：
+- `token`（也可以写成 `api_key`）：可选，网关访问密码（本机默认免密可不传；还支持写成 `你的密钥@路由组名` 顺带指定投递路线）。
 - `title`：消息标题（不传默认“有新推送消息”）。
 - `content`（也可以写成 `message`）：消息正文，支持 Markdown 语法。
 - `level`：严重级别，可选 `debug`、`info`（默认）、`success`、`warning`、`error`、`critical`（最高级别，可穿透夜间免打扰）。
@@ -330,7 +333,37 @@ pusher.push("这是一条测试消息", title="老接口兼容测试")
 - **青龙面板 / 其他任意自定义 JSON 回调**：
   填 `http://你的网关地址:8765/api/v1/webhooks/qinglong`（或 `/generic`）
 
-*(注：如果网关设了远程密码，在这些网址末尾加上 `?api_key=你的密钥` 即可，也可以加上 `&profile=路由组名` 指定发给谁。)*
+*(注：如果网关设了远程密码，在这些网址末尾加上 `?token=你的密钥` 即可，也可以加上 `&profile=路由组名` 指定发给谁。)*
+
+### 方式 6：老项目/现成软件一行代码不改，只换网址无缝接管（兼容方糖 / PushPlus / Bark / 钉钉 / 企微 / 飞书 / TG / Gotify）
+
+很多现成的老脚本、NAS 系统（群晖、飞牛 fnOS）、运维面板（1Panel、宝塔、青龙）或者别人写好的闭源小工具，里面只内置了固定的几种推送选项（比如只能选方糖 Server酱、PushPlus、Bark 或者钉钉机器人）。而且这些老软件发完请求后，还会严格检查返回的 JSON 状态码（比如 PushPlus 检查是不是 `code: 200`，方糖检查是不是 `code: 0`，钉钉/企微检查是不是 `errcode: 0`），状态码不对它就会报错。
+
+为了让你**一行老代码都不用改**就能把这些现成软件全部收拢到本软件统一分发（顺便白嫖防刷屏去重、夜间免打扰、主备自动切换和 AI 报错分析），本软件内置了完整的“协议伪装兼容层”。你只需要把老软件里的推送网址换成你的本软件地址（比如本地填 `http://127.0.0.1:8765`，局域网/公网填 `http://你的IP或域名:8765`），它就会自动听懂对方的格式，并在发完后原样返回对方期待的成功状态码：
+
+| 老软件原本用的平台 | 原本的官方网址格式 | 换成咱们软件后的网址（只改前面域名即可） | 补充说明 |
+| :--- | :--- | :--- | :--- |
+| **方糖 Server酱 (Turbo/经典)** | `https://sctapi.ftqq.com/SCTxxx.send` | `http://127.0.0.1:8765/你的密钥.send` | 同时支持 GET/POST 表单与 JSON，自动识别 `title`、`desp`、`tags`，原样返回 `code: 0` |
+| **Server酱³ (SC3)** | `https://xxx.push.ft07.com/send/sctpxxx.send` | `http://127.0.0.1:8765/send/你的密钥.send` | 路径结构完全一致，只换前面的域名端口就能通 |
+| **PushPlus (推送加)** | `http://www.pushplus.plus/send` | `http://127.0.0.1:8765/send` | 自动把 `template="html"` / `"txt"` / `"markdown"` 转成对应排版；`topic` 若和路由组同名会自动匹配，原样返回 `code: 200` |
+| **Bark 自建服务器** | `https://api.day.app/设备Key/标题/内容` | 自定义服务器填 `http://127.0.0.1:8765/bark`（或根地址 `http://127.0.0.1:8765`） | 同时兼容 `/bark/push` JSON 与 `/bark/Key/标题/内容` 网址写法，`critical` 自动映射最高紧急级别，`group` 自动匹配同名路由组 |
+| **钉钉群机器人** | `https://oapi.dingtalk.com/robot/send?access_token=xxx` | `http://127.0.0.1:8765/robot/send?access_token=你的密钥` | 自动提取 `text`、`markdown`、`actionCard` 标题与正文，不用算加签，原样返回 `errcode: 0` |
+| **企业微信群机器人** | `https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx` | `http://127.0.0.1:8765/cgi-bin/webhook/send?key=你的密钥` | 自动提取 `text`、`markdown`、`news` 图文列表，原样返回 `errcode: 0` |
+| **飞书群机器人** | `https://open.feishu.cn/open-apis/bot/v2/hook/xxx` | `http://127.0.0.1:8765/open-apis/bot/v2/hook/你的密钥` | 自动提取 `text`、`post` 富文本与 `interactive` 交互卡片内容，原样返回 `code: 0` |
+| **Telegram 机器人反代** | `https://api.telegram.org/bot<TOKEN>/sendMessage` | 自定义 TG API 地址填 `http://127.0.0.1:8765`（完整路径为 `/bot你的密钥/sendMessage`） | 很多国外开源软件只支持发 Telegram 且国内连不上，把 API 地址指过来就能直接转成飞书/钉钉/微信通知，原样返回 `ok: true` |
+| **Gotify 推送服务** | `https://gotify.example.com/message?token=xxx` | 服务地址填 `http://127.0.0.1:8765`（完整路径 `/message?token=你的密钥`） | 同时支持 `?token=` 和 `X-Gotify-Key` 请求头，`priority >= 8` 自动升级为最高紧急级别 |
+
+*(注：如果你更喜欢带清晰前缀的写法，上面所有接口也同时提供 `/compat/serverchan/...`、`/compat/pushplus/send`、`/compat/bark/push`、`/compat/dingtalk/robot/send`、`/compat/wecom/webhook/send`、`/compat/feishu/hook/...`、`/compat/gotify/message` 路径，两边完全等价。)*
+
+这里有两个非常实用的细节：
+
+1. **老软件里的 Token / Key 框应该填什么？**
+   - 如果老软件就跑在你自己这台电脑上（`127.0.0.1`，默认开启本机免密），老软件里的 Token / SendKey 框**甚至不用改**，保留原来的旧假值或者随便填个 `local` 都能直接放行；
+   - 如果你是从别的服务器或公网远程发过来，而且你在本软件设置里配了网关密码（`API Key`），只需要把老软件里填 Token / SendKey / Bark Key 的那个框，填成你设的网关 `API Key` 就能通过安全验证（填错了会统一拦截返回 `401`）。
+2. **实用小技巧：用 `密钥@路由组或渠道` 在老软件里精准指定发给谁！**
+   - 老软件通常只有一个填 Token 的框，没有地方让你选“这条消息走哪个路由组、发给哪个渠道”。
+   - 我们专门支持了 **`密钥@目标`** 的写法：比如你的网关密码是 `secret123`，你在老软件的 Token 框里填 `secret123@ops`，软件不仅能验过密码，还会自动把消息发给名叫 `ops` 的路由组！如果后面写的不是路由组名而是渠道名（比如 `secret123@bark` 或 `secret123@feishu`），就会只发给对应的渠道。
+   - 如果是本机免密调用，你甚至可以直接填 `@ops` 或 `local@feishu` 来分流。（放心：如果你的真实网关密码本身就含有 `@` 符号，比如 `p@ssword`，软件会优先完整比对整串密码，绝不会拆错！）
 
 ---
 
@@ -377,7 +410,7 @@ pusher.push("这是一条测试消息", title="老接口兼容测试")
   }
 }
 ```
-*(如果某些旧版客户端只支持老式 SSE 地址，把 `url` 换成 `http://127.0.0.1:8765/mcp/sse` 即可，两边都同时支持。)*
+*(如果不想配 `headers`，也可以直接把密码拼在网址后面写成 `http://你的IP:8765/mcp?token=你的API密钥`；如果某些旧版客户端只支持老式 SSE 地址，把 `/mcp` 换成 `/mcp/sse` 即可，两边都同时支持。)*
 
 ### 配好之后，你可以怎么对你的编程 AI 说话？
 
@@ -453,7 +486,8 @@ pusher.push("这是一条测试消息", title="老接口兼容测试")
 │   │   └── system_custom.py      # 3 种系统与自定义渠道实现（SMTP 邮件、Windows 原生弹窗、自定义模板 Webhook）
 │   ├── server/                   # 本地/远程 HTTP 网关服务 (FastAPI)
 │   │   ├── app.py                # 所有网页管理接口与推送接口路由
-│   │   ├── auth.py               # 本机免密 / 远程 API Key 校验，以及界面密码“********”脱敏保护
+│   │   ├── auth.py               # 免 Header 多位置密钥提取、密钥@路由组解析、本机免密与界面密码脱敏保护
+│   │   ├── compat.py             # 老项目零改代码多协议伪装兼容层（方糖/PushPlus/Bark/钉钉/企微/飞书/TG/Gotify）
 │   │   ├── webhooks.py           # GitHub / GitLab / Grafana / Uptime Kuma / 青龙面板 数据自动转换器
 │   │   └── approvals.py          # 远程人工审批等待唤醒管理器 + 手机端审批网页生成 + SSE 实时消息流
 │   ├── agent/                    # 可选拉起 AI 排障分析模块
@@ -472,12 +506,12 @@ pusher.push("这是一条测试消息", title="老接口兼容测试")
 │       └── launcher.py           # 单实例检测 + 后台启动网关 + 弹出桌面窗口总控
 ├── desktop/
 │   └── electron/                 # 标准 Electron 独立客户端壳工程（支持 npm start 运行与 npm run dist 打包 .exe）
-└── tests/                        # 53 项完整自动化测试（不发真实外网请求、不弹真窗口，验证所有核心逻辑）
+└── tests/                        # 62 项完整自动化测试（不发真实外网请求、不弹真窗口，验证所有核心逻辑）
 ```
 
 ### 如何运行自动化测试？
 
-在项目根目录下执行下面这行命令即可跑完全部 53 项测试：
+在项目根目录下执行下面这行命令即可跑完全部 62 项测试：
 
 ```bash
 python -m unittest discover -s tests -v
