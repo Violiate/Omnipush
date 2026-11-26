@@ -54,6 +54,7 @@ def is_in_dnd_window(now_time: dt_time, start_str: str, end_str: str) -> bool:
 
 
 EventListener = Callable[[Dict[str, Any]], Any]
+PreDispatchHook = Callable[[PushMessage, Optional[RoutingProfile], bool], Any]
 
 
 class OmniPushEngine:
@@ -72,6 +73,7 @@ class OmniPushEngine:
         retry_base_delay: float = 0.25,
         default_timeout: float = 10.0,
         now_fn: Optional[Callable[[], datetime]] = None,
+        pre_dispatch_hook: Optional[PreDispatchHook] = None,
     ) -> None:
         self.persist_history = persist_history
         self.retry_base_delay = max(0.0, float(retry_base_delay))
@@ -95,6 +97,9 @@ class OmniPushEngine:
         self._mem_dnd_queue: List[PushMessage] = []
         self._mem_settings: Dict[str, Any] = {}
         self._listeners: List[EventListener] = []
+        self._pre_dispatch_hooks: List[PreDispatchHook] = []
+        if pre_dispatch_hook is not None:
+            self._pre_dispatch_hooks.append(pre_dispatch_hook)
 
     def close(self) -> None:
         """Close underlying storage if attached."""
@@ -102,7 +107,7 @@ class OmniPushEngine:
             self.storage.close()
 
     # ------------------------------------------------------------------
-    # Event Bus (Reserved for Stage 2 SSE & Stage 3 AI Agent Hooks)
+    # Event Bus & Pre-Dispatch Hooks (Stage 2 SSE & Stage 3 AI Agent)
     # ------------------------------------------------------------------
     def subscribe(self, listener: EventListener) -> None:
         if listener not in self._listeners:
@@ -111,6 +116,19 @@ class OmniPushEngine:
     def unsubscribe(self, listener: EventListener) -> None:
         if listener in self._listeners:
             self._listeners.remove(listener)
+
+    def add_pre_dispatch_hook(self, hook: PreDispatchHook) -> None:
+        if hook not in self._pre_dispatch_hooks:
+            self._pre_dispatch_hooks.append(hook)
+
+    def remove_pre_dispatch_hook(self, hook: PreDispatchHook) -> None:
+        if hook in self._pre_dispatch_hooks:
+            self._pre_dispatch_hooks.remove(hook)
+
+    def set_pre_dispatch_hook(self, hook: Optional[PreDispatchHook]) -> None:
+        self._pre_dispatch_hooks.clear()
+        if hook is not None:
+            self._pre_dispatch_hooks.append(hook)
 
     async def _emit_event(self, event_type: str, payload: Dict[str, Any]) -> None:
         event_data = {"event": event_type, **payload}
@@ -417,6 +435,41 @@ class OmniPushEngine:
                 )
                 return report
 
+        is_agent_exempt = msg.source == "agent_followup" or bool(
+            msg.extra.get("skip_agent")
+        )
+        trigger_levels = (
+            active_profile.trigger_agent_on_levels
+            if active_profile is not None
+            else [MessageLevel.ERROR, MessageLevel.CRITICAL]
+        )
+        should_trigger_agent = (
+            False
+            if is_agent_exempt
+            else bool(msg.analyze or (msg.level in trigger_levels))
+        )
+
+        # Optional Pre-Dispatch Enrichment Hook (e.g. Stage 3 inline_enrich AI summary)
+        inline_agent_analysis: Optional[str] = None
+        if self._pre_dispatch_hooks and not is_agent_exempt:
+            for hook in list(self._pre_dispatch_hooks):
+                try:
+                    hook_res = hook(msg, active_profile, should_trigger_agent)
+                    if inspect.isawaitable(hook_res):
+                        hook_res = await hook_res
+                    if isinstance(hook_res, tuple) and len(hook_res) == 2:
+                        new_msg, analysis_text = hook_res
+                        if isinstance(new_msg, PushMessage):
+                            msg = new_msg
+                        if analysis_text:
+                            inline_agent_analysis = str(analysis_text)
+                    elif isinstance(hook_res, PushMessage):
+                        msg = hook_res
+                    elif isinstance(hook_res, str) and hook_res.strip():
+                        inline_agent_analysis = hook_res.strip()
+                except Exception as exc:
+                    logger.warning(f"OmniPush pre_dispatch_hook failed (ignored): {exc}")
+
         # 3. Concurrent Delivery + Retries + Failover
         results_map: Dict[str, ChannelDeliveryResult] = {}
         if primaries:
@@ -464,17 +517,11 @@ class OmniPushEngine:
             queued_by_dnd=False,
             results=results_map,
             overall_success=overall_ok,
+            agent_analysis=inline_agent_analysis,
         )
 
         if self.persist_history and self.storage is not None:
             self.storage.save_history(msg, report)
-
-        trigger_levels = (
-            active_profile.trigger_agent_on_levels
-            if active_profile is not None
-            else [MessageLevel.ERROR, MessageLevel.CRITICAL]
-        )
-        should_trigger_agent = bool(msg.analyze or (msg.level in trigger_levels))
 
         await self._emit_event(
             "message.dispatched",

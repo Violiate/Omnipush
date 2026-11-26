@@ -3,15 +3,16 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sys
 import urllib.parse
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, AsyncIterator, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, AsyncIterator, Dict, List, Optional, Tuple, Union
 
 from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 try:
     from loguru import logger
@@ -19,8 +20,12 @@ except ImportError:  # pragma: no cover
     logger = logging.getLogger("omnipush.server.app")
 
 from omnipush import __version__
+from omnipush.agent import AgentOrchestrator
 from omnipush.channels import get_channel_plugin, list_channel_specs, resolve_channel_type
 from omnipush.engine import OmniPushEngine
+
+if TYPE_CHECKING:
+    from omnipush.mcp.protocol import OmniPushMCPServer
 from omnipush.models import (
     ChannelDeliveryResult,
     ChannelInstance,
@@ -44,6 +49,7 @@ from omnipush.server.auth import (
     apply_settings_update,
     mask_channel_instance,
     mask_settings_dict,
+    resolve_configured_api_key,
     restore_masked_channel_config,
     verify_api_auth,
 )
@@ -191,6 +197,19 @@ class ApprovalCreateRequest(BaseModel):
     wait_timeout: float = Field(default=30.0, gt=0.0, le=600.0)
 
 
+class AgentAnalyzeRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    message_id: Optional[str] = None
+    title: str = "手动排障分析请求"
+    content: Optional[str] = None
+    level: MessageLevel = MessageLevel.ERROR
+    format: MessageFormat = MessageFormat.MARKDOWN
+    channels: Optional[List[str]] = None
+    profile: Optional[str] = None
+    push_followup: bool = False
+
+
 async def _extract_decision_fields(request: Request) -> Tuple[str, Optional[str]]:
     """Extract `(decision, comment)` from either JSON body or HTML form submission."""
     content_type = request.headers.get("content-type", "").lower()
@@ -257,13 +276,16 @@ def create_app(
     storage: Optional[OmniPushStorage] = None,
     db_path: Optional[Union[str, Path]] = None,
     approval_manager: Optional[ApprovalManager] = None,
+    agent_orchestrator: Optional[AgentOrchestrator] = None,
+    mcp_server: Optional[OmniPushMCPServer] = None,
 ) -> FastAPI:
     """
-    Create and configure the OmniPush Stage 2 FastAPI gateway application.
+    Create and configure the OmniPush FastAPI gateway application.
 
     Mounts `app.state.storage`, `app.state.engine`, `app.state.approval_manager`,
-    and `app.state.sse_hub` eagerly so both ASGI lifespan servers (Uvicorn/TestClient)
-    and stateless `httpx.ASGITransport` test clients work seamlessly.
+    `app.state.agent_orchestrator`, `app.state.mcp_server`, and `app.state.sse_hub`
+    eagerly so both ASGI lifespan servers (Uvicorn/TestClient) and stateless
+    `httpx.ASGITransport` test clients work seamlessly.
     """
     if isinstance(engine, (str, Path)) and db_path is None:
         db_path = engine
@@ -294,9 +316,22 @@ def create_app(
         owns_storage = True
         resolved_engine = OmniPushEngine(storage=resolved_storage)
 
+    from omnipush.mcp import OmniPushMCPServer, mount_mcp_routes
+
     resolved_approvals = approval_manager or ApprovalManager(
         storage=resolved_storage,
         engine=resolved_engine,
+    )
+    resolved_orchestrator = agent_orchestrator or AgentOrchestrator(
+        storage=resolved_storage,
+        engine=resolved_engine,
+    )
+    resolved_mcp = mcp_server or OmniPushMCPServer(
+        storage=resolved_storage,
+        engine=resolved_engine,
+        approval_manager=resolved_approvals,
+        agent_orchestrator=resolved_orchestrator,
+        standalone_stdio=False,
     )
     sse_hub = SSEEventHub(engine=resolved_engine)
 
@@ -306,6 +341,10 @@ def create_app(
         try:
             yield
         finally:
+            await resolved_orchestrator.shutdown()
+            mcp_hub = getattr(app_instance.state, "mcp_sse_hub", None)
+            if mcp_hub is not None:
+                mcp_hub.shutdown()
             sse_hub.shutdown()
             resolved_approvals.shutdown()
             if owns_storage:
@@ -317,7 +356,7 @@ def create_app(
         version=__version__,
         description=(
             "Local/Remote Dual-Mode Notification Gateway, Universal Inbound Webhook "
-            "Adapter, SSE Event Stream, and Human-in-the-Loop Approval Server."
+            "Adapter, SSE Event Stream, Bidirectional MCP Server, and AI Agent Diagnostic Hub."
         ),
         lifespan=lifespan,
     )
@@ -333,6 +372,8 @@ def create_app(
     app.state.storage = resolved_storage
     app.state.engine = resolved_engine
     app.state.approval_manager = resolved_approvals
+    app.state.agent_orchestrator = resolved_orchestrator
+    app.state.mcp_server = resolved_mcp
     app.state.sse_hub = sse_hub
     app.state.owns_storage = owns_storage
 
@@ -968,6 +1009,211 @@ def create_app(
             limit=limit,
         )
 
+    # --- Stage 3: AI Agent Config, On-Demand Analysis & MCP Snippets ---
+
+    @protected.get("/api/v1/agent/config", tags=["agent"])
+    async def get_agent_config_endpoint(
+        request: Request,
+        reveal_secrets: bool = Query(default=False),
+    ) -> Dict[str, Any]:
+        orch: AgentOrchestrator = request.app.state.agent_orchestrator
+        return orch.get_masked_config(reveal_secrets=reveal_secrets)
+
+    @protected.put("/api/v1/agent/config", tags=["agent"])
+    async def update_agent_config_endpoint(
+        payload: Dict[str, Any],
+        request: Request,
+        reveal_secrets: bool = Query(default=False),
+    ) -> Dict[str, Any]:
+        orch: AgentOrchestrator = request.app.state.agent_orchestrator
+        try:
+            orch.update_config(payload)
+        except ValidationError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=exc.errors(),
+            ) from exc
+        return orch.get_masked_config(reveal_secrets=reveal_secrets)
+
+    @protected.post("/api/v1/agent/analyze", tags=["agent"])
+    async def trigger_agent_analyze_endpoint(
+        payload: AgentAnalyzeRequest,
+        request: Request,
+    ) -> Dict[str, Any]:
+        st: OmniPushStorage = request.app.state.storage
+        orch: AgentOrchestrator = request.app.state.agent_orchestrator
+
+        if payload.message_id:
+            hist = st.get_history(payload.message_id)
+            if hist is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"History message '{payload.message_id}' not found.",
+                )
+            target_msg = PushMessage(
+                id=hist["message_id"],
+                title=hist["title"],
+                content=hist["content"],
+                format=MessageFormat(hist["format"]),
+                level=MessageLevel(hist["level"]),
+                url=hist.get("url"),
+                tags=hist.get("tags") or [],
+                channels=payload.channels,
+                profile=payload.profile or hist.get("profile"),
+                source=hist.get("source") or "history",
+                created_at=hist["created_at"],
+            )
+            persist_hist = True
+        else:
+            body_text = (payload.content or "").strip()
+            if not body_text:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Provide either 'message_id' or non-empty 'content'.",
+                )
+            target_msg = PushMessage(
+                title=payload.title,
+                content=body_text,
+                format=payload.format,
+                level=payload.level,
+                channels=payload.channels,
+                profile=payload.profile,
+                source="manual_analyze",
+            )
+            persist_hist = False
+
+        result = await orch.analyze_message(
+            target_msg,
+            push_followup=payload.push_followup,
+            persist_to_history=persist_hist,
+        )
+        logs = st.list_agent_logs(message_id=target_msg.id, limit=50)
+        return {
+            **result.model_dump(mode="json"),
+            "logs": logs,
+        }
+
+    @protected.get("/api/v1/mcp/config-snippets", tags=["mcp"])
+    async def get_mcp_config_snippets(request: Request) -> Dict[str, Any]:
+        st: OmniPushStorage = request.app.state.storage
+        mgr: ApprovalManager = request.app.state.approval_manager
+
+        python_exec = sys.executable
+        project_root = str(Path(__file__).resolve().parents[2])
+        req_base = str(request.base_url).rstrip("/")
+        effective_base_url = mgr.resolve_base_url(req_base)
+
+        db_path_str = (
+            str(Path(st.db_path).resolve())
+            if st.db_path != ":memory:"
+            else st.DEFAULT_DB_PATH
+        )
+
+        has_api_key = bool(resolve_configured_api_key(st))
+        auth_headers = (
+            {"Authorization": "Bearer <YOUR_OMNIPUSH_API_KEY>"}
+            if has_api_key
+            else {}
+        )
+
+        stdio_server_entry: Dict[str, Any] = {
+            "command": python_exec,
+            "args": ["-m", "omnipush.mcp"],
+            "cwd": project_root,
+            "env": {
+                "PYTHONPATH": project_root,
+                "OMNIPUSH_DB_PATH": db_path_str,
+                "OMNIPUSH_SERVER_URL": effective_base_url,
+            },
+        }
+        stdio_config = {"mcpServers": {"omnipush": stdio_server_entry}}
+
+        http_entry: Dict[str, Any] = {
+            "type": "http",
+            "url": f"{effective_base_url}/mcp",
+        }
+        if auth_headers:
+            http_entry["headers"] = auth_headers
+        http_config = {"mcpServers": {"omnipush": http_entry}}
+
+        sse_entry: Dict[str, Any] = {
+            "type": "sse",
+            "url": f"{effective_base_url}/mcp/sse",
+        }
+        if auth_headers:
+            sse_entry["headers"] = auth_headers
+        sse_config = {"mcpServers": {"omnipush": sse_entry}}
+
+        windsurf_remote_entry: Dict[str, Any] = {
+            "serverUrl": f"{effective_base_url}/mcp/sse",
+        }
+        if auth_headers:
+            windsurf_remote_entry["headers"] = auth_headers
+        windsurf_remote_config = {"mcpServers": {"omnipush": windsurf_remote_entry}}
+
+        def _fmt(obj: Any) -> str:
+            return json.dumps(obj, ensure_ascii=False, indent=2)
+
+        return {
+            "python_executable": python_exec,
+            "project_root": project_root,
+            "base_url": effective_base_url,
+            "auth_required_for_remote": has_api_key,
+            "endpoints": {
+                "streamable_http": f"{effective_base_url}/mcp",
+                "sse": f"{effective_base_url}/mcp/sse",
+                "messages": f"{effective_base_url}/mcp/messages",
+            },
+            "stdio": {
+                "config": stdio_config,
+                "json": _fmt(stdio_config),
+            },
+            "http": {
+                "config": http_config,
+                "json": _fmt(http_config),
+            },
+            "sse": {
+                "config": sse_config,
+                "json": _fmt(sse_config),
+            },
+            "clients": {
+                "claude_desktop": {
+                    "name": "Claude Desktop",
+                    "transport": "stdio",
+                    "config": stdio_config,
+                    "json": _fmt(stdio_config),
+                },
+                "claude_code": {
+                    "name": "Claude Code (.mcp.json)",
+                    "stdio": stdio_config,
+                    "stdio_json": _fmt(stdio_config),
+                    "http": http_config,
+                    "http_json": _fmt(http_config),
+                },
+                "cursor": {
+                    "name": "Cursor (.cursor/mcp.json)",
+                    "stdio": stdio_config,
+                    "stdio_json": _fmt(stdio_config),
+                    "sse": sse_config,
+                    "sse_json": _fmt(sse_config),
+                },
+                "windsurf": {
+                    "name": "Windsurf (mcp_config.json)",
+                    "stdio": stdio_config,
+                    "stdio_json": _fmt(stdio_config),
+                    "sse": windsurf_remote_config,
+                    "sse_json": _fmt(windsurf_remote_config),
+                },
+                "antigravity": {
+                    "name": "Google Antigravity",
+                    "stdio": stdio_config,
+                    "stdio_json": _fmt(stdio_config),
+                    "http": http_config,
+                    "http_json": _fmt(http_config),
+                },
+            },
+        }
+
     # --- Third-Party Inbound Webhook Universal Adapter ---
 
     @protected.post("/api/v1/webhooks/{provider}", tags=["webhooks"])
@@ -1142,4 +1388,5 @@ def create_app(
         )
 
     app.include_router(protected)
+    mount_mcp_routes(app, mcp_server=resolved_mcp)
     return app

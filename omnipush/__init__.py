@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+__version__ = "2.0.0"
+
 from omnipush.channels import (
     BaseChannel,
     CHANNEL_REGISTRY,
@@ -29,8 +31,6 @@ from omnipush.models import (
     RoutingProfile,
 )
 from omnipush.storage import OmniPushStorage
-
-__version__ = "2.0.0"
 
 __all__ = [
     "__version__",
