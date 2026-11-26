@@ -1,0 +1,1161 @@
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import hmac
+import re
+import time
+import urllib.parse
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
+
+import httpx
+
+from omnipush.channels.base import BaseChannel, register_channel
+from omnipush.formatter import (
+    build_feishu_card,
+    is_safe_url,
+    markdown_to_html,
+    markdown_to_plain_text,
+)
+from omnipush.models import (
+    ChannelDeliveryResult,
+    ChannelSpec,
+    ConfigFieldSpec,
+    MessageFormat,
+    PushMessage,
+)
+
+
+@register_channel
+class DingTalkChannel(BaseChannel):
+    """钉钉群自定义机器人推送渠道（支持加签、Markdown、Text、ActionCard 及 @群成员）。"""
+
+    spec: ClassVar[ChannelSpec] = ChannelSpec(
+        channel_type="dingtalk",
+        display_name="钉钉机器人 (DingTalk)",
+        aliases=["dingding"],
+        category="domestic",
+        description="阿里钉钉群自定义 Webhook 机器人，支持 HMAC-SHA256 URL 加签与 Markdown 卡片。",
+        supports_markdown=True,
+        supports_rich_card=True,
+        config_fields=[
+            ConfigFieldSpec(
+                key="token",
+                label="Access Token / Webhook URL",
+                field_type="password",
+                required=True,
+                placeholder="填入 access_token 或完整钉钉 Webhook 地址",
+            ),
+            ConfigFieldSpec(
+                key="secret",
+                label="加签密钥 (Secret)",
+                field_type="password",
+                required=False,
+                placeholder="SEC 开头的加签密钥（未开启加签可留空）",
+            ),
+            ConfigFieldSpec(
+                key="msg_type",
+                label="消息类型",
+                field_type="select",
+                default="markdown",
+                options=[
+                    {"label": "Markdown", "value": "markdown"},
+                    {"label": "纯文本 (Text)", "value": "text"},
+                    {"label": "跳转卡片 (ActionCard)", "value": "actionCard"},
+                ],
+            ),
+            ConfigFieldSpec(
+                key="at_mobiles",
+                label="@手机号列表",
+                field_type="text",
+                placeholder="多个手机号用英文逗号分隔",
+            ),
+            ConfigFieldSpec(
+                key="is_at_all",
+                label="@所有人",
+                field_type="boolean",
+                default=False,
+            ),
+        ],
+    )
+
+    @staticmethod
+    def build_signed_url(base_url: str, secret: str, timestamp_ms: Optional[int] = None) -> str:
+        ts = str(timestamp_ms if timestamp_ms is not None else round(time.time() * 1000))
+        string_to_sign = f"{ts}\n{secret}"
+        hmac_code = hmac.new(
+            secret.encode("utf-8"),
+            string_to_sign.encode("utf-8"),
+            digestmod=hashlib.sha256,
+        ).digest()
+        sign = urllib.parse.quote_plus(base64.b64encode(hmac_code))
+        sep = "&" if "?" in base_url else "?"
+        return f"{base_url}{sep}timestamp={ts}&sign={sign}"
+
+    async def _do_send(
+        self,
+        msg: PushMessage,
+        config: Dict[str, Any],
+        client: Optional[httpx.AsyncClient],
+        channel_id: str,
+    ) -> ChannelDeliveryResult:
+        raw_token = str(
+            config.get("token")
+            or config.get("dingding_token")
+            or config.get("webhook_url")
+            or ""
+        ).strip()
+        if not raw_token:
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=False,
+                error="Missing DingTalk token or webhook URL",
+            )
+
+        if raw_token.startswith(("http://", "https://")):
+            url = raw_token
+        else:
+            url = f"https://oapi.dingtalk.com/robot/send?access_token={raw_token}"
+
+        secret = str(config.get("secret") or config.get("dingding_secret") or "").strip()
+        if secret:
+            url = self.build_signed_url(url, secret)
+
+        msg_type = str(config.get("msg_type") or "").strip()
+        if not msg_type:
+            msg_type = "text" if msg.format == MessageFormat.TEXT else "markdown"
+
+        at_mobiles = self.parse_str_list(config.get("at_mobiles"))
+        is_at_all = bool(config.get("is_at_all", False))
+        at_block = {"atMobiles": at_mobiles, "isAtAll": is_at_all}
+
+        if msg_type == "actionCard":
+            md_body = f"### {msg.title}\n\n{msg.content}"
+            payload: Dict[str, Any] = {
+                "msgtype": "actionCard",
+                "actionCard": {
+                    "title": msg.title,
+                    "text": md_body,
+                    "singleTitle": "查看详情",
+                    "singleURL": msg.url or "https://dingtalk.com",
+                },
+            }
+        elif msg_type == "markdown":
+            at_suffix = (
+                "\n\n" + " ".join(f"@{m}" for m in at_mobiles) if at_mobiles else ""
+            )
+            url_suffix = f"\n\n[查看详情]({msg.url})" if is_safe_url(msg.url) else ""
+            payload = {
+                "msgtype": "markdown",
+                "markdown": {
+                    "title": msg.title or "系统通知",
+                    "text": f"### {msg.title}\n\n{msg.content}{url_suffix}{at_suffix}",
+                },
+                "at": at_block,
+            }
+        else:
+            plain = markdown_to_plain_text(msg.content)
+            full_text = f"【{msg.title}】\n{plain}" if msg.title else plain
+            if msg.url:
+                full_text = f"{full_text}\n{msg.url}"
+            payload = {
+                "msgtype": "text",
+                "text": {"content": full_text},
+                "at": at_block,
+            }
+
+        timeout = float(config.get("timeout", 10.0))
+        async with self.get_http_client(client, timeout=timeout) as http:
+            resp = await http.post(url, json=payload)
+            body = self.safe_json(resp)
+            ok = (
+                resp.status_code == 200
+                and isinstance(body, dict)
+                and body.get("errcode") == 0
+            )
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=ok,
+                status_code=resp.status_code,
+                error=None if ok else f"DingTalk API error: {body}",
+                raw_response=body,
+            )
+
+
+@register_channel
+class FeishuChannel(BaseChannel):
+    """飞书 / Lark 自定义机器人渠道（严格遵循飞书秒级 timestamp + body sign 签名规范）。"""
+
+    spec: ClassVar[ChannelSpec] = ChannelSpec(
+        channel_type="feishu",
+        display_name="飞书机器人 (Feishu / Lark)",
+        aliases=["lark"],
+        category="domestic",
+        description="飞书群自定义机器人，支持交互式彩色卡片、跳转按钮及官方 HMAC-SHA256 签名。",
+        supports_markdown=True,
+        supports_rich_card=True,
+        config_fields=[
+            ConfigFieldSpec(
+                key="token",
+                label="Bot Token / Webhook URL",
+                field_type="password",
+                required=True,
+                placeholder="hook 后的 UUID 或完整飞书 Webhook 地址",
+            ),
+            ConfigFieldSpec(
+                key="secret",
+                label="签名校验密钥 (Secret)",
+                field_type="password",
+                required=False,
+                placeholder="开启签名校验时填写的密钥",
+            ),
+            ConfigFieldSpec(
+                key="msg_type",
+                label="消息模式",
+                field_type="select",
+                default="interactive",
+                options=[
+                    {"label": "交互式富文本卡片 (Interactive)", "value": "interactive"},
+                    {"label": "纯文本 (Text)", "value": "text"},
+                ],
+            ),
+        ],
+    )
+
+    @staticmethod
+    def compute_sign(secret: str, timestamp_sec: Optional[int] = None) -> Tuple[str, str]:
+        """
+        Official Feishu custom bot signature algorithm:
+        string_to_sign = f"{timestamp}\\n{secret}"
+        hmac_code = hmac.new(string_to_sign.encode("utf-8"), digestmod=hashlib.sha256).digest()
+        sign = base64.b64encode(hmac_code).decode("utf-8")
+        """
+        ts = str(timestamp_sec if timestamp_sec is not None else int(time.time()))
+        string_to_sign = f"{ts}\n{secret}"
+        hmac_code = hmac.new(
+            string_to_sign.encode("utf-8"),
+            digestmod=hashlib.sha256,
+        ).digest()
+        sign = base64.b64encode(hmac_code).decode("utf-8")
+        return ts, sign
+
+    async def _do_send(
+        self,
+        msg: PushMessage,
+        config: Dict[str, Any],
+        client: Optional[httpx.AsyncClient],
+        channel_id: str,
+    ) -> ChannelDeliveryResult:
+        raw_token = str(
+            config.get("token")
+            or config.get("feishu_token")
+            or config.get("lark_token")
+            or config.get("webhook_url")
+            or ""
+        ).strip()
+        if not raw_token:
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=False,
+                error="Missing Feishu token or webhook URL",
+            )
+
+        if raw_token.startswith(("http://", "https://")):
+            url = raw_token
+        else:
+            url = f"https://open.feishu.cn/open-apis/bot/v2/hook/{raw_token}"
+
+        msg_type = str(config.get("msg_type") or "interactive").strip().lower()
+        if msg_type == "text":
+            plain = markdown_to_plain_text(msg.content)
+            text_body = f"【{msg.title}】\n{plain}" if msg.title else plain
+            if msg.url:
+                text_body = f"{text_body}\n{msg.url}"
+            payload: Dict[str, Any] = {
+                "msg_type": "text",
+                "content": {"text": text_body},
+            }
+        else:
+            payload = {
+                "msg_type": "interactive",
+                "card": build_feishu_card(msg),
+            }
+
+        secret = str(
+            config.get("secret")
+            or config.get("feishu_secret")
+            or config.get("lark_secret")
+            or ""
+        ).strip()
+        if secret:
+            ts, sign = self.compute_sign(secret)
+            payload["timestamp"] = ts
+            payload["sign"] = sign
+
+        timeout = float(config.get("timeout", 10.0))
+        async with self.get_http_client(client, timeout=timeout) as http:
+            resp = await http.post(url, json=payload)
+            body = self.safe_json(resp)
+            ok = (
+                resp.status_code == 200
+                and isinstance(body, dict)
+                and (body.get("code") == 0 or body.get("StatusCode") == 0)
+            )
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=ok,
+                status_code=resp.status_code,
+                error=None if ok else f"Feishu API error: {body}",
+                raw_response=body,
+            )
+
+
+@register_channel
+class WeComWebhookChannel(BaseChannel):
+    """企业微信群机器人 Webhook 渠道。"""
+
+    spec: ClassVar[ChannelSpec] = ChannelSpec(
+        channel_type="wecom_webhook",
+        display_name="企业微信群机器人 (WeCom Bot)",
+        aliases=["wx", "wecom_bot"],
+        category="domestic",
+        description="企业微信群自定义 Webhook 机器人，支持 Markdown 与纯文本。",
+        supports_markdown=True,
+        supports_rich_card=False,
+        config_fields=[
+            ConfigFieldSpec(
+                key="token",
+                label="Webhook Key / 完整 URL",
+                field_type="password",
+                required=True,
+                placeholder="key= 后面的密钥或完整 Webhook URL",
+            ),
+            ConfigFieldSpec(
+                key="msg_type",
+                label="消息格式",
+                field_type="select",
+                default="markdown",
+                options=[
+                    {"label": "Markdown", "value": "markdown"},
+                    {"label": "纯文本 (Text)", "value": "text"},
+                ],
+            ),
+            ConfigFieldSpec(
+                key="mentioned_mobile_list",
+                label="@手机号列表",
+                field_type="text",
+                placeholder="可选，多个手机号用逗号分隔，@all 表示所有人",
+            ),
+        ],
+    )
+
+    async def _do_send(
+        self,
+        msg: PushMessage,
+        config: Dict[str, Any],
+        client: Optional[httpx.AsyncClient],
+        channel_id: str,
+    ) -> ChannelDeliveryResult:
+        raw_token = str(
+            config.get("token")
+            or config.get("wx_token")
+            or config.get("key")
+            or config.get("webhook_url")
+            or ""
+        ).strip()
+        if not raw_token:
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=False,
+                error="Missing WeCom webhook key or URL",
+            )
+
+        if raw_token.startswith(("http://", "https://")):
+            url = raw_token
+        else:
+            url = f"https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key={raw_token}"
+
+        msg_type = str(config.get("msg_type") or "").strip().lower()
+        if not msg_type:
+            msg_type = "text" if msg.format == MessageFormat.TEXT else "markdown"
+
+        if msg_type == "markdown":
+            md_content = f"### {msg.title}\n{msg.content}" if msg.title else msg.content
+            if is_safe_url(msg.url):
+                md_content += f"\n\n> [查看详情]({msg.url})"
+            payload: Dict[str, Any] = {
+                "msgtype": "markdown",
+                "markdown": {"content": md_content},
+            }
+        else:
+            plain = markdown_to_plain_text(msg.content)
+            full_text = f"【{msg.title}】\n{plain}" if msg.title else plain
+            if msg.url:
+                full_text += f"\n{msg.url}"
+            text_obj: Dict[str, Any] = {"content": full_text}
+            mobiles = self.parse_str_list(config.get("mentioned_mobile_list"))
+            if mobiles:
+                text_obj["mentioned_mobile_list"] = mobiles
+            payload = {"msgtype": "text", "text": text_obj}
+
+        timeout = float(config.get("timeout", 10.0))
+        async with self.get_http_client(client, timeout=timeout) as http:
+            resp = await http.post(url, json=payload)
+            body = self.safe_json(resp)
+            ok = (
+                resp.status_code == 200
+                and isinstance(body, dict)
+                and body.get("errcode") == 0
+            )
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=ok,
+                status_code=resp.status_code,
+                error=None if ok else f"WeCom Webhook error: {body}",
+                raw_response=body,
+            )
+
+
+@register_channel
+class WeComAppChannel(BaseChannel):
+    """企业微信自建应用推送渠道（带内置 access_token 缓存与过期余量自动刷新）。"""
+
+    _token_cache: ClassVar[Dict[Tuple[str, str, str], Tuple[str, float]]] = {}
+    _cache_lock: ClassVar[Optional[asyncio.Lock]] = None
+
+    spec: ClassVar[ChannelSpec] = ChannelSpec(
+        channel_type="wecom_app",
+        display_name="企业微信自建应用 (WeCom App)",
+        aliases=[],
+        category="domestic",
+        description="企业微信自建应用消息推送，内置 access_token 缓存及反向代理域名支持。",
+        supports_markdown=True,
+        supports_rich_card=True,
+        config_fields=[
+            ConfigFieldSpec(key="corpid", label="企业 ID (CorpID)", field_type="text", required=True),
+            ConfigFieldSpec(key="corpsecret", label="应用密钥 (Secret)", field_type="password", required=True),
+            ConfigFieldSpec(key="agentid", label="应用 AgentId", field_type="number", required=True),
+            ConfigFieldSpec(key="touser", label="接收成员 (ToUser)", field_type="text", default="@all", placeholder="默认 @all，多个用 | 分隔"),
+            ConfigFieldSpec(key="base_url", label="API 代理地址", field_type="text", default="https://qyapi.weixin.qq.com"),
+            ConfigFieldSpec(
+                key="msg_type",
+                label="消息类型",
+                field_type="select",
+                default="text",
+                options=[
+                    {"label": "纯文本 (Text)", "value": "text"},
+                    {"label": "Markdown", "value": "markdown"},
+                    {"label": "文本卡片 (TextCard)", "value": "textcard"},
+                ],
+            ),
+        ],
+    )
+
+    @classmethod
+    def clear_token_cache(cls) -> None:
+        cls._token_cache.clear()
+
+    @classmethod
+    def _get_lock(cls) -> asyncio.Lock:
+        if cls._cache_lock is None:
+            cls._cache_lock = asyncio.Lock()
+        return cls._cache_lock
+
+    async def _get_access_token(
+        self,
+        http: httpx.AsyncClient,
+        base_url: str,
+        corpid: str,
+        corpsecret: str,
+        force_refresh: bool = False,
+    ) -> str:
+        cache_key = (base_url, corpid, corpsecret)
+        now = time.monotonic()
+
+        if not force_refresh:
+            cached = self._token_cache.get(cache_key)
+            if cached and cached[1] > now:
+                return cached[0]
+
+        async with self._get_lock():
+            if not force_refresh:
+                cached = self._token_cache.get(cache_key)
+                if cached and cached[1] > time.monotonic():
+                    return cached[0]
+
+            resp = await http.get(
+                f"{base_url}/cgi-bin/gettoken",
+                params={"corpid": corpid, "corpsecret": corpsecret},
+            )
+            body = self.safe_json(resp)
+            if (
+                resp.status_code != 200
+                or not isinstance(body, dict)
+                or body.get("errcode", -1) != 0
+                or not body.get("access_token")
+            ):
+                raise RuntimeError(f"Failed to acquire WeCom access_token: {body}")
+
+            token = str(body["access_token"])
+            expires_in = int(body.get("expires_in", 7200))
+            # Safety margin of 240s so token never expires mid-flight
+            ttl = max(60, expires_in - 240)
+            self._token_cache[cache_key] = (token, time.monotonic() + ttl)
+            return token
+
+    async def _do_send(
+        self,
+        msg: PushMessage,
+        config: Dict[str, Any],
+        client: Optional[httpx.AsyncClient],
+        channel_id: str,
+    ) -> ChannelDeliveryResult:
+        corpid = str(config.get("corpid") or config.get("wecom_corpid") or "").strip()
+        corpsecret = str(
+            config.get("corpsecret") or config.get("wecom_corpsecret") or ""
+        ).strip()
+        raw_agentid = config.get("agentid") or config.get("wecom_agentid")
+        if not (corpid and corpsecret and raw_agentid is not None and str(raw_agentid).strip()):
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=False,
+                error="Missing WeCom App corpid, corpsecret, or agentid",
+            )
+
+        try:
+            agentid: Any = int(str(raw_agentid).strip())
+        except ValueError:
+            agentid = str(raw_agentid).strip()
+
+        touser = str(config.get("touser") or config.get("wecom_touser") or "@all").strip()
+        base_url = str(
+            config.get("base_url")
+            or config.get("wecom_base_url")
+            or "https://qyapi.weixin.qq.com"
+        ).rstrip("/")
+        msg_type = str(config.get("msg_type") or "text").strip().lower()
+
+        if msg_type == "markdown":
+            md_body = f"### {msg.title}\n{msg.content}" if msg.title else msg.content
+            if is_safe_url(msg.url):
+                md_body += f"\n[查看详情]({msg.url})"
+            payload: Dict[str, Any] = {
+                "touser": touser,
+                "msgtype": "markdown",
+                "agentid": agentid,
+                "markdown": {"content": md_body},
+            }
+        elif msg_type == "textcard":
+            payload = {
+                "touser": touser,
+                "msgtype": "textcard",
+                "agentid": agentid,
+                "textcard": {
+                    "title": msg.title or "系统通知",
+                    "description": markdown_to_plain_text(msg.content)[:512],
+                    "url": msg.url or "https://work.weixin.qq.com",
+                    "btntxt": "详情",
+                },
+            }
+        else:
+            plain = markdown_to_plain_text(msg.content)
+            full_text = f"【{msg.title}】\n{plain}" if msg.title else plain
+            if msg.url:
+                full_text += f"\n{msg.url}"
+            payload = {
+                "touser": touser,
+                "msgtype": "text",
+                "agentid": agentid,
+                "text": {"content": full_text},
+            }
+
+        timeout = float(config.get("timeout", 10.0))
+        async with self.get_http_client(client, timeout=timeout) as http:
+            access_token = await self._get_access_token(http, base_url, corpid, corpsecret)
+            resp = await http.post(
+                f"{base_url}/cgi-bin/message/send",
+                params={"access_token": access_token},
+                json=payload,
+            )
+            body = self.safe_json(resp)
+            # Automatic token refresh if expired/invalidated server-side
+            if isinstance(body, dict) and body.get("errcode") in (40014, 42001):
+                access_token = await self._get_access_token(
+                    http, base_url, corpid, corpsecret, force_refresh=True
+                )
+                resp = await http.post(
+                    f"{base_url}/cgi-bin/message/send",
+                    params={"access_token": access_token},
+                    json=payload,
+                )
+                body = self.safe_json(resp)
+
+            ok = (
+                resp.status_code == 200
+                and isinstance(body, dict)
+                and body.get("errcode") == 0
+            )
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=ok,
+                status_code=resp.status_code,
+                error=None if ok else f"WeCom App API error: {body}",
+                raw_response=body,
+            )
+
+
+@register_channel
+class PushPlusChannel(BaseChannel):
+    """PushPlus (推送加) 微信推送渠道。"""
+
+    spec: ClassVar[ChannelSpec] = ChannelSpec(
+        channel_type="pushplus",
+        display_name="PushPlus (推送加)",
+        aliases=[],
+        category="domestic",
+        description="PushPlus 微信公众号一对一及群组消息推送，支持 Markdown / HTML / 纯文本。",
+        supports_markdown=True,
+        supports_rich_card=True,
+        config_fields=[
+            ConfigFieldSpec(key="token", label="PushPlus Token", field_type="password", required=True),
+            ConfigFieldSpec(key="topic", label="群组编码 (Topic)", field_type="text", required=False, placeholder="一对多推送时填入群组编码"),
+            ConfigFieldSpec(
+                key="template",
+                label="内容模板",
+                field_type="select",
+                default="markdown",
+                options=[
+                    {"label": "Markdown", "value": "markdown"},
+                    {"label": "HTML", "value": "html"},
+                    {"label": "纯文本 (txt)", "value": "txt"},
+                ],
+            ),
+        ],
+    )
+
+    async def _do_send(
+        self,
+        msg: PushMessage,
+        config: Dict[str, Any],
+        client: Optional[httpx.AsyncClient],
+        channel_id: str,
+    ) -> ChannelDeliveryResult:
+        token = str(config.get("token") or config.get("pushplus_token") or "").strip()
+        if not token:
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=False,
+                error="Missing PushPlus token",
+            )
+
+        template = str(config.get("template") or "markdown").strip().lower()
+        if template == "html":
+            content = (
+                msg.content
+                if msg.format == MessageFormat.HTML
+                else markdown_to_html(msg.title, msg.content, level=msg.level, url=msg.url)
+            )
+        elif template == "txt":
+            content = markdown_to_plain_text(msg.content)
+        else:
+            content = msg.content
+            if is_safe_url(msg.url):
+                content = f"{content}\n\n[查看详情]({msg.url})"
+
+        payload: Dict[str, Any] = {
+            "token": token,
+            "title": msg.title,
+            "content": content,
+            "template": template,
+        }
+        topic = str(config.get("topic") or config.get("pushplus_topic") or "").strip()
+        if topic:
+            payload["topic"] = topic
+
+        timeout = float(config.get("timeout", 10.0))
+        async with self.get_http_client(client, timeout=timeout) as http:
+            resp = await http.post("https://www.pushplus.plus/send", json=payload)
+            body = self.safe_json(resp)
+            ok = (
+                resp.status_code == 200
+                and isinstance(body, dict)
+                and body.get("code") == 200
+            )
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=ok,
+                status_code=resp.status_code,
+                error=None if ok else f"PushPlus API error: {body}",
+                raw_response=body,
+            )
+
+
+@register_channel
+class ServerChanTurboChannel(BaseChannel):
+    """Server酱 Turbo 版 (sctapi.ftqq.com) 推送渠道。"""
+
+    spec: ClassVar[ChannelSpec] = ChannelSpec(
+        channel_type="serverchan_turbo",
+        display_name="Server酱 Turbo (FTQQ)",
+        aliases=["ftqq", "serverchan"],
+        category="domestic",
+        description="Server酱 Turbo 版微信/企业微信/飞书聚合推送服务。",
+        supports_markdown=True,
+        supports_rich_card=False,
+        config_fields=[
+            ConfigFieldSpec(key="token", label="SendKey (SCT...)", field_type="password", required=True),
+            ConfigFieldSpec(key="channel", label="指定通道码", field_type="text", required=False, placeholder="可选，如 9|66"),
+        ],
+    )
+
+    async def _do_send(
+        self,
+        msg: PushMessage,
+        config: Dict[str, Any],
+        client: Optional[httpx.AsyncClient],
+        channel_id: str,
+    ) -> ChannelDeliveryResult:
+        token = str(
+            config.get("token")
+            or config.get("ftqq_token")
+            or config.get("sendkey")
+            or ""
+        ).strip()
+        if not token:
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=False,
+                error="Missing ServerChan Turbo SendKey",
+            )
+
+        url = f"https://sctapi.ftqq.com/{token}.send"
+        desp = msg.content
+        if is_safe_url(msg.url):
+            desp = f"{desp}\n\n[查看详情]({msg.url})"
+
+        payload: Dict[str, Any] = {
+            "title": msg.title or "系统通知",
+            "desp": desp,
+            "noip": 1,
+        }
+        if config.get("channel"):
+            payload["channel"] = str(config["channel"])
+
+        timeout = float(config.get("timeout", 10.0))
+        async with self.get_http_client(client, timeout=timeout) as http:
+            resp = await http.post(url, json=payload)
+            body = self.safe_json(resp)
+            ok = (
+                resp.status_code == 200
+                and isinstance(body, dict)
+                and body.get("code") == 0
+            )
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=ok,
+                status_code=resp.status_code,
+                error=None if ok else f"ServerChan Turbo error: {body}",
+                raw_response=body,
+            )
+
+
+@register_channel
+class ServerChan3Channel(BaseChannel):
+    """Server酱³ (ServerChan 3 / ft07.com) 原生 App 推送渠道。"""
+
+    spec: ClassVar[ChannelSpec] = ChannelSpec(
+        channel_type="serverchan3",
+        display_name="Server酱³ (SC3)",
+        aliases=["sc3"],
+        category="domestic",
+        description="Server酱³ 移动端原生推送，自动识别 sctp{uid}t 路由域名并支持标签与摘要。",
+        supports_markdown=True,
+        supports_rich_card=False,
+        config_fields=[
+            ConfigFieldSpec(key="sendkey", label="SendKey (sctp...)", field_type="password", required=True),
+            ConfigFieldSpec(key="tags", label="默认标签", field_type="text", required=False, placeholder="多个标签用 | 分隔"),
+            ConfigFieldSpec(key="short", label="卡片简短描述", field_type="text", required=False),
+            ConfigFieldSpec(key="api_url", label="自定义 API 地址", field_type="text", required=False),
+        ],
+    )
+
+    @staticmethod
+    def resolve_endpoint(sendkey: str, api_url: str = "") -> str:
+        if api_url.strip():
+            return api_url.strip()
+        match = re.match(r"^sctp(\d+)t", sendkey.strip(), re.IGNORECASE)
+        if match:
+            uid = match.group(1)
+            return f"https://{uid}.push.ft07.com/send/{sendkey.strip()}.send"
+        return f"https://sctapi.ftqq.com/{sendkey.strip()}.send"
+
+    async def _do_send(
+        self,
+        msg: PushMessage,
+        config: Dict[str, Any],
+        client: Optional[httpx.AsyncClient],
+        channel_id: str,
+    ) -> ChannelDeliveryResult:
+        sendkey = str(
+            config.get("sendkey")
+            or config.get("sc3_sendkey")
+            or config.get("token")
+            or ""
+        ).strip()
+        if not sendkey:
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=False,
+                error="Missing ServerChan3 sendkey",
+            )
+
+        url = self.resolve_endpoint(sendkey, str(config.get("api_url") or ""))
+        desp = msg.content
+        if is_safe_url(msg.url):
+            desp = f"{desp}\n\n[查看详情]({msg.url})"
+
+        payload: Dict[str, Any] = {
+            "title": msg.title or "系统通知",
+            "desp": desp,
+        }
+
+        tags_list = self.parse_str_list(config.get("tags")) or list(msg.tags)
+        if tags_list:
+            payload["tags"] = "|".join(tags_list)
+
+        short_desc = str(config.get("short") or "").strip()
+        if short_desc:
+            payload["short"] = short_desc
+
+        timeout = float(config.get("timeout", 10.0))
+        async with self.get_http_client(client, timeout=timeout) as http:
+            resp = await http.post(url, json=payload)
+            body = self.safe_json(resp)
+            ok = (
+                resp.status_code == 200
+                and isinstance(body, dict)
+                and body.get("code") == 0
+            )
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=ok,
+                status_code=resp.status_code,
+                error=None if ok else f"ServerChan3 error: {body}",
+                raw_response=body,
+            )
+
+
+@register_channel
+class WxPusherChannel(BaseChannel):
+    """WxPusher 微信推送服务渠道。"""
+
+    spec: ClassVar[ChannelSpec] = ChannelSpec(
+        channel_type="wxpusher",
+        display_name="WxPusher 微信推送",
+        aliases=[],
+        category="domestic",
+        description="WxPusher 微信公众号实时消息推送，支持 UID 与 Topic 群发及 Markdown/HTML。",
+        supports_markdown=True,
+        supports_rich_card=True,
+        config_fields=[
+            ConfigFieldSpec(key="app_token", label="AppToken (AT_...)", field_type="password", required=True),
+            ConfigFieldSpec(key="uids", label="用户 UID 列表", field_type="text", required=False, placeholder="UID_xxx，多个用逗号分隔"),
+            ConfigFieldSpec(key="topic_ids", label="主题 TopicId 列表", field_type="text", required=False, placeholder="数字 ID，多个用逗号分隔"),
+            ConfigFieldSpec(
+                key="content_type",
+                label="内容类型",
+                field_type="select",
+                default="3",
+                options=[
+                    {"label": "Markdown (3)", "value": "3"},
+                    {"label": "HTML (2)", "value": "2"},
+                    {"label": "纯文本 (1)", "value": "1"},
+                ],
+            ),
+            ConfigFieldSpec(key="url", label="默认原文链接", field_type="text", required=False),
+        ],
+    )
+
+    async def _do_send(
+        self,
+        msg: PushMessage,
+        config: Dict[str, Any],
+        client: Optional[httpx.AsyncClient],
+        channel_id: str,
+    ) -> ChannelDeliveryResult:
+        app_token = str(
+            config.get("app_token")
+            or config.get("wxpusher_token")
+            or config.get("token")
+            or ""
+        ).strip()
+        uids = self.parse_str_list(config.get("uids") or config.get("wxpusher_uids"))
+        topic_ids = self.parse_int_list(
+            config.get("topic_ids") or config.get("wxpusher_topic_ids")
+        )
+        if not app_token or (not uids and not topic_ids):
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=False,
+                error="Missing WxPusher app_token or target uids/topic_ids",
+            )
+
+        raw_ct = config.get("content_type")
+        if raw_ct is not None and str(raw_ct).strip():
+            content_type = int(str(raw_ct).strip())
+        elif msg.format == MessageFormat.HTML:
+            content_type = 2
+        elif msg.format == MessageFormat.TEXT:
+            content_type = 1
+        else:
+            content_type = 3
+
+        payload: Dict[str, Any] = {
+            "appToken": app_token,
+            "content": msg.content,
+            "summary": (msg.title or "系统通知")[:96],
+            "contentType": content_type,
+        }
+        if uids:
+            payload["uids"] = uids
+        if topic_ids:
+            payload["topicIds"] = topic_ids
+        click_url = msg.url or config.get("url")
+        if click_url:
+            payload["url"] = str(click_url)
+
+        timeout = float(config.get("timeout", 10.0))
+        async with self.get_http_client(client, timeout=timeout) as http:
+            resp = await http.post(
+                "https://wxpusher.zjiecode.com/api/send/message", json=payload
+            )
+            body = self.safe_json(resp)
+            ok = (
+                resp.status_code == 200
+                and isinstance(body, dict)
+                and (body.get("code") == 1000 or body.get("success") is True)
+            )
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=ok,
+                status_code=resp.status_code,
+                error=None if ok else f"WxPusher API error: {body}",
+                raw_response=body,
+            )
+
+
+@register_channel
+class PushDeerChannel(BaseChannel):
+    """PushDeer 开放源码轻量化推送渠道。"""
+
+    spec: ClassVar[ChannelSpec] = ChannelSpec(
+        channel_type="pushdeer",
+        display_name="PushDeer",
+        aliases=[],
+        category="domestic",
+        description="PushDeer 苹果/安卓快应用及自建服务端推送，支持 Markdown。",
+        supports_markdown=True,
+        supports_rich_card=False,
+        config_fields=[
+            ConfigFieldSpec(key="pushkey", label="PushKey", field_type="password", required=True),
+            ConfigFieldSpec(key="server", label="服务端地址", field_type="text", default="https://api2.pushdeer.com"),
+        ],
+    )
+
+    async def _do_send(
+        self,
+        msg: PushMessage,
+        config: Dict[str, Any],
+        client: Optional[httpx.AsyncClient],
+        channel_id: str,
+    ) -> ChannelDeliveryResult:
+        pushkey = str(
+            config.get("pushkey")
+            or config.get("pushdeer_key")
+            or config.get("key")
+            or config.get("token")
+            or ""
+        ).strip()
+        if not pushkey:
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=False,
+                error="Missing PushDeer pushkey",
+            )
+
+        server = str(config.get("server") or "https://api2.pushdeer.com").rstrip("/")
+        msg_type = "text" if msg.format == MessageFormat.TEXT else "markdown"
+        desp = msg.content
+        if is_safe_url(msg.url):
+            desp = f"{desp}\n\n[查看详情]({msg.url})"
+
+        payload = {
+            "pushkey": pushkey,
+            "text": msg.title or "系统通知",
+            "desp": desp,
+            "type": msg_type,
+        }
+
+        timeout = float(config.get("timeout", 10.0))
+        async with self.get_http_client(client, timeout=timeout) as http:
+            resp = await http.post(f"{server}/message/push", json=payload)
+            body = self.safe_json(resp)
+            ok = (
+                resp.status_code == 200
+                and isinstance(body, dict)
+                and body.get("code") == 0
+            )
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=ok,
+                status_code=resp.status_code,
+                error=None if ok else f"PushDeer API error: {body}",
+                raw_response=body,
+            )
+
+
+@register_channel
+class OneBotChannel(BaseChannel):
+    """OneBot v11 (QQ / NapCat / Lagrange / LLOneBot) HTTP API 推送渠道。"""
+
+    spec: ClassVar[ChannelSpec] = ChannelSpec(
+        channel_type="onebot",
+        display_name="OneBot v11 (QQ / NapCat)",
+        aliases=["qq", "napcat"],
+        category="domestic",
+        description="兼容 OneBot v11 协议的 QQ 机器人 HTTP 接口，支持私聊与群聊推送。",
+        supports_markdown=False,
+        supports_rich_card=False,
+        config_fields=[
+            ConfigFieldSpec(
+                key="base_url",
+                label="OneBot HTTP 地址",
+                field_type="text",
+                required=True,
+                placeholder="例如 http://127.0.0.1:3000",
+            ),
+            ConfigFieldSpec(
+                key="access_token",
+                label="Access Token",
+                field_type="password",
+                required=False,
+                placeholder="Bearer 鉴权密钥（可选）",
+            ),
+            ConfigFieldSpec(
+                key="user_id",
+                label="私聊 QQ 号 (user_id)",
+                field_type="text",
+                required=False,
+            ),
+            ConfigFieldSpec(
+                key="group_id",
+                label="群聊号 (group_id)",
+                field_type="text",
+                required=False,
+            ),
+        ],
+    )
+
+    async def _do_send(
+        self,
+        msg: PushMessage,
+        config: Dict[str, Any],
+        client: Optional[httpx.AsyncClient],
+        channel_id: str,
+    ) -> ChannelDeliveryResult:
+        base_url = str(
+            config.get("base_url")
+            or config.get("url")
+            or config.get("onebot_url")
+            or ""
+        ).strip().rstrip("/")
+        user_id = config.get("user_id") or config.get("onebot_user_id")
+        group_id = config.get("group_id") or config.get("onebot_group_id")
+
+        if not base_url or (not user_id and not group_id):
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=False,
+                error="Missing OneBot base_url or target user_id/group_id",
+            )
+
+        endpoint = (
+            base_url
+            if base_url.endswith(("/send_msg", "/send_private_msg", "/send_group_msg"))
+            else f"{base_url}/send_msg"
+        )
+
+        headers: Dict[str, str] = {}
+        access_token = str(
+            config.get("access_token")
+            or config.get("token")
+            or config.get("onebot_token")
+            or ""
+        ).strip()
+        if access_token:
+            headers["Authorization"] = f"Bearer {access_token}"
+
+        plain = markdown_to_plain_text(msg.content)
+        full_text = f"【{msg.title}】\n{plain}" if msg.title else plain
+        if msg.url:
+            full_text += f"\n🔗 {msg.url}"
+
+        targets: List[Dict[str, Any]] = []
+        if user_id:
+            uid_val: Any = int(user_id) if str(user_id).isdigit() else str(user_id)
+            targets.append(
+                {"message_type": "private", "user_id": uid_val, "message": full_text}
+            )
+        if group_id:
+            gid_val: Any = int(group_id) if str(group_id).isdigit() else str(group_id)
+            targets.append(
+                {"message_type": "group", "group_id": gid_val, "message": full_text}
+            )
+
+        timeout = float(config.get("timeout", 10.0))
+        responses: List[Any] = []
+        all_ok = True
+        last_status = 200
+
+        async with self.get_http_client(client, timeout=timeout) as http:
+            for payload in targets:
+                resp = await http.post(endpoint, json=payload, headers=headers)
+                last_status = resp.status_code
+                body = self.safe_json(resp)
+                responses.append(body)
+                item_ok = resp.status_code == 200 and (
+                    not isinstance(body, dict)
+                    or body.get("status") in ("ok", None)
+                    and body.get("retcode", 0) == 0
+                )
+                if not item_ok:
+                    all_ok = False
+
+        return ChannelDeliveryResult(
+            channel_id=channel_id,
+            channel_type=self.channel_type,
+            success=all_ok,
+            status_code=last_status,
+            error=None if all_ok else f"OneBot API error: {responses}",
+            raw_response=responses[0] if len(responses) == 1 else responses,
+        )
