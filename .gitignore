@@ -14,6 +14,8 @@ data/*.db-journal
 data/*.db-wal
 data/*.db-shm
 data/config.local.json
+data/desktop_profile/
+data/chrome_app_profile/
 .env
 *.log
 

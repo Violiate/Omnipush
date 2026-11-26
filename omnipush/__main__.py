@@ -2,48 +2,143 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
 import sys
-from typing import Optional
+from typing import Any, Dict, List, Optional, Sequence
+
+import httpx
 
 
-def main(argv: Optional[list[str]] = None) -> None:
-    args_list = list(argv) if argv is not None else sys.argv[1:]
+def _safe_print(text: str, stream: Any = None) -> None:
+    target = stream if stream is not None else sys.stdout
+    try:
+        print(text, file=target)
+    except UnicodeEncodeError:
+        enc = getattr(target, "encoding", None) or "utf-8"
+        safe_str = text.encode(enc, errors="replace").decode(enc, errors="replace")
+        print(safe_str, file=target)
 
-    # Fast-path for `python -m omnipush mcp` so stderr-only logging activates immediately
-    if args_list and args_list[0] == "mcp":
-        from omnipush.mcp.stdio_server import main as mcp_main
 
-        mcp_main(args_list[1:])
-        return
+def _normalize_channels_arg(raw_channels: Optional[Sequence[str]]) -> Optional[List[str]]:
+    if not raw_channels:
+        return None
+    merged: List[str] = []
+    for token in raw_channels:
+        for part in str(token).split(","):
+            cleaned = part.strip()
+            if cleaned:
+                merged.append(cleaned)
+    return merged or None
 
+
+def send_cli_push(
+    title: str,
+    content: str,
+    level: str = "info",
+    fmt: str = "markdown",
+    channels: Optional[List[str]] = None,
+    profile: Optional[str] = None,
+    url: Optional[str] = None,
+    analyze: bool = False,
+    server: str = "http://127.0.0.1:8765",
+    api_key: Optional[str] = None,
+    timeout: float = 15.0,
+    http_client: Optional[httpx.Client] = None,
+) -> Dict[str, Any]:
+    """Send a push notification via an OmniPush HTTP Gateway (`POST /api/v1/push`)."""
+    base_url = str(server or "http://127.0.0.1:8765").strip().rstrip("/")
+    endpoint = f"{base_url}/api/v1/push"
+
+    payload: Dict[str, Any] = {
+        "title": title,
+        "content": content,
+        "level": level,
+        "format": fmt,
+        "analyze": bool(analyze),
+        "source": "cli",
+    }
+    if channels:
+        payload["channels"] = channels
+    if profile:
+        payload["profile"] = profile
+    if url:
+        payload["url"] = url
+
+    headers: Dict[str, str] = {"Content-Type": "application/json"}
+    effective_key = (api_key or os.environ.get("OMNIPUSH_API_KEY") or "").strip()
+    if effective_key:
+        headers["Authorization"] = f"Bearer {effective_key}"
+        headers["X-API-Key"] = effective_key
+
+    if http_client is not None:
+        resp = http_client.post(endpoint, json=payload, headers=headers)
+        resp.raise_for_status()
+        return dict(resp.json())
+
+    with httpx.Client(timeout=timeout, trust_env=False) as client:
+        resp = client.post(endpoint, json=payload, headers=headers)
+        resp.raise_for_status()
+        return dict(resp.json())
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="omnipush",
-        description="OmniPush Universal Notification, Remote Approval & Bidirectional MCP Hub",
+        description=(
+            "OmniPush — Universal Notification Gateway, Desktop Console, "
+            "Remote Human Approval & Dual-Engine AI Diagnostic Hub"
+        ),
     )
     subparsers = parser.add_subparsers(dest="command")
 
-    # 1. `mcp` subcommand
-    mcp_parser = subparsers.add_parser(
-        "mcp",
-        help="Run OmniPush Bidirectional MCP Server over stdio (JSON-RPC 2.0)",
+    # 1. `desktop` subcommand
+    desktop_parser = subparsers.add_parser(
+        "desktop",
+        help="Launch local gateway + standalone Chrome/Edge --app window + system tray",
     )
-    mcp_parser.add_argument(
+    desktop_parser.add_argument(
+        "--host",
+        default=os.environ.get("OMNIPUSH_HOST", "127.0.0.1"),
+        help="Bind host (default: 127.0.0.1)",
+    )
+    desktop_parser.add_argument(
+        "--port",
+        type=int,
+        default=int(os.environ.get("OMNIPUSH_PORT", "8765")),
+        help="Bind port (default: 8765)",
+    )
+    desktop_parser.add_argument(
         "--db",
         dest="db_path",
         default=None,
         help="SQLite database path (default: data/omnipush.db)",
     )
+    desktop_parser.add_argument(
+        "--no-tray",
+        action="store_true",
+        help="Disable Windows system tray icon and keep foreground daemon mode",
+    )
+    desktop_parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Do not automatically open the Chrome/Edge --app console window",
+    )
+    desktop_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Assemble desktop launch plan without starting server or opening window",
+    )
 
     # 2. `serve` subcommand
     serve_parser = subparsers.add_parser(
         "serve",
-        help="Run OmniPush FastAPI HTTP/SSE/MCP Gateway Server",
+        help="Run pure OmniPush FastAPI HTTP/SSE/MCP Gateway Server (Docker/NAS/Server)",
     )
     serve_parser.add_argument(
         "--host",
-        default=os.environ.get("OMNIPUSH_HOST", "127.0.0.1"),
-        help="Bind host (default: 127.0.0.1)",
+        default=os.environ.get("OMNIPUSH_HOST", "0.0.0.0"),
+        help="Bind host (default: 0.0.0.0)",
     )
     serve_parser.add_argument(
         "--port",
@@ -63,13 +158,114 @@ def main(argv: Optional[list[str]] = None) -> None:
         help="Enable Uvicorn auto-reload for development",
     )
 
+    # 3. `mcp` subcommand
+    mcp_parser = subparsers.add_parser(
+        "mcp",
+        help="Run OmniPush Bidirectional MCP Server over stdio (JSON-RPC 2.0)",
+    )
+    mcp_parser.add_argument(
+        "--db",
+        dest="db_path",
+        default=None,
+        help="SQLite database path (default: data/omnipush.db)",
+    )
+
+    # 4. `send` subcommand
+    send_parser = subparsers.add_parser(
+        "send",
+        help="Send a push notification from CLI via an OmniPush Gateway",
+    )
+    send_parser.add_argument(
+        "--title",
+        default="OmniPush CLI 通知",
+        help="Notification title",
+    )
+    send_parser.add_argument(
+        "--content",
+        required=True,
+        help="Notification body content (Markdown/Text/HTML)",
+    )
+    send_parser.add_argument(
+        "--level",
+        default="info",
+        choices=["debug", "info", "success", "warning", "error", "critical"],
+        help="Notification severity level (default: info)",
+    )
+    send_parser.add_argument(
+        "--format",
+        dest="fmt",
+        default="markdown",
+        choices=["text", "markdown", "html"],
+        help="Body content format (default: markdown)",
+    )
+    send_parser.add_argument(
+        "--channels",
+        nargs="*",
+        default=None,
+        help="Target channel IDs/types (comma or space separated)",
+    )
+    send_parser.add_argument(
+        "--profile",
+        default=None,
+        help="Target smart routing profile name",
+    )
+    send_parser.add_argument(
+        "--url",
+        default=None,
+        help="Optional click-through jump URL",
+    )
+    send_parser.add_argument(
+        "--analyze",
+        action="store_true",
+        help="Trigger AI Agent troubleshooting diagnosis for this notification",
+    )
+    send_parser.add_argument(
+        "--server",
+        default=os.environ.get("OMNIPUSH_SERVER_URL", "http://127.0.0.1:8765"),
+        help="OmniPush gateway base URL (default: http://127.0.0.1:8765)",
+    )
+    send_parser.add_argument(
+        "--api-key",
+        dest="api_key",
+        default=None,
+        help="Gateway API key (defaults to OMNIPUSH_API_KEY env var)",
+    )
+
+    return parser
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    args_list = list(argv) if argv is not None else sys.argv[1:]
+
+    # Fast-path for `python -m omnipush mcp` (without --help) so stderr-only logging activates immediately
+    if (
+        args_list
+        and args_list[0] == "mcp"
+        and "-h" not in args_list
+        and "--help" not in args_list
+    ):
+        from omnipush.mcp.stdio_server import main as mcp_main
+
+        mcp_main(args_list[1:])
+        return 0
+
+    parser = build_parser()
     parsed = parser.parse_args(args_list)
 
-    if parsed.command == "mcp":
-        from omnipush.mcp.stdio_server import run_stdio_mcp_server
+    if parsed.command == "desktop":
+        from omnipush.desktop.launcher import run_desktop_client
 
-        asyncio.run(run_stdio_mcp_server(db_path=parsed.db_path))
-        return
+        result = run_desktop_client(
+            host=parsed.host,
+            port=parsed.port,
+            db_path=parsed.db_path,
+            enable_tray=not parsed.no_tray,
+            open_browser=not parsed.no_browser,
+            dry_run=parsed.dry_run,
+        )
+        if parsed.dry_run:
+            _safe_print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
 
     if parsed.command == "serve":
         import uvicorn
@@ -86,10 +282,37 @@ def main(argv: Optional[list[str]] = None) -> None:
             port=parsed.port,
             reload=parsed.reload,
         )
-        return
+        return 0
+
+    if parsed.command == "mcp":
+        from omnipush.mcp.stdio_server import run_stdio_mcp_server
+
+        asyncio.run(run_stdio_mcp_server(db_path=parsed.db_path))
+        return 0
+
+    if parsed.command == "send":
+        try:
+            report = send_cli_push(
+                title=parsed.title,
+                content=parsed.content,
+                level=parsed.level,
+                fmt=parsed.fmt,
+                channels=_normalize_channels_arg(parsed.channels),
+                profile=parsed.profile,
+                url=parsed.url,
+                analyze=parsed.analyze,
+                server=parsed.server,
+                api_key=parsed.api_key,
+            )
+            _safe_print(json.dumps(report, ensure_ascii=False, indent=2))
+            return 0
+        except Exception as exc:
+            _safe_print(f"[OmniPush CLI Error] {exc}", stream=sys.stderr)
+            return 1
 
     parser.print_help()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

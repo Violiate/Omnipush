@@ -1387,6 +1387,9 @@ def create_app(
             },
         )
 
+    from omnipush.web import mount_web_console
+
     app.include_router(protected)
     mount_mcp_routes(app, mcp_server=resolved_mcp)
+    mount_web_console(app)
     return app

@@ -1,0 +1,19 @@
+{
+  "name": "OmniPush 通用推送与智能排障中枢",
+  "short_name": "OmniPush",
+  "description": "多渠道并发推送网关、第三方入站 Webhook 转换器、双向 MCP 人工审批与双引擎 AI Agent 排障控制台",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#2563eb",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
