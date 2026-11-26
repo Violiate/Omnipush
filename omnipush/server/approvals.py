@@ -361,19 +361,21 @@ def render_approval_not_found_html() -> str:
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0"/>
   <title>审批单不存在 - OmniPush</title>
-  <style>
-    body{margin:0;padding:24px 16px;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#0f172a;display:flex;justify-content:center;align-items:center;min-height:85vh;}
-    .card{max-width:440px;width:100%;background:#fff;border-radius:16px;padding:32px 24px;text-align:center;box-shadow:0 10px 25px rgba(15,23,42,0.06);border:1px solid #e2e8f0;}
-    .icon{font-size:42px;margin-bottom:12px;}
-    h1{font-size:18px;margin:0 0 8px;}
-    p{font-size:14px;color:#64748b;margin:0;line-height:1.6;}
-  </style>
+    <style>
+      body{margin:0;padding:24px 16px;background:#f7f7f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#09090b;display:flex;justify-content:center;align-items:center;min-height:85vh;-webkit-font-smoothing:antialiased;}
+      .card{max-width:420px;width:100%;background:#fff;border-radius:14px;padding:32px 24px;text-align:center;box-shadow:0 2px 10px rgba(9,9,11,0.04);border:1px solid rgba(9,9,11,0.08);}
+      .icon-ring{width:44px;height:44px;margin:0 auto 14px;border-radius:10px;background:#f4f4f5;border:1px solid rgba(9,9,11,0.08);display:flex;align-items:center;justify-content:center;color:#52525b;}
+      h1{font-size:16px;font-weight:620;margin:0 0 8px;}
+      p{font-size:13.5px;color:#71717a;margin:0;line-height:1.6;}
+    </style>
 </head>
 <body>
   <div class="card">
-    <div class="icon">🔍</div>
+    <div class="icon-ring">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg>
+    </div>
     <h1>审批链接无效或不存在</h1>
-    <p>请确认审批链接是否完整，或联系系统管理员核实。</p>
+    <p>请确认链接是否完整，或返回控制台核实审批状态。</p>
   </div>
 </body>
 </html>"""
@@ -384,12 +386,12 @@ def _format_option_button(opt: str) -> Tuple[str, str]:
     lower = opt.strip().lower()
     escaped = html.escape(opt, quote=True)
     if lower in ("approve", "yes", "ok", "批准", "同意", "通过"):
-        label = f"✅ 批准 ({escaped})" if lower == "approve" else f"✅ {escaped}"
+        label = f"批准执行 ({escaped})" if lower == "approve" else escaped
         return "btn btn-approve", label
     if lower in REJECT_DECISIONS or lower in ("驳回", "取消"):
-        label = f"❌ 拒绝 ({escaped})" if lower == "reject" else f"❌ {escaped}"
+        label = f"拒绝 ({escaped})" if lower == "reject" else escaped
         return "btn btn-reject", label
-    return "btn btn-custom", f"👉 {escaped}"
+    return "btn btn-custom", escaped
 
 
 def render_approval_html(record: ApprovalRecord) -> str:
@@ -406,14 +408,14 @@ def render_approval_html(record: ApprovalRecord) -> str:
     desc_html = (
         render_markdown_fragment(record.description)
         if record.description
-        else '<p style="color:#94a3b8;margin:0;">暂无补充说明</p>'
+        else '<p style="color:#71717a;margin:0;">暂无补充说明</p>'
     )
 
     status_themes = {
-        "pending": ("#d97706", "#fffbeb", "⏳ 待人工批复"),
-        "approved": ("#16a34a", "#f0fdf4", "✅ 已批准通过"),
-        "rejected": ("#dc2626", "#fef2f2", "❌ 已拒绝驳回"),
-        "expired": ("#64748b", "#f1f5f9", "⌛ 已超时过期"),
+        "pending": ("#b45309", "#fef3c7", "待人工批复"),
+        "approved": ("#047857", "#ecfdf5", "已批准通过"),
+        "rejected": ("#b91c1c", "#fef2f2", "已拒绝驳回"),
+        "expired": ("#52525b", "#f4f4f5", "已超时过期"),
     }
     fg_color, bg_color, status_text = status_themes.get(
         record.status, status_themes["pending"]
@@ -433,8 +435,8 @@ def render_approval_html(record: ApprovalRecord) -> str:
         action_section = f"""
       <form id="approval-form" method="post" action="/approve/{html.escape(record.token, quote=True)}/decide" onsubmit="return handleFormSubmit(event)">
         <div class="field-group">
-          <label for="comment-input">审批备注 (选填)</label>
-          <textarea id="comment-input" name="comment" rows="3" placeholder="可输入批复意见、回滚要求或操作指示..."></textarea>
+          <label for="comment-input">补充备注（选填）</label>
+          <textarea id="comment-input" name="comment" rows="3" placeholder="可输入批复意见、备份要求或附加指令..."></textarea>
         </div>
         <div id="error-banner" class="error-banner" style="display:none;"></div>
         <div class="btn-group" id="action-buttons">
@@ -451,12 +453,12 @@ def render_approval_html(record: ApprovalRecord) -> str:
                 f'<strong>{html.escape(record.comment, quote=True)}</strong></div>'
             )
         action_section = f"""
-      <div class="readonly-result" style="background:{bg_color};border-color:{fg_color}40;">
+      <div class="readonly-result" style="background:{bg_color};border-color:{fg_color}30;">
         <div class="readonly-badge" style="color:{fg_color};">{status_text}</div>
         <div class="result-row"><span>最终决策：</span><code>{safe_decision}</code></div>
         {comment_block}
         <div class="result-row"><span>处理时间：</span><span>{safe_decided_at}</span></div>
-        <div class="readonly-hint">该审批单已闭环锁定，无需重复提交。</div>
+        <div class="readonly-hint">该审批单已锁定生效，不可重复提交。</div>
       </div>"""
 
     token_js_literal = json.dumps(record.token)
@@ -469,34 +471,36 @@ def render_approval_html(record: ApprovalRecord) -> str:
   <title>{safe_title} - OmniPush 远程审批</title>
   <style>
     *{{box-sizing:border-box;}}
-    body{{margin:0;padding:16px 12px 36px;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#0f172a;-webkit-font-smoothing:antialiased;}}
-    .container{{max-width:520px;margin:0 auto;background:#ffffff;border-radius:18px;overflow:hidden;box-shadow:0 10px 30px rgba(15,23,42,0.07);border:1px solid #e2e8f0;}}
-    .banner{{padding:18px 20px;background:linear-gradient(135deg,#0f172a,#1e293b);color:#ffffff;display:flex;justify-content:space-between;align-items:center;gap:12px;}}
-    .brand{{font-size:12px;font-weight:700;letter-spacing:0.08em;color:#94a3b8;text-transform:uppercase;}}
-    .status-pill{{padding:5px 12px;border-radius:999px;font-size:12px;font-weight:700;background:{bg_color};color:{fg_color};white-space:nowrap;}}
-    .content{{padding:20px;}}
-    .title{{font-size:20px;font-weight:700;line-height:1.4;margin:0 0 14px;color:#0f172a;}}
-    .meta-grid{{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;font-size:13px;color:#475569;margin-bottom:16px;display:grid;gap:6px;}}
-    .meta-row{{display:flex;justify-content:space-between;gap:8px;word-break:break-all;}}
-    .meta-label{{color:#64748b;flex-shrink:0;}}
-    .desc-box{{border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;background:#ffffff;margin-bottom:20px;font-size:14px;overflow-x:auto;}}
+    body{{margin:0;padding:20px 14px 40px;background:#f7f7f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#09090b;-webkit-font-smoothing:antialiased;}}
+    .container{{max-width:480px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;box-shadow:0 2px 12px rgba(9,9,11,0.05);border:1px solid rgba(9,9,11,0.08);}}
+    .banner{{padding:15px 20px;background:#09090b;color:#f4f4f6;display:flex;justify-content:space-between;align-items:center;gap:12px;}}
+    .brand{{font-size:12px;font-weight:600;letter-spacing:0.04em;color:#a1a1aa;}}
+    .status-pill{{padding:3px 10px;border-radius:6px;font-size:11.5px;font-weight:600;background:{bg_color};color:{fg_color};white-space:nowrap;}}
+    .content{{padding:22px 20px;}}
+    .title{{font-size:18px;font-weight:640;letter-spacing:-0.015em;line-height:1.4;margin:0 0 16px;color:#09090b;}}
+    .meta-grid{{background:#fafafa;border:1px solid rgba(9,9,11,0.07);border-radius:9px;padding:12px 14px;font-size:12.5px;color:#52525b;margin-bottom:16px;display:grid;gap:7px;}}
+    .meta-row{{display:flex;justify-content:space-between;gap:10px;word-break:break-all;}}
+    .meta-label{{color:#71717a;flex-shrink:0;}}
+    code{{font-family:Consolas,Menlo,monospace;font-size:12px;background:#f0f0f3;padding:1px 5px;border-radius:4px;color:#09090b;}}
+    .desc-box{{border:1px solid rgba(9,9,11,0.08);border-radius:9px;padding:14px 16px;background:#ffffff;margin-bottom:18px;font-size:13.5px;line-height:1.6;overflow-x:auto;}}
     .field-group{{margin-bottom:16px;}}
-    .field-group label{{display:block;font-size:13px;font-weight:600;color:#334155;margin-bottom:6px;}}
-    textarea{{width:100%;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;font-size:14px;font-family:inherit;resize:vertical;outline:none;transition:border-color 0.15s;}}
-    textarea:focus{{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,0.12);}}
-    .btn-group{{display:flex;flex-direction:column;gap:10px;}}
-    .btn{{width:100%;padding:13px 16px;border-radius:11px;border:none;font-size:15px;font-weight:700;cursor:pointer;transition:opacity 0.15s,transform 0.05s;}}
-    .btn:active{{transform:scale(0.99);}}
-    .btn:disabled{{opacity:0.55;cursor:not-allowed;}}
-    .btn-approve{{background:#16a34a;color:#ffffff;}}
-    .btn-reject{{background:#dc2626;color:#ffffff;}}
-    .btn-custom{{background:#2563eb;color:#ffffff;}}
-    .error-banner{{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:10px;padding:10px 12px;font-size:13px;margin-bottom:12px;}}
-    .readonly-result{{border:1px solid #cbd5e1;border-radius:12px;padding:16px;}}
-    .readonly-badge{{font-size:16px;font-weight:700;margin-bottom:10px;}}
-    .result-row{{font-size:13px;color:#334155;margin:6px 0;line-height:1.5;word-break:break-word;}}
-    .readonly-hint{{margin-top:10px;font-size:12px;color:#64748b;}}
-    .footer{{padding:12px 20px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;color:#94a3b8;text-align:center;}}
+    .field-group label{{display:block;font-size:12.5px;font-weight:560;color:#52525b;margin-bottom:6px;}}
+    textarea{{width:100%;border:1px solid rgba(9,9,11,0.14);border-radius:8px;padding:9px 11px;font-size:13.5px;font-family:inherit;resize:vertical;outline:none;transition:border-color 0.14s;}}
+    textarea:focus{{border-color:#09090b;}}
+    .btn-group{{display:flex;flex-direction:column;gap:8px;}}
+    .btn{{width:100%;padding:11.5px 16px;border-radius:8px;border:1px solid transparent;font-size:14px;font-weight:580;cursor:pointer;transition:opacity 0.14s,background 0.14s;}}
+    .btn:disabled{{opacity:0.5;cursor:not-allowed;}}
+    .btn-approve{{background:#09090b;color:#fafafa;}}
+    .btn-approve:hover:not(:disabled){{background:#27272a;}}
+    .btn-reject{{background:#ffffff;color:#dc2626;border-color:rgba(220,38,38,0.32);}}
+    .btn-reject:hover:not(:disabled){{background:#fef2f2;}}
+    .btn-custom{{background:#f4f4f5;color:#09090b;border-color:rgba(9,9,11,0.12);}}
+    .error-banner{{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:8px;padding:9px 12px;font-size:12.5px;margin-bottom:12px;}}
+    .readonly-result{{border:1px solid rgba(9,9,11,0.1);border-radius:9px;padding:15px 16px;}}
+    .readonly-badge{{font-size:15px;font-weight:620;margin-bottom:8px;}}
+    .result-row{{font-size:13px;color:#3f3f46;margin:5px 0;line-height:1.5;word-break:break-word;}}
+    .readonly-hint{{margin-top:8px;font-size:11.5px;color:#71717a;}}
+    .footer{{padding:11px 20px;background:#fafafa;border-top:1px solid rgba(9,9,11,0.06);font-size:11.5px;color:#a1a1aa;text-align:center;}}
   </style>
 </head>
 <body>

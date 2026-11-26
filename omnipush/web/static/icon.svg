@@ -1,22 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
   <defs>
-    <linearGradient id="omniBg" x1="16" y1="16" x2="240" y2="240" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#4F46E5"/>
-      <stop offset="52%" stop-color="#2563EB"/>
-      <stop offset="100%" stop-color="#06B6D4"/>
+    <linearGradient id="surfaceGrad" x1="24" y1="16" x2="232" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1C1C20"/>
+      <stop offset="100%" stop-color="#09090B"/>
     </linearGradient>
-    <linearGradient id="omniGlow" x1="64" y1="48" x2="192" y2="208" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98"/>
-      <stop offset="100%" stop-color="#E0F2FE" stop-opacity="0.88"/>
+    <linearGradient id="glyphGrad" x1="72" y1="64" x2="192" y2="192" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#B4B4BE"/>
     </linearGradient>
   </defs>
-  <rect x="16" y="16" width="224" height="224" rx="54" fill="url(#omniBg)"/>
-  <rect x="20" y="20" width="216" height="216" rx="50" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="4"/>
-  <!-- Outer signal arcs -->
-  <path d="M74 92C90 72 108 62 128 62C148 62 166 72 182 92" stroke="#BAE6FD" stroke-width="11" stroke-linecap="round" opacity="0.85"/>
-  <path d="M56 72C77 45 101 34 128 34C155 34 179 45 200 72" stroke="#E0F2FE" stroke-width="9" stroke-linecap="round" opacity="0.45"/>
-  <!-- Central rocket / lightning dispatch glyph -->
-  <path d="M136 82L84 146H125L118 204L174 134H132L136 82Z" fill="url(#omniGlow)"/>
-  <circle cx="190" cy="186" r="14" fill="#34D399"/>
-  <circle cx="190" cy="186" r="20" stroke="#34D399" stroke-opacity="0.35" stroke-width="5"/>
+  <!-- Matte Obsidian Squircle Frame -->
+  <rect x="16" y="16" width="224" height="224" rx="52" fill="url(#surfaceGrad)"/>
+  <rect x="18" y="18" width="220" height="220" rx="50" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="3"/>
+  <!-- Architectural Signal Rings -->
+  <circle cx="116" cy="140" r="22" fill="url(#glyphGrad)"/>
+  <path d="M116 92C142.51 92 164 113.49 164 140" stroke="url(#glyphGrad)" stroke-width="14" stroke-linecap="round"/>
+  <path d="M116 56C162.392 56 200 93.608 200 140" stroke="#FFFFFF" stroke-opacity="0.48" stroke-width="12" stroke-linecap="round"/>
+  <!-- Directional Dispatch Node -->
+  <circle cx="182" cy="74" r="11" fill="#10B981"/>
+  <circle cx="182" cy="74" r="18" stroke="#10B981" stroke-opacity="0.28" stroke-width="4"/>
+  <!-- Base Anchor Bar -->
+  <rect x="68" y="182" width="96" height="12" rx="6" fill="#FFFFFF" fill-opacity="0.22"/>
 </svg>
