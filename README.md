@@ -1,238 +1,348 @@
-# ⚡ OmniPush 2.0 — 通用推送、远程审批与智能排障中枢
+# OmniPush（通用推送）完整使用与原理说明
 
-> **从轻量单文件 `push.py` 演进而来的新一代本地/远程双模全栈通知基础设施。**  
-> 集 **20+ 全生态异步推送引擎**、**现代化桌面级 Web 控制台**、**双模桌面客户端（Chrome/Edge `--app` 零编译秒开壳 + 标准 Electron 壳）**、**五大第三方入站 Webhook 转换器**、**双向 MCP 人工审批服务** 与 **双引擎 AI Agent 自动排障专家** 于一体。
+这是一个运行在你自己电脑或服务器上的**消息推送总站 + 桌面管理客户端**。
 
----
+它最早只是一个用来给脚本发微信、发钉钉、发邮件的单文件 Python 脚本（`push.py`）。现在我们把它做成了一套完整的桌面软件和本地服务：你只需要在图形界面里把你的钉钉、飞书、企业微信、Bark、Telegram、QQ、邮箱等账号填好一次，以后你电脑上的任何脚本、外部服务器上的监控软件、甚至正在帮你写代码的 AI（比如 Cursor、Claude Code），都可以通过它统一往你的手机和电脑发消息。
 
-## ✨ 核心亮点
+更重要的是，针对现在的 AI 时代，它多做了两件普通推送工具做不到的事：
+1. **收到报错时，能自动叫醒 AI 帮你查日志找原因**，然后把排查结果补发到你手机上；
+2. **你电脑上的编程 AI 遇到危险操作拿不准主意时，能通过它往你手机发一个带按钮的网页链接，等你在手机上点“批准”或“拒绝”后，AI 再继续往下跑**。
 
-- **📡 20 大全生态渠道原生并发**：全面覆盖钉钉、飞书富文本卡片、企业微信（群机器人 + 自建应用缓存刷 Token）、PushPlus、Server酱 Turbo / Server酱³、WxPusher、PushDeer、OneBot v11 (QQ/NapCat)、Bark、Telegram、Discord、Slack、ntfy、Gotify、Pushover、SMTP 双格式邮件、桌面原生通知与自定义模板 Webhook。
-- **🧭 企业级可靠性编排**：内置 **SHA-256 指纹时间窗防刷屏去重**、**跨午夜免打扰时段队列（`CRITICAL` 紧急告警自动穿透 + 一键汇总排空）**、**指数退避重试** 以及 **单渠道 + 路由策略组双重主备故障转移 (`Failover`)**。
-- **🖥️ 双模桌面客户端 + 零外部 CDN 控制台**：
-  - **模式 A（超轻量推荐）**：无需安装 Node.js，`python -m omnipush desktop` 或双击 `start_desktop.bat` 自动复用本机 Chrome/Edge 内核以无边框 `--app` 模式秒开桌面窗口，并挂载零第三方依赖的 `ctypes` Win32 系统托盘。
-  - **模式 B（独立跨平台壳）**：`desktop/electron/` 提供完整 Electron 工程，支持自动拉起/重启 Python 后端子进程、托盘后台保活与 NSIS/Portable 打包。
-  - **离线内网永不崩坏**：`omnipush/web/static/` 100% 自包含原生 HTML/CSS/JS/SVG，零外部字体或前端 CDN 依赖。
-- **🔌 原生双向 MCP Server (`stdio` + `Streamable HTTP` + `SSE`)**：无需额外重型 SDK，原生支持 MCP `2024-11-05` / `2025-03-26` 协议。独创 `ask_human_decision` 工具：AI 智能体在执行删库、发版等高危操作前，自动向手机推送 `/approve/{token}` 响应式审批卡片并异步挂起协程，待人类点击「批准/拒绝」并填写备注后毫秒级唤醒继续执行！
-- **🤖 双引擎 AI Agent 排障专家**：支持 **OpenAI 兼容大模型 API**（DeepSeek / OpenAI / Gemini / 本地免密 Ollama，内置防穿越日志读取、防 SSRF 公网健康探测等 4 大只读沙箱 ReAct 工具）与 **外部 CLI 智能体**（`claude -p` / `codex exec` 安全无 Shell 注入调用），支持 `async_followup` 零阻塞后台补推与 `inline_enrich` 前置润色双策略。
-- **🧬 100% 向下兼容原 `push.py`**：原有 `from push import PUSH, send_push` 代码一行不改即可直接无缝升级至 20 种异步并发渠道；即使把单文件 `push.py` 单独拷贝到无 `omnipush/` 的裸项目目录，仍能优雅降级回退内置标准实现，绝不报错！
+下面用大白话把整个软件到底是怎么运作的、每个功能到底解决什么问题、以及怎么上手使用，彻彻底底讲清楚。
 
 ---
 
-## 🏗️ 系统架构拓扑
+## 目录
+
+1. [这个软件到底解决什么问题？（四个真实场景）](#一这个软件到底解决什么问题四个真实场景)
+2. [推送全流程拆解：一条消息进来后，软件到底做了什么？](#二推送全流程拆解一条消息进来后软件到底做了什么)
+3. [重点讲透：AI Agent 到底用在哪？“双向审批”到底是谁审谁？](#三重点讲透ai-agent-到底用在哪双向审批到底是谁审谁)
+4. [桌面客户端是怎么实现的？（两种打开方式）](#四桌面客户端是怎么实现的两种打开方式)
+5. [手把手快速上手教程](#五手把手快速上手教程)
+6. [平时怎么调用它发消息？（五种调用方式）](#六平时怎么调用它发消息五种调用方式)
+7. [怎么接入 Cursor / Claude Code 等 AI 客户端（MCP 配置）](#七怎么接入-cursor--claude-code-等-ai-客户端mcp-配置)
+8. [支持的全部 20 种推送渠道参数表](#八支持的全部-20-种推送渠道参数表)
+9. [代码目录结构说明（方便二次开发）](#九代码目录结构说明方便二次开发)
+
+---
+
+## 一、这个软件到底解决什么问题？（四个真实场景）
+
+### 场景 1：不想每个项目都重写一遍发通知的代码
+以前你写一个爬虫脚本、一个定时备份脚本、或者一个抢课/监控脚本，每次都要去查钉钉怎么算签名、邮件怎么配 SSL 端口、Bark 怎么拼链接，还要把密码和 Token 到处写在不同的代码里。
+
+**现在**：你在本软件的桌面窗口里把渠道配好，软件会在本地开一个端口（默认 `8765`）。以后不管你是写 Python、写 Shell、写 Go，甚至直接在浏览器地址栏敲一行网址 `http://127.0.0.1:8765/push/任务完成/数据已经存好了`，手机就能立刻收到通知。如果你有现成的老项目用了以前的 `push.py`，一行代码都不用改，照样直接能用，而且直接多了十几种新渠道。
+
+### 场景 2：半夜被重复报错刷屏，或者主力推送通道突然挂了
+脚本一旦出 Bug 放进死循环，1 分钟能往你手机狂发 200 条一模一样的报错；或者有时候微信推送接口限流了，最要命的宕机通知反而没发出来。
+
+**现在**：
+- **防刷屏去重**：你可以设置“5 分钟内一模一样的消息只发第 1 条”，后面的软件会自动帮你拦下来只记个数，不震你手机。
+- **夜间免打扰 + 早起汇总**：比如设了晚上 23:00 到早上 08:00 免打扰，这期间普通的通知软件会先帮你攒在本地队列里，等你早上点一下汇总（或定时触发），合成一条“昨晚一共发生了 N 件事”发给你。但如果遇到最高级别的紧急故障（`critical` 级别），它会自动无视免打扰，直接穿透响铃叫醒你。
+- **主备自动切换（兜底通道）**：比如你设了“平时优先发企业微信，如果发送失败自动改发 Bark 或邮件”。哪怕主通道挂了、断网限流了，软件会在零点几秒内自动切到备用通道重发，保证重要消息不漏接。
+
+### 场景 3：手机收到“程序崩了”，但你人不在电脑前，不知道为啥崩
+传统的推送工具只是个“传话筒”——程序发什么字，它就原样转给你什么字。你人在外面吃饭，手机收到一条 `502 Bad Gateway` 或者 `ConnectionRefusedError`，你除了干着急没有任何办法。
+
+**现在**：你可以在软件里打开“AI 排障分析”开关。当软件看到发过来的消息是报错（比如级别是 `error` 或 `critical`）时，软件不仅把报警发给你，还会在后台自动拉起一个 AI 助手，去读你指定的本地日志文件最后几十行、对比历史记录，分析出到底是什么原因导致的报错、应该敲什么命令修，然后自动往你手机补发一条《AI 诊断报告》。
+
+### 场景 4：让电脑上的 AI 自己干长任务，遇到大事手机远程拍板
+现在很多人用 Claude Code、Cursor、Antigravity 让 AI 自己在电脑上改代码、跑测试、部署服务，然后人就离开电脑去干别的事了。但 AI 干活经常遇到两个痛点：一是跑完了你不知道；二是遇到删文件、改数据库、选方案A还是方案B时，AI 卡在终端里等你在键盘上敲回车确认，你人不在电脑前，任务就一直卡死在那。
+
+**现在**：本软件内置了标准的 MCP 服务。电脑上的 AI 可以通过它发推送叫你，更可以通过它发一条**带审批链接的推送**到你手机上，同时 AI 自己暂停等待。你在手机上点开链接，点一下“批准”或“拒绝”，甚至写一句补充要求，电脑上的 AI 马上就能收到你的回复继续往下跑。
+
+---
+
+## 二、推送全流程拆解：一条消息进来后，软件到底做了什么？
+
+很多人第一次看架构图容易晕，其实一条消息从发出到落到你手机上，在软件内部就是按顺序走了下面 **7 步流水线**：
 
 ```mermaid
-flowchart TB
-    subgraph Inbound["📥 多维入站接入层"]
-        SDK["Python SDK & Legacy push.py"]
-        REST["REST API / 类 Bark 极简 GET"]
-        WH["第三方入站 Webhooks (GitHub / GitLab / Grafana / Uptime Kuma / 青龙)"]
-        MCP_IN["双向 MCP 客户端 (Claude / Cursor / Windsurf / Antigravity)"]
-        UI["桌面客户端 & Web 控制台 (Chrome --app / Electron / PWA)"]
-    end
-
-    subgraph Core["⚙️ OmniPush 核心网关与智能编排层"]
-        AUTH["本地免密 / 远程 Bearer & API-Key 鉴权"]
-        ENG["OmniPushEngine 异步分发管线 (路由 / 去重 / DND / 重试与主备切换)"]
-        APR["ApprovalManager 远程人工审批器 (协程挂起 & 手机端 /approve/token)"]
-        AGENT["AgentOrchestrator 双引擎排障中枢 (OpenAI ReAct 沙箱工具 / CLI 子进程)"]
-        DB[("SQLite WAL 持久化存储 (渠道 / 策略 / 历史 / 审批 / 审计)")]
-        SSE["SSEEventHub 实时事件流广播"]
-    end
-
-    subgraph Outbound["📤 20+ 全生态出站渠道插件"]
-        DOM["国内生态 10 种 (钉钉 / 飞书 / 企微 / PushPlus / Server酱 / WxPusher / QQ)"]
-        INTL["国际与极客自建 7 种 (Bark / Telegram / Discord / Slack / ntfy / Gotify / Pushover)"]
-        SYS["系统与自定义 3 种 (SMTP 双格式邮件 / 桌面 Toast / 自定义模板 Webhook)"]
-    end
-
-    SDK --> ENG
-    REST --> AUTH --> ENG
-    WH --> AUTH --> ENG
-    MCP_IN <--> AUTH
-    AUTH <--> APR
-    UI <--> AUTH
-    SSE --> UI
-
-    ENG <--> DB
-    APR --> ENG
-    ENG <--> AGENT
-    AGENT --> DB
-    ENG --> SSE
-
-    ENG --> DOM
-    ENG --> INTL
-    ENG --> SYS
+flowchart TD
+    A["第 1 步：外部把消息发进来 (Python代码 / 网页链接 / 第三方监控 / AI调用)"] --> B["第 2 步：检查调用权限 (本机调用默认直接放行；外网远程调用检查 API Key 密码)"]
+    B --> C["第 3 步：决定往哪发 (按指定的渠道发，或按“日常/紧急”路由分组找对应的渠道)"]
+    C --> D{"第 4 步：防打扰检查"}
+    D -- "短时间内重复发过？" --> D1["直接拦截不发，只在后台把重复次数 +1"]
+    D -- "现在是免打扰时间且非紧急？" --> D2["暂存进本地免打扰队列，等后续合并汇总发送"]
+    D -- "正常放行（或属于最高紧急级别）" --> E["第 5 步：自动排版转换 (同一份内容自动转成飞书卡片/Discord卡片/HTML邮件/纯文本)"]
+    E --> F["第 6 步：多渠道同时异步发送 (失败自动重试；若主渠道彻底失败，自动切备用渠道补发)"]
+    F --> G["第 7 步：结果存入本地 SQLite 数据库，并实时刷新到桌面端界面"]
+    G --> H{"需要拉起 AI 分析报错吗？"}
+    H -- "不需要" --> I["流程结束"]
+    H -- "需要（比如是报错消息或手动勾选了分析）" --> J["后台拉起 AI 查日志分析原因，分析完再往手机补发一条诊断报告"]
 ```
 
----
+我们把每一步用人话解释一下：
 
-## 📡 20 大支持渠道速查表
-
-### 一、 国内生态渠道 (10 种)
-
-| 渠道名称 | `channel_type` | 兼容别名 (`aliases`) | 富文本 / 签名特性 | 核心配置参数 (`config`) |
-| :--- | :--- | :--- | :--- | :--- |
-| **钉钉群机器人** | `dingtalk` | `dingding`, `ding` | 支持 URL `timestamp+sign` 加签、Markdown 与跳转卡片 | `token`, `secret`, `msg_type`, `at_mobiles`, `is_at_all` |
-| **飞书群机器人** | `feishu` | `lark` | 官方 `timestamp+"\n"+secret` 签名、随告警等级变色交互卡片 | `token`, `secret`, `msg_type` (`interactive` / `text`) |
-| **企业微信群机器人** | `wecom_webhook` | `wx`, `wecom_bot`, `qywx_webhook` | 支持 Markdown 与手机号 `@` 提醒 | `token`, `msg_type`, `mentioned_mobile_list` |
-| **企业微信自建应用** | `wecom_app` | `qywx_app`, `wecom` | 内存自动缓存 `access_token` 并在过期错误码时自动刷新重发 | `corpid`, `corpsecret`, `agentid`, `touser`, `base_url` |
-| **PushPlus (推送加)** | `pushplus` | `push_plus` | 支持微信一对一与群组 `topic` 广播，Markdown/HTML 模板 | `token`, `topic`, `template` |
-| **Server酱 Turbo** | `serverchan_turbo` | `ftqq`, `serverchan`, `sct` | 标准 `SCT` SendKey 微信服务号/企业微信通道推送 | `token`, `channel` |
-| **Server酱³ (SC3)** | `serverchan3` | `sc3`, `ftqq3` | 自动正则提取 `sctp{uid}t...` 路由至专属 `{uid}.push.ft07.com` | `sendkey`, `tags`, `short`, `api_url` |
-| **WxPusher** | `wxpusher` | `wx_pusher` | 支持多 `UID` 与主题 `topicIds` 微信富文本/跳转链接推送 | `app_token`, `uids`, `topic_ids`, `content_type`, `url` |
-| **PushDeer** | `pushdeer` | `push_deer` | 支持官方云端与自托管架设 PushDeer 端点 | `pushkey`, `server` |
-| **OneBot v11 (QQ)** | `onebot` | `qq`, `napcat`, `lagrange`, `cqhttp` | 对接 NapCat / Lagrange / LLOneBot 私聊与群聊 Bearer 鉴权推送 | `base_url`, `access_token`, `user_id`, `group_id` |
-
-### 二、 国际与极客自建渠道 (7 种)
-
-| 渠道名称 | `channel_type` | 兼容别名 (`aliases`) | 富文本 / 协议特性 | 核心配置参数 (`config`) |
-| :--- | :--- | :--- | :--- | :--- |
-| **Bark (iOS)** | `bark` | `ios_bark` | 支持 `critical` 静音穿透响铃、分组、角标图标与点击跳转 | `token`, `server`, `group`, `icon`, `sound`, `level` |
-| **Telegram Bot** | `telegram` | `tg`, `tg_bot` | 安全 HTML 富文本转义、独立 HTTP/SOCKS 代理与反代 Base URL | `bot_token`, `chat_id`, `proxy`, `api_base`, `parse_mode` |
-| **Discord Webhook** | `discord` | `discord_webhook` | 按消息等级自动生成彩色侧边栏 `Embeds` 富媒体卡片 | `webhook_url`, `username`, `avatar_url` |
-| **Slack Webhook** | `slack` | `slack_webhook` | Incoming Webhook 结构化通知与频道覆盖 | `webhook_url`, `channel`, `username` |
-| **ntfy (开源推送)** | `ntfy` | `ntfy_sh` | JSON UTF-8 根路径投递（原生支持中文标题不乱码）、Token/Basic 鉴权 | `topic`, `server`, `token`, `username`, `password`, `priority` |
-| **Gotify** | `gotify` | `gotify_server` | 原生开启 `client::display` Markdown 渲染扩展与优先级映射 | `server`, `token`, `priority` |
-| **Pushover** | `pushover` | `push_over` | 支持 HTML 正文、设备定向与紧急通知声音定制 | `token`, `user`, `device`, `sound`, `priority` |
-
-### 三、 系统与自定义通用渠道 (3 种)
-
-| 渠道名称 | `channel_type` | 兼容别名 (`aliases`) | 富文本 / 协议特性 | 核心配置参数 (`config`) |
-| :--- | :--- | :--- | :--- | :--- |
-| **SMTP 电子邮件** | `smtp` | `email`, `mail` | `MIMEMultipart("alternative")` 纯文本+现代 HTML 卡片双格式、收件人去重、异步线程非阻塞发送（兼容 465 SSL / 587 STARTTLS） | `host`, `port`, `use_ssl`, `user`, `password`, `sender`, `receivers` |
-| **桌面原生通知** | `desktop_toast` | `toast`, `system_notify`, `desktop` | 跨平台系统通知（Windows WinRT Toast / macOS `osascript` / Linux `notify-send`），内置防注入与 `dry_run` 演练开关 | `app_id`, `sound`, `timeout_seconds`, `dry_run` |
-| **自定义 Webhook** | `custom_webhook` | `webhook`, `http` | 支持 `GET/POST/PUT/PATCH`、自定义请求头与 `{{title}}` / `{{content}}` / `{{level}}` JSON 安全转义模板渲染 | `url`, `method`, `headers`, `body_template` |
+1. **第 1 步（接收消息）**：不管你是用 Python `import push` 调函数，还是发 HTTP 请求，或者 GitHub / Grafana 自动发过来的报警，软件先把它们统一整理成标准格式：标题是什么、正文是什么、严重程度是什么（调试 `debug` / 普通 `info` / 成功 `success` / 警告 `warning` / 报错 `error` / 致命紧急 `critical`）。
+2. **第 2 步（安全把关）**：如果你是在自己这台电脑上调本地端口（`127.0.0.1`），软件默认不用你填密码，直接放行，图个方便；但如果你把端口映射到公网、或者从别的机器远程调用，只要你在设置里配了 `API Key`，没带正确密码的请求一律会被拦下拒绝（返回 401）。
+3. **第 3 步（选定目标渠道）**：
+   - 如果发消息时明确写了“只发给 Bark”，那就只走 Bark；
+   - 如果写了路由组名字（比如 `profile="线上故障"`），软件就去查这个组里绑了哪几个渠道（比如同时绑了飞书群和 iOS Bark）；
+   - 如果什么都没指定，软件默认发给所有你已经开启的渠道。
+4. **第 4 步（去重与免打扰判断）**：
+   - 先算一下这条消息的指纹，如果在你设定的防刷屏时间窗内已经发过一模一样的了，直接拦下不打扰你；
+   - 再看现在是不是你设定的睡觉免打扰时段。如果是，而且这条消息不是 `critical`（致命紧急），就先存起来不发；如果是 `critical` 级别，直接放行。
+5. **第 5 步（格式自适应）**：你只需要写普通的文字或 Markdown。软件发给飞书时会自动做成带颜色表头的交互卡片；发给 Discord 时做成侧边彩色卡片；发给邮箱时自动渲染成排版干净的网页邮件（同时附带纯文本防乱码）；发给只支持纯文本的渠道时，会自动把 `**`、`###` 这些符号去掉，免得看着乱糟糟的。
+6. **第 6 步（并发投递与兜底）**：假设你要同时发给钉钉、Bark、邮箱 3 个地方，软件是**同时并发**发出去的，不会因为邮箱慢就卡住 Bark。某个渠道网络抖动失败了会自动重试；重试还不行，如果你给它绑了备用渠道（或者给整个路由组绑了备用渠道），软件立刻走备用渠道把消息送达。
+7. **第 7 步（留档与后续动作）**：发送成功还是失败、耗时多少毫秒、接口返回了什么报错，全部保存在项目目录的 `data/omnipush.db` 本地数据库里，桌面界面实时就能看到。如果触发了 AI 排障条件，接着在后台叫醒 AI 开始分析。
 
 ---
 
-## 🚀 快速安装与双模桌面客户端启动指南
+## 三、重点讲透：AI Agent 到底用在哪？“双向审批”到底是谁审谁？
 
-### 1. 安装依赖
+这是整个项目最核心的两个亮点，它们虽然都和 AI 有关，但**干活的方向完全相反**，千万不要混在一起。请看下面这张对比表：
 
-要求 **Python 3.10+**（Windows / macOS / Linux 全平台支持）：
+| 对比维度 | 功能一：可选拉起 AI 排障分析 | 功能二：MCP 远程人工双向审批 |
+| :--- | :--- | :--- |
+| **一句话人话解释** | **程序报错了，本软件自动叫醒 AI 替你查原因** | **外面的 AI 干活不敢做主，通过本软件发链接到手机找你拍板** |
+| **谁是发起人？** | 你的业务脚本、服务器监控、报错日志 | 正在你电脑上干活的 AI 软件（如 Cursor、Claude Code、Antigravity） |
+| **谁在思考和拍板？** | 本软件拉起的排障 AI 帮你分析报错原因 | **你本人（人类）**在手机上点按钮做决定 |
+| **最终结果去哪？** | AI 写好《诊断报告》，由本软件推送到你手机上 | 你在手机上点的“批准/拒绝+备注”，原路返回给电脑上的 AI 让它继续干活 |
+
+下面把这两个过程分别掰开揉碎讲一遍：
+
+---
+
+### 过程详解 1：软件收到报错后，是怎么“拉起 Agent 分析”的？
+
+默认情况下，这个功能是**关闭**的，软件老老实实只做纯粹的消息推送，不消耗任何大模型 Token。
+
+当你觉得需要它帮你看报错时，可以在桌面客户端的 **「AI Agent 排障中心」** 把它打开（或者平时不开，只在某条重要消息发过来时加个参数 `analyze=true` 临时触发一次）。
+
+#### 1. 它支持哪两种 AI 驱动方式？（二选一，或者设成自动）
+- **第一种：直接填大模型 API（内置诊断 Agent）**
+  - 支持所有兼容 OpenAI 接口格式的服务：比如 **DeepSeek、OpenAI、Google Gemini、月之暗面 Kimi**，或者你本机跑的免费 **Ollama**（连 API Key 都不用填）。
+  - 如果开启了“允许使用诊断工具”，这个内置 AI 在写报告前，可以自己调用 4 个**纯只读、带严格安全限制**的小工具去收集线索：
+    1. **查历史相似报错**（`search_similar_alerts`）：翻一下本地数据库，看看前几天是不是也出过一模一样的错、当时是怎么分析的；
+    2. **看本地日志文件末尾**（`read_log_tail`）：**注意安全机制**——它绝对不能乱翻你电脑里的私人文件！只有在你在界面上明确填进了“允许读取的日志文件夹白名单”里的文件，它才能读取最后几十行日志看报错上下文；没填白名单或者试图用 `../` 越权访问其他目录，软件底层会直接拒绝；
+    3. **测外部网址通不通**（`probe_http_endpoint`）：比如报警说某个公开网站打不开了，AI 可以试着请求一下看返回什么状态码（底层封死了内网 IP 和云厂商元数据地址，防止安全漏洞）；
+    4. **看本机基本状态**（`get_system_snapshot`）：看看是不是电脑硬盘满了导致程序崩了。
+- **第二种：拉起你电脑里现成的命令行 AI 工具（外部 CLI Agent）**
+  - 如果你电脑里已经装了并且登录好了 `claude`（Claude Code）、`codex`，或者你自己写了一个排查脚本，你根本不用再配一遍 API Key。
+  - 你只需要在命令行模板里填上比如 `claude -p "{prompt}"`。当收到报错时，本软件会在后台启动一个子进程把报错内容喂给它，等它输出分析结果后抓回来，超时会自动强行关掉子进程防止卡死。
+
+#### 2. 它是先发通知还是先分析？（两种策略任选）
+- **后台异步补推（`async_followup`，默认推荐）**：
+  1. 0 秒延迟，先把原始报错推到你手机上，绝不因为等 AI 思考而耽误报警时间；
+  2. 软件同时在后台默默让 AI 去查日志、想原因（大概几秒到十几秒）；
+  3. AI 分析完后，把结论存进这条历史记录里，并且**自动往你手机补发第二条消息**，标题叫 `🤖 [AI 诊断] 原标题`，里面写清楚：根因是什么、影响多大、建议怎么修。
+  4. *注：软件内部做了严格的防死循环标记，补发出去的这条 AI 诊断消息绝对不会再次触发新一轮 AI 分析。*
+- **前置润色合并发送（`inline_enrich`）**：
+  1. 收到消息先不急着发，先等 AI 分析完，把 AI 的诊断摘要直接拼在原消息正文的下半部分，合成一条完整的消息发到你手机上；
+  2. 如果万一 AI 接口欠费、断网或超时了，软件会自动兜底，把原消息照常发出去，绝不会把告警弄丢。
+
+---
+
+### 过程详解 2：“远程双向审批”到底是怎么一步步走通的？
+
+很多人在用 Cursor、Claude Code、Windsurf 或 Antigravity 时，希望让 AI 自动干活，但遇到关键节点（比如：**“测试跑通了，现在要不要直接合并分支并发布到线上服务器？”** 或者 **“发现两个冲突配置，保留旧版还是覆盖成新版？”**），AI 需要征求你的同意。
+
+只要你把本软件的 MCP 配置加到你的 AI 编程软件里（后面第 7 节有复制即用的配置），整个过程是这样走的：
+
+```mermaid
+sequenceDiagram
+    participant AI as 你电脑上的编程 AI (如 Claude Code / Cursor)
+    participant Hub as 你电脑上的 OmniPush 软件
+    participant Phone as 你的手机 (钉钉/飞书/Bark/微信等)
+    participant Human as 在外面的你 (手机浏览器)
+
+    AI->>Hub: 1. 调用 MCP 工具 ask_human_decision ("准备执行线上数据库迁移，是否批准？")
+    Note over AI: AI 原地暂停挂起，等待结果...
+    Hub->>Hub: 2. 生成一张带随机加密一次性令牌的审批单 (/approve/随机长令牌)
+    Hub->>Phone: 3. 往你配好的渠道发推送：【待审批】准备执行线上数据库迁移 + 点击批复链接
+    Phone->>Human: 4. 手机弹出通知，你点开里面的链接
+    Human->>Hub: 5. 手机打开清爽的审批网页，你点【批准】并填备注："先备份再执行"
+    Hub->>AI: 6. 瞬间唤醒暂停的调用，把 {status: "approved", comment: "先备份再执行"} 返回给 AI
+    Note over AI: AI 看到你的批复和备注，先执行备份，再继续迁移任务！
+```
+
+这里有三个你可能关心的实际细节：
+1. **点开链接要输密码吗？**
+   不用。每张审批单都会生成一串 24 字节长的随机一次性令牌（类似取件码），只有收到推送链接的人知道这串地址，点开直接就能看到卡片和【批准 / 拒绝】（也可以自定义成【方案A / 方案B / 取消】等任意按钮）。一旦你点过一次，这张单子立刻锁定，别人再点或者重复刷新提交都会提示已处理，不能篡改。
+2. **如果我人在外面用手机 5G 流量，怎么点开家里电脑的链接？**
+   - 如果你的手机和电脑连在同一个 Wi-Fi / 局域网（或者装了 Tailscale / ZeroTier 组网），把启动地址设成局域网 IP 就能直接点开；
+   - 如果你把本软件部署在有公网 IP 的云服务器上，或者在电脑上开了 Cloudflare Tunnel / frp 内网穿透，只需要在桌面控制台的 **「历史审计 & 安全设置 -> 公网访问基准地址 (`public_base_url`)」** 填上你的公网域名（比如 `https://push.你的域名.com`），发到手机上的审批链接就会自动变成外网随时能点的地址！
+   - 就算你人在电脑前，也可以直接在软件桌面控制台的 **「MCP & 人工审批」** 页面里直接点批准或拒绝。
+3. **如果我没打开桌面客户端，只让 Claude Desktop 启动了 `stdio` 模式的 MCP 怎么办？**
+   软件考虑到了这一点：如果发现后台网关没开，MCP 进程会在需要审批的那一刻**自动在本地临时开一个小网页端口**来承载你的点击，等你点完批准后自动把这个临时端口关掉回收，完全不用你操心。
+
+---
+
+## 四、桌面客户端是怎么实现的？（两种打开方式）
+
+你之前提到希望做成“套 Chrome 的那种桌面客户端”，同时我们也考虑到不同人的电脑环境和使用习惯不同，所以这个项目直接给你提供了**两套桌面客户端方案**，共用同一套漂亮的本地控制台界面（而且界面所有代码、样式、图标全部打包在本地，不依赖任何国外 CDN 网址，断网也能秒开）：
+
+### 方式 A：直接借用你电脑自带的 Chrome / Edge 打开独立窗口（推荐自用，0 额外体积）
+Windows 10/11 电脑上本来就有 Edge 或你装的 Google Chrome。当你运行桌面模式或双击根目录的 `start_desktop.bat` 时：
+1. Python 会在后台自动把本地网关端口（默认 `8765`）开起来；
+2. 自动去你电脑里找已安装的 **Chrome -> Edge -> Brave -> Chromium**，用浏览器的 `--app` 应用模式打开一个**没有网址栏、没有书签栏、没有多余标签页**的纯净独立桌面窗口；
+3. 同时利用 Windows 系统自带底层接口，在你电脑右下角任务栏托盘里放一个图标。哪怕你把窗口关了，后台端口依然在监听推送，双击右下角托盘图标随时能把窗口重新叫出来，右键托盘图标就能彻底退出服务。
+
+### 方式 B：标准 Electron 独立客户端工程（适合打包成独立 `.exe` 发给别人）
+在 `desktop/electron/` 文件夹下有一套完整的 Electron 壳工程：
+- 它自带 Chromium 内核，启动时会自动检测并拉起 Python 后端进程；
+- 点击右上角关闭按钮时不会杀死后台服务，而是自动缩到右下角系统托盘保活，并在第一次缩进去时弹系统气泡提示你；
+- 配好了 `electron-builder`，一行命令就能打包出标准的 Windows 安装程序（`.exe`）或免安装绿色单文件版。
+
+---
+
+## 五、手把手快速上手教程
+
+### 第一步：准备环境与安装依赖
+
+确保电脑装有 **Python 3.10 或更高版本**（本项目已在 Python 3.12 下完整测试通过）。打开终端进入项目目录，安装依赖：
 
 ```bash
 pip install -r requirements.txt
 ```
 
-### 2. 模式 A：超轻量本机 Chrome/Edge `--app` 桌面端（零前端编译，秒开推荐！）
+### 第二步：启动软件（任选一种你喜欢的方式）
 
-- **Windows 一键双击启动**：直接双击项目根目录的 [`start_desktop.bat`](start_desktop.bat)
-- **命令行启动**：
-  ```bash
-  python -m omnipush desktop
-  ```
-- **运行机制**：
-  1. 启动前自动探测 `http://127.0.0.1:8765/api/v1/health`，若网关已在后台运行则**单实例直接唤起独立桌面窗口**，绝不发生端口冲突；
-  2. 自动按优先级探测本机安装的 **Chrome -> Edge -> Brave -> Chromium**，以无地址栏、无标签页的 `--app` 独立应用窗口呈现控制台；
-  3. 在 Windows 下通过标准库 `ctypes` 挂载原生系统托盘图标（双击打开控制台，右键支持查看 `/docs` 文档与干净退出服务）。
+#### 1. 在自己电脑上当桌面软件用（最简单）
+直接双击项目文件夹里的 **`start_desktop.bat`**，或者在终端运行：
 
-### 3. 模式 B：标准 Electron 跨平台独立桌面壳
+```bash
+python -m omnipush desktop
+```
+几秒钟后就会弹出独立的桌面管理窗口，同时右下角托盘出现图标。
 
-若需要将客户端打包为独立 Windows 安装包（NSIS）或免安装单文件便携版（Portable）：
+#### 2. 用 Electron 壳启动或打包
+如果你装了 Node.js，想用标准 Electron 客户端打开：
 
 ```bash
 cd desktop/electron
 npm install
 npm start
 
-# 打包 Windows 安装程序与便携版 (.exe)
+# 如果想打包成 Windows 安装包和便携版 .exe：
 npm run dist
 ```
 
-### 4. 模式 C：纯网关服务端模式（Docker / NAS / 云服务器部署）
+#### 3. 部署在 Linux 云服务器 / NAS / 树莓派上 24 小时运行
+不需要弹窗和托盘，直接启动纯服务端网关（监听 `0.0.0.0` 允许远程访问）：
 
 ```bash
 python -m omnipush serve --host 0.0.0.0 --port 8765
 ```
+启动后，在任何设备的浏览器里打开 `http://你的服务器IP:8765` 就能进入一模一样的管理控制台！
+> **重要安全提醒**：如果开放在公网或局域网（`0.0.0.0`），进去后第一件事请点左侧菜单 **「历史审计 & 安全设置」**，点“随机生成密钥”设一个 **网关 API Key** 并保存，防止陌生人扫到你的端口乱发推送。
 
-启动后访问 `http://<服务器IP>:8765` 即可进入现代化 Web 控制台（支持作为 PWA 安装至桌面或手机主屏幕）。建议在「历史审计 & 安全设置」页面生成高强度 `api_key` 以保护公网接口。
+### 第三步：在界面里添加你的第一个推送渠道
+
+1. 打开桌面窗口后，点左侧菜单 **「推送渠道中心」** -> 点右上角 **「新增渠道」**；
+2. 比如选“飞书群机器人”或“Bark (iOS)”或“钉钉机器人”，界面会自动列出需要填的输入框；
+3. 填好你的 Token 后，**先不用急着保存**，可以直接点弹窗底部的 **「测试草稿连通性」**，手机立刻收到测试通知说明填对了，再点 **「保存渠道」** 即可！
 
 ---
 
-## 🧬 原 `push.py` 100% 零改动兼容用法
+## 六、平时怎么调用它发消息？（五种调用方式）
 
-所有旧项目脚本无需修改任何导入路径或方法调用，即可透明享受到异步并发引擎与新增的 14 种渠道：
+配好渠道之后，你有 **5 种方式** 可以随时发消息（在桌面端的 **「推送实验室 & Webhooks」** 页面里，你填好内容它也会自动帮你生成下面这些复制即用的代码）：
 
-```python
-from push import PUSH, send_push
+### 方式 1：浏览器或 curl 一行网址直接发（最省事，类似 Bark）
 
-# 1. 一行函数并发推送多个新老渠道（也可通过环境变量 PUSH_FEISHU_TOKEN / PUSH_BARK_TOKEN 自动注入）
-send_push(
-    message="### 备份任务完成\n- 耗时：`12.4s`\n- 文件大小：`1.8 GB`",
-    title="数据库定时备份",
-    feishu_token="your_feishu_hook_key",
-    bark_token="your_bark_device_key",
-    ntfy_topic="my-private-ops-topic",
-    desktop_toast_enabled=True,
-)
+不需要写 JSON，直接访问本地网址就能发：
 
-# 2. 原有 6 大传统方法（ding_push / wx_push / pushplus / ftqq / smtp / push）100% 原签名保留
-pusher = PUSH({"wx_token": "xxx", "dingding_token": "yyy", "dingding_secret": "SEC..."})
-pusher.push("服务已就绪", title="系统通知")
+```bash
+# 格式：http://127.0.0.1:8765/push/标题/正文内容
+curl "http://127.0.0.1:8765/push/爬虫跑完了/一共抓取了3500条数据"
+
+# 也可以加上严重级别、指定只发某个渠道、或者让 AI 顺便分析一下：
+curl "http://127.0.0.1:8765/push/数据库连接超时/重试3次均失败?level=error&analyze=true"
+
+# 如果是从外网远程调用且设了 API Key，在后面拼上 api_key 参数即可：
+curl "http://你的IP:8765/push/服务器报警/CPU占用99%25?level=critical&api_key=你的密钥"
 ```
 
-> 💡 **单文件独立移植能力**：即使将根目录下的 `push.py` 单独复制粘贴到没有 `omnipush/` 包的其他脚本目录中，它也会自动优雅回退到内置 `requests/smtplib` 实现，保障原有 6 大渠道零依赖照常工作。
+### 方式 2：发标准的 HTTP POST 请求（适合任何编程语言调用）
 
----
-
-## 🌐 本地/远程双模 REST API 与类 Bark 极简接口
-
-### 1. 标准 JSON 推送 (`POST /api/v1/push`)
+不管是 Node.js、Go、Java、C# 还是 Python，往 `/api/v1/push` 发一个 JSON 即可：
 
 ```bash
 curl -X POST "http://127.0.0.1:8765/api/v1/push" \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <YOUR_API_KEY_IF_REMOTE>" \
+  -H "Authorization: Bearer 你的密钥(本机免密可不传)" \
   -d '{
-    "title": "[ERROR] 订单支付回调验签异常",
-    "content": "上游流水号 `TX99281` 验签失败，请及时核查证书有效期。",
-    "level": "error",
+    "title": "每日账单核对完成",
+    "content": "### 核对结果\n- 成功笔数：128\n- 异常笔数：0",
+    "level": "success",
     "format": "markdown",
-    "profile": "ops-critical",
-    "analyze": true
+    "profile": "default",
+    "analyze": false
   }'
 ```
 
-### 2. 类 Bark 极简 GET 链接（浏览器 / Shell / 探针一行即推）
+常用字段说明：
+- `title`：消息标题（不传默认“有新推送消息”）。
+- `content`（也可以写成 `message`）：消息正文，支持 Markdown 语法。
+- `level`：严重级别，可选 `debug`、`info`（默认）、`success`、`warning`、`error`、`critical`（最高级别，可穿透夜间免打扰）。
+- `channels`：可选，数组或逗号分隔字符串，指定本次只发给哪些渠道 ID 或渠道类型（如 `["bark", "feishu"]`）。
+- `profile`：可选，指定走你在界面里建好的哪个“智能路由组”。
+- `url`：可选，附带的跳转链接（飞书卡片、钉钉、Bark 等点开通知可直接跳过去）。
+- `analyze`：可选（`true` / `false`），本次是否强制拉起 AI 进行排障分析。
+
+### 方式 3：在终端命令行直接发（适合写进 `.bat` 或 `.sh` 运维脚本）
 
 ```bash
-# 双段路径：/push/{标题}/{正文}
-curl -G "http://127.0.0.1:8765/push/编译完成/前端静态产物已发布至CDN?level=success"
-
-# 单段路径：/push/{正文}
-curl -G "http://127.0.0.1:8765/push/磁盘空间剩余不足10%25?level=warning&analyze=true"
+python -m omnipush send --title "备份完成" --content "数据库已备份至 D 盘" --level success
 ```
 
-### 3. 双模鉴权规则 (`verify_api_auth`)
-- **本机免密体验**：当 `allow_local_no_auth=true`（默认开启）时，来自 `127.0.0.1` / `::1` / `localhost` 的请求无需携带密钥即可零配置调用。
-- **远程严格鉴权**：配置 `api_key`（或环境变量 `OMNIPUSH_API_KEY`）后，所有非回环远程请求必须通过以下任一方式提供凭据（常量时间 `hmac.compare_digest` 防时序攻击）：
-  1. `Authorization: Bearer <api_key>`
-  2. `X-API-Key: <api_key>`
-  3. URL 查询参数 `?api_key=<api_key>`（适用于第三方 Webhook 平台或浏览器 `EventSource`）
+### 方式 4：Python 代码直接 `import push`（100% 兼容老版本写法）
+
+如果你在写 Python 脚本，甚至不需要启动后台端口服务，直接导入根目录的 `push.py` 就能用：
+
+```python
+from push import PUSH, send_push
+
+# 新写法：一行函数搞定，支持全部 20 种渠道参数（也可以配在环境变量 PUSH_XXX 里自动读取）
+send_push(
+    "模型训练第 50 轮已完成，Loss 降至 0.023",
+    title="训练进度通知",
+    feishu_token="你的飞书机器人Token",
+    bark_token="你的Bark设备Key",
+    ntfy_topic="my-private-topic",
+)
+
+# 老写法：以前怎么用 PUSH 类，现在还怎么用，一行代码都不用改！
+pusher = PUSH({
+    "dingding_token": "xxx",
+    "dingding_secret": "SECxxx",
+    "wx_token": "yyy",
+})
+pusher.push("这是一条测试消息", title="老接口兼容测试")
+```
+
+> **贴心细节**：如果你只是想写个小脚本发给同学，不想把整个项目文件夹都发过去，你哪怕**只把 `push.py` 这一个单文件单独复制走**，它检测到周围没有 `omnipush` 文件夹时，会自动切换回内置的基础发送逻辑，原来的钉钉、企微、PushPlus、Server酱、Bark、SMTP 邮件 6 大渠道依然能独立运行，绝不报错！
+
+### 方式 5：第三方监控软件免写代码直接填 Webhook 地址
+
+如果你在用下面这些常见的开源监控或代码托管平台，不需要写任何转换代码，直接把它们的 Webhook 回调地址填成下面对应的网址，软件收到它们发来的原始数据后，会自动提炼重点信息转发到你的手机上：
+
+- **GitHub 仓库（提代码、提 PR、Actions 编译失败报警）**：
+  填 `http://你的网关地址:8765/api/v1/webhooks/github`（Content type 选 `application/json`）
+- **GitLab 仓库（流水线失败、合并请求）**：
+  填 `http://你的网关地址:8765/api/v1/webhooks/gitlab`
+- **Grafana / Prometheus Alertmanager 监控告警**：
+  填 `http://你的网关地址:8765/api/v1/webhooks/grafana`（遇到 `critical` 告警会自动穿透免打扰，恢复正常时自动变绿色成功通知）
+- **Uptime Kuma 网站存活监控**：
+  通知类型选 Webhook，填 `http://你的网关地址:8765/api/v1/webhooks/uptime_kuma`
+- **青龙面板 / 其他任意自定义 JSON 回调**：
+  填 `http://你的网关地址:8765/api/v1/webhooks/qinglong`（或 `/generic`）
+
+*(注：如果网关设了远程密码，在这些网址末尾加上 `?api_key=你的密钥` 即可，也可以加上 `&profile=路由组名` 指定发给谁。)*
 
 ---
 
-## 🪝 五大第三方入站 Webhook 零代码接入
+## 七、怎么接入 Cursor / Claude Code 等 AI 客户端（MCP 配置）
 
-将外部系统的 Webhook 地址指向 `http://<网关地址>:8765/api/v1/webhooks/{provider}`（可选追加 `?profile=ops&api_key=xxx`），OmniPush 会自动识别事件语义、映射严重级别并提炼为整洁的中文 Markdown 卡片：
+最快的方法是：打开本软件桌面端，点击左侧 **「MCP & 人工审批」** 页面，里面已经根据你电脑当前的 Python 真实路径自动生成好了配置，点 **「一键复制」** 粘贴进你的 AI 软件设置里就行。
 
-| 平台生态 | 入站端点路径 | 自动解析能力亮点 |
-| :--- | :--- | :--- |
-| **GitHub** | `POST /api/v1/webhooks/github` | 自动识别 `ping`、`push`（提取分支与提交列表）、`workflow_run`（Actions 失败自动升级 `ERROR`）、`pull_request`、`issues`、`release` |
-| **GitLab** | `POST /api/v1/webhooks/gitlab` | 自动识别 `Pipeline Hook`（流水线失败标红）、`Push Hook`、`Merge Request Hook` |
-| **Grafana / Prometheus** | `POST /api/v1/webhooks/grafana`<br>`POST /api/v1/webhooks/alertmanager` | 自动区分 `firing` 与 `resolved` 恢复通知；当 `severity=critical` 时自动映射为 `CRITICAL` 穿透夜间免打扰！ |
-| **Uptime Kuma** | `POST /api/v1/webhooks/uptime-kuma` | 站点 `status=0 (DOWN)` 自动触发 `CRITICAL` 紧急告警；`status=1 (UP)` 自动发送 `SUCCESS` 恢复战报并附带延迟 `ms` |
-| **青龙面板 / 通用 JSON** | `POST /api/v1/webhooks/qinglong`<br>`POST /api/v1/webhooks/generic` | 智能提取 `title/subject/name` 与 `content/message/desp/body` 字段，完美承接各类签到与定时运维脚本 |
+如果你想手动配置，下面提供两种标准接法：
 
----
+### 接法 A：本地 `stdio` 直连模式（本机使用最稳、最省事）
 
-## 🔌 双向 MCP Server 与远程人工审批配置指南
-
-OmniPush 内置符合官方规范的双向 MCP Server，支持 **Claude Desktop、Claude Code、Cursor、Windsurf、Google Antigravity** 等主流 AI 编程与桌面智能体客户端（也可直接在 Web 控制台「🔌 双向 MCP & 人工审批」页面一键复制对应本机绝对路径的 JSON 配置）。
-
-### 方式一：本地 `stdio` 零延迟直连配置 (`.mcp.json` / `claude_desktop_config.json`)
+把下面这段加进 Claude Desktop (`claude_desktop_config.json`)、Cursor (`~/.cursor/mcp.json`)、Claude Code 或 Antigravity 的 MCP 配置文件中（注意把路径改成你电脑上这个文件夹的实际路径）：
 
 ```json
 {
@@ -243,7 +353,6 @@ OmniPush 内置符合官方规范的双向 MCP Server，支持 **Claude Desktop�
       "cwd": "g:\\大学软件\\通用推送",
       "env": {
         "PYTHONPATH": "g:\\大学软件\\通用推送",
-        "OMNIPUSH_DB_PATH": "g:\\大学软件\\通用推送\\data\\omnipush.db",
         "OMNIPUSH_SERVER_URL": "http://127.0.0.1:8765"
       }
     }
@@ -251,7 +360,9 @@ OmniPush 内置符合官方规范的双向 MCP Server，支持 **Claude Desktop�
 }
 ```
 
-### 方式二：远程网关 `Streamable HTTP` / `SSE` 配置
+### 接法 B：HTTP / SSE 网络连接模式（适合网关跑在远程服务器上时连接）
+
+如果你的网关已经用 `serve` 或 `desktop` 模式跑起来了，也可以直接通过网址连接：
 
 ```json
 {
@@ -260,68 +371,114 @@ OmniPush 内置符合官方规范的双向 MCP Server，支持 **Claude Desktop�
       "type": "http",
       "url": "http://127.0.0.1:8765/mcp",
       "headers": {
-        "Authorization": "Bearer <YOUR_OMNIPUSH_API_KEY>"
+        "Authorization": "Bearer 你的API密钥(本机免密可去掉headers)"
       }
     }
   }
 }
 ```
-> 若客户端使用传统 SSE 传输（如部分版本的 Cursor / Windsurf），可将地址设为 `http://127.0.0.1:8765/mcp/sse`。
+*(如果某些旧版客户端只支持老式 SSE 地址，把 `url` 换成 `http://127.0.0.1:8765/mcp/sse` 即可，两边都同时支持。)*
 
-### 内置 6 大 MCP Tools
-1. `send_notification`：主动向人类发送任务进度、编译结果或异常告警通知；
-2. `ask_human_decision`：**杀手级远程人工审批工具**——向管理员手机推送带独立免密 Token 链接 `/approve/{token}` 的审批请求，AI 协程原地异步挂起等待；管理员在手机浏览器点击「✅ 批准」或「❌ 拒绝」并输入备注后，结果即刻返回给 AI 智能体继续后续动作（即使未启动常驻网关，`stdio` 模式也会按需拉起临时本地 HTTP 审批监听页并在批复后自动销毁！）；
-3. `list_push_channels`：列出当前可用推送渠道（密钥脱敏）与路由策略组；
-4. `get_recent_notifications`：检索近期告警通知与历史 AI 诊断报告；
-5. `flush_dnd_digest`：立即合并排空免打扰队列中的暂存消息；
-6. `trigger_agent_diagnosis`：对指定历史告警或报错堆栈按需拉起根因诊断。
+### 配好之后，你可以怎么对你的编程 AI 说话？
 
----
-
-## 🤖 双引擎 AI Agent 智能排障配置说明
-
-在 Web 控制台 **「🤖 AI Agent 排障中心」** 或通过 `PUT /api/v1/agent/config` 即可启用告警自动排障：
-
-### 1. 引擎一：内置 OpenAI 兼容大模型 API (`llm_api`)
-- 一键支持 **DeepSeek** (`https://api.deepseek.com/v1`)、**OpenAI**、**Google Gemini OpenAI 端点** 与 **本地 Ollama** (`http://127.0.0.1:11434/v1`，免 API Key)。
-- **内置 4 大只读安全沙箱诊断工具 (ReAct Tool-Calling)**：
-  - `search_similar_alerts`：在 SQLite 历史库中检索相似报错上下文；
-  - `read_log_tail`：仅允许读取 `agent_allowed_log_dirs` 白名单目录下的日志文件末尾（严格 `Path.resolve().is_relative_to()` 拦截一切 `../` 路径穿越与敏感凭据文件）；
-  - `probe_http_endpoint`：探测公开业务健康端点（内置 DNS 解析与私有网段/云元数据 IP `169.254.169.254` SSRF 拦截）；
-  - `get_system_snapshot`：采集安全的平台、Python 运行时与网关队列快照。
-
-### 2. 引擎二：外部本地 CLI 智能体子进程 (`cli`)
-- 支持复用本机已登录的命令行编程智能体，例如 `claude -p "{prompt}"` 或 `codex exec "{prompt}"`。
-- 全程采用 `asyncio.create_subprocess_exec` 参数数组直接调用（**严禁 `shell=True`**，彻底杜绝告警内容引发的命令注入风险），并内置子进程超时强杀与死循环免疫保护（`source="agent_followup"` 永不递归重入触发）。
-
-### 3. 两种自动触发策略
-- **`async_followup`（默认推荐）**：原始告警通知 **0 毫秒阻塞立即发出**；后台异步完成根因分析后自动补推一条 `🤖 [AI 诊断] ...` 报告并回写历史库。
-- **`inline_enrich`**：在通知发出前先调用 AI 生成简明诊断摘要并内联拼接至原通知末尾（若 AI 超时或异常则自动无感放行原通知，绝不丢消息）。
+配好重启一下你的 AI 编程工具，它就会自动多出 6 个工具。你可以直接用自然语言跟 AI 说：
+- *“帮我跑一下全量测试和打包，跑完不管成功还是失败，发条通知到我手机上。”*（AI 会自动调 `send_notification`）
+- *“先帮我检查一下生产环境迁移脚本，准备真正执行修改前，发个审批到我手机上等我确认，我批准了你再执行。”*（AI 会自动调 `ask_human_decision` 并原地挂起等你点手机按钮）
+- *“帮我看看今天下午系统收到了哪些报错推送，挑最严重的帮我排查一下。”*（AI 会自动调 `get_recent_notifications` 和 `trigger_agent_diagnosis`）
 
 ---
 
-## ⌨️ 统一 CLI 命令行参考
+## 八、支持的全部 20 种推送渠道参数表
 
-```bash
-# 1. 启动本地桌面客户端（网关 + Chrome/Edge 独立应用窗口 + 系统托盘）
-python -m omnipush desktop [--host 127.0.0.1] [--port 8765] [--no-tray] [--no-browser]
+你在桌面界面添加渠道时有中文表单提示；如果你习惯写代码或配环境变量调用，可以参考下面这张全量参数对照表：
 
-# 2. 启动纯 HTTP/SSE/MCP 网关服务端（适合服务器 / Docker / NAS 部署）
-python -m omnipush serve [--host 0.0.0.0] [--port 8765] [--db data/omnipush.db]
+### 1. 国内常用渠道（10 种）
 
-# 3. 启动标准 stdio 双向 MCP Server（供 Claude / Cursor 直接拉起）
-python -m omnipush mcp [--db data/omnipush.db]
+| 渠道名称 | 类型标识 (`channel_type`) | 需要填写的核心配置项 | 说明与注意事项 |
+| :--- | :--- | :--- | :--- |
+| **钉钉群机器人** | `dingtalk` (兼容 `dingding`) | `token`（必填），`secret`（加签密钥，选填） | 支持 Markdown 卡片、跳转卡片、按手机号 `@` 群成员 |
+| **飞书群机器人** | `feishu` (兼容 `lark`) | `token`（必填），`secret`（签名密钥，选填） | 默认发送带颜色表头的交互卡片，自动按报错等级变色 |
+| **企业微信群机器人** | `wecom_webhook` (兼容 `wx`) | `token`（群机器人 Webhook 的 key） | 支持 Markdown 与纯文本推送 |
+| **企业微信自建应用** | `wecom_app` | `corpid`、`corpsecret`、`agentid`、`touser` | 适合推送到个人微信/企微客户端，软件会自动缓存并刷新 Token |
+| **PushPlus (推送加)** | `pushplus` | `token`（必填），`topic`（群组编码，选填） | 微信接收通知常用平台，支持一对一和一对多群发 |
+| **Server酱 Turbo** | `serverchan_turbo` (兼容 `ftqq`) | `token`（SCT 开头的 SendKey） | 老牌微信推送服务 |
+| **Server酱³ (SC3)** | `serverchan3` (兼容 `sc3`) | `sendkey`（sctp 开头的 SendKey），`tags`（选填） | 新一代手机 App 原生推送，不受微信公众号模板字数限制 |
+| **WxPusher** | `wxpusher` | `app_token`、`uids`（接收人 UID，多个用逗号隔开） | 支持微信扫码关注接收长图文 Markdown 消息 |
+| **PushDeer** | `pushdeer` | `pushkey`、`server`（自建地址，不填默认官方） | 开源轻量化苹果/安卓推送工具 |
+| **QQ 机器人 (OneBot)** | `onebot` (兼容 `qq`, `napcat`) | `base_url`（如 `http://127.0.0.1:3000`）、`user_id`（私聊QQ）或 `group_id`（群号）、`access_token` | 对接 NapCat / LLOneBot / Lagrange 实现发 QQ 私聊或群消息 |
 
-# 4. 命令行一键发送推送通知
-python -m omnipush send --title "构建完成" --content "后端镜像已推送至私有仓库" --level success --server http://127.0.0.1:8765
+### 2. 国际与开源自建渠道（7 种）
+
+| 渠道名称 | 类型标识 (`channel_type`) | 需要填写的核心配置项 | 说明与注意事项 |
+| :--- | :--- | :--- | :--- |
+| **Bark (iOS 强烈推荐)** | `bark` | `token`（设备 Key）、`server`（默认 `https://api.day.app`） | 苹果手机极速推送，支持 `critical` 强制响铃、自定义铃声与跳转链接 |
+| **Telegram 机器人** | `telegram` (兼容 `tg`) | `bot_token`、`chat_id`、`proxy`（代理地址，如 `http://127.0.0.1:7890`） | 国内环境可直接单独给 Telegram 填本地代理地址或反代域名 |
+| **Discord 频道** | `discord` | `webhook_url` | 自动生成带彩色边框的 Embed 消息卡片 |
+| **Slack 频道** | `slack` | `webhook_url` | 使用 Slack Block Kit 排版发送 |
+| **ntfy (极简开源自建)** | `ntfy` | `topic`（订阅主题名）、`server`（默认 `https://ntfy.sh`）、`token`（选填） | 采用 JSON 方式直发，完美支持中文标题不乱码 |
+| **Gotify (自建推送服务)** | `gotify` | `server`（你的服务地址）、`token`（App Token） | 开源自托管安卓/网页推送，自动开启 Markdown 渲染 |
+| **Pushover** | `pushover` | `token`（应用 Token）、`user`（用户 Key） | 老牌稳定的跨平台手机推送服务 |
+
+### 3. 系统兜底与万能自定义渠道（3 种）
+
+| 渠道名称 | 类型标识 (`channel_type`) | 需要填写的核心配置项 | 说明与注意事项 |
+| :--- | :--- | :--- | :--- |
+| **SMTP 电子邮件** | `smtp` (兼容 `email`) | `mail_host`、`mail_port`（465 或 587）、`mail_user`、`mail_pass`（邮箱授权码）、`receivers` | 自动同时生成纯文本和漂亮的网页卡片邮件，支持群发自动去重 |
+| **电脑桌面右下角弹窗** | `desktop_toast` (兼容 `toast`) | 无需填密钥，开启即用 | 直接在当前 Windows 电脑右下角弹出系统原生通知卡片 |
+| **万能自定义 Webhook** | `custom_webhook` (兼容 `webhook`) | `url`、`method`、`headers`、`body_template` | 哪怕遇到表里没有的小众内部系统，用 `{{title}}`、`{{content}}` 写个 JSON 模板就能对接 |
+
+---
+
+## 九、代码目录结构说明（方便二次开发）
+
+如果你想自己改代码、加新渠道或者运行测试，整个项目的结构非常清晰：
+
+```text
+通用推送/
+├── push.py                       # 向下兼容入口（既能调新引擎全量 20 渠道，单独拷走一个文件也能独立运行原 6 渠道）
+├── start_desktop.bat             # Windows 双击一键启动“套 Chrome/Edge”桌面端与系统托盘
+├── requirements.txt              # Python 依赖列表
+├── README.md                     # 本说明文档
+├── data/                         # 运行后自动生成，存放本地 SQLite 数据库 (omnipush.db) 和桌面窗口配置缓存（已加入 .gitignore）
+├── omnipush/                     # 核心 Python 源码包
+│   ├── __main__.py               # 命令行总入口 (支持 desktop / serve / mcp / send 四个子命令)
+│   ├── models.py                 # 所有数据结构定义（消息、渠道、路由组、审批单）
+│   ├── storage.py                # 本地 SQLite 数据库增删改查封装
+│   ├── formatter.py              # 格式转换器（Markdown 转网页邮件、飞书卡片、Discord 卡片、纯文本及防注入过滤）
+│   ├── engine.py                 # 推送总调度器（选路、防刷屏去重、免打扰暂存、并发发送、失败重试、主备切换）
+│   ├── channels/                 # 20 种推送渠道的具体实现
+│   │   ├── base.py               # 渠道公共基类与注册表
+│   │   ├── domestic.py           # 10 种国内渠道实现（钉钉、飞书、企微、Server酱、PushPlus、QQ等）
+│   │   ├── international.py      # 7 种国际与开源自建渠道实现（Bark、Telegram、ntfy、Gotify等）
+│   │   └── system_custom.py      # 3 种系统与自定义渠道实现（SMTP 邮件、Windows 原生弹窗、自定义模板 Webhook）
+│   ├── server/                   # 本地/远程 HTTP 网关服务 (FastAPI)
+│   │   ├── app.py                # 所有网页管理接口与推送接口路由
+│   │   ├── auth.py               # 本机免密 / 远程 API Key 校验，以及界面密码“********”脱敏保护
+│   │   ├── webhooks.py           # GitHub / GitLab / Grafana / Uptime Kuma / 青龙面板 数据自动转换器
+│   │   └── approvals.py          # 远程人工审批等待唤醒管理器 + 手机端审批网页生成 + SSE 实时消息流
+│   ├── agent/                    # 可选拉起 AI 排障分析模块
+│   │   ├── tools.py              # 给排障 AI 用的 4 个安全只读工具（查相似历史、白名单读日志、测公开网址、看磁盘状态）
+│   │   ├── analyzers.py          # 两种 AI 执行器（调大模型 API 执行器 + 拉起本地 claude/codex 命令行子进程执行器）
+│   │   └── orchestrator.py       # 排障总调度（管后台异步补推、前置润色合并、以及防死循环保护）
+│   ├── mcp/                      # 供外部 AI 客户端调用的双向 MCP 服务模块
+│   │   ├── protocol.py           # MCP 标准协议处理与 6 个工具实现（含 ask_human_decision 远程审批）
+│   │   ├── stdio_server.py       # 本地进程通信 (stdio) 启动入口
+│   │   └── http_transport.py     # 网络通信 (/mcp 与 /mcp/sse) 挂载入口
+│   ├── web/                      # 桌面控制台前端界面（纯原生 HTML/CSS/JS，无外部 CDN 依赖）
+│   │   └── static/               # index.html, styles.css, app.js, icon.svg, manifest.json
+│   └── desktop/                  # 轻量桌面模式启动器
+│       ├── browser_finder.py     # 自动寻找本机安装的 Chrome / Edge 并组装独立无边框窗口参数
+│       ├── win_tray.py           # 纯 Python 标准库实现的 Windows 右下角系统托盘图标与右键菜单
+│       └── launcher.py           # 单实例检测 + 后台启动网关 + 弹出桌面窗口总控
+├── desktop/
+│   └── electron/                 # 标准 Electron 独立客户端壳工程（支持 npm start 运行与 npm run dist 打包 .exe）
+└── tests/                        # 53 项完整自动化测试（不发真实外网请求、不弹真窗口，验证所有核心逻辑）
 ```
 
----
+### 如何运行自动化测试？
 
-## 🧪 自动化测试验收
-
-项目配备覆盖全链路（渠道签名与转义、路由/去重/免打扰、REST/Webhook/SSE/远程审批、MCP 三种传输协议、AI 沙箱防穿越/防 SSRF、Web 控制台静态资源与双模桌面启动器）的标准库 `unittest` 测试套件：
+在项目根目录下执行下面这行命令即可跑完全部 53 项测试：
 
 ```bash
-python -W default -m unittest discover -s tests -v
+python -m unittest discover -s tests -v
 ```
