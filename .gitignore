@@ -1,0 +1,30 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Runtime data & local secrets
+data/*.db
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+data/config.local.json
+.env
+*.log
+
+# Node / Electron build artifacts
+node_modules/
+desktop/electron/node_modules/
+desktop/electron/dist/
+desktop/electron/out/
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
