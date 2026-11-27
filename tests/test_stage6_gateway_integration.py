@@ -192,7 +192,26 @@ class TestStage6GatewayIntegration(unittest.IsolatedAsyncioTestCase):
         self.assertIn('id="rules-list-container"', html_text)
         self.assertIn('id="btn-tunnel-start"', html_text)
         self.assertIn('id="btn-export-backup"', html_text)
+        self.assertIn('data-mcpclient="codex"', html_text)
+        self.assertIn('data-mcpclient="deepseek_harness"', html_text)
+        self.assertIn('data-cli-preset="dsh"', html_text)
         self.assertNotIn("push.py", html_text)
+
+    async def test_mcp_config_snippets_include_codex_toml_and_deepseek_harness_yaml(self) -> None:
+        res = await self.client.get("/api/v1/mcp/config-snippets")
+        self.assertEqual(res.status_code, 200)
+        clients = res.json()["clients"]
+
+        self.assertIn("codex", clients)
+        self.assertEqual(clients["codex"]["format"], "toml")
+        self.assertIn("[mcp_servers.omnipush]", clients["codex"]["stdio_json"])
+        self.assertIn("codex mcp add omnipush", clients["codex"]["stdio_json"])
+        self.assertIn("/mcp", clients["codex"]["http_json"])
+
+        self.assertIn("deepseek_harness", clients)
+        self.assertEqual(clients["deepseek_harness"]["format"], "yaml")
+        self.assertIn("@deepseek-ai/dsh-mcp-client", clients["deepseek_harness"]["stdio_json"])
+        self.assertIn("transport: streamable-http", clients["deepseek_harness"]["http_json"])
 
 
 if __name__ == "__main__":

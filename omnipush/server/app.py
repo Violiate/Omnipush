@@ -1318,6 +1318,69 @@ def create_app(
         def _fmt(obj: Any) -> str:
             return json.dumps(obj, ensure_ascii=False, indent=2)
 
+        def _q(val: str) -> str:
+            return json.dumps(str(val), ensure_ascii=False)
+
+        codex_stdio_toml = "\n".join(
+            [
+                f'# 快捷方式：也可直接在终端执行 codex mcp add omnipush -- {_q(python_exec)} -m omnipush.mcp',
+                "",
+                "[mcp_servers.omnipush]",
+                f"command = {_q(python_exec)}",
+                'args = ["-m", "omnipush.mcp"]',
+                f"cwd = {_q(project_root)}",
+                "",
+                "[mcp_servers.omnipush.env]",
+                f"PYTHONPATH = {_q(project_root)}",
+                f"OMNIPUSH_DB_PATH = {_q(db_path_str)}",
+                f"OMNIPUSH_SERVER_URL = {_q(effective_base_url)}",
+            ]
+        )
+        codex_http_lines = [
+            f"# 快捷方式：也可直接在终端执行 codex mcp add omnipush --url {effective_base_url}/mcp",
+            "",
+            "[mcp_servers.omnipush]",
+            f'url = {_q(f"{effective_base_url}/mcp")}',
+        ]
+        if has_api_key:
+            codex_http_lines.append('bearer_token_env_var = "OMNIPUSH_API_KEY"')
+        codex_http_toml = "\n".join(codex_http_lines)
+
+        dsh_stdio_yaml = "\n".join(
+            [
+                "- id: mcp-omnipush",
+                "  name: '@deepseek-ai/dsh-mcp-client'",
+                "  config:",
+                "    serverName: omnipush",
+                "    transport: stdio",
+                f"    command: {_q(python_exec)}",
+                "    args:",
+                "      - '-m'",
+                "      - 'omnipush.mcp'",
+                f"    cwd: {_q(project_root)}",
+                "    env:",
+                f"      PYTHONPATH: {_q(project_root)}",
+                f"      OMNIPUSH_DB_PATH: {_q(db_path_str)}",
+                f"      OMNIPUSH_SERVER_URL: {_q(effective_base_url)}",
+            ]
+        )
+        dsh_http_lines = [
+            "- id: mcp-omnipush",
+            "  name: '@deepseek-ai/dsh-mcp-client'",
+            "  config:",
+            "    serverName: omnipush",
+            "    transport: streamable-http",
+            f'    url: {_q(f"{effective_base_url}/mcp")}',
+        ]
+        if has_api_key:
+            dsh_http_lines.extend(
+                [
+                    "    headers:",
+                    '      Authorization: "Bearer <YOUR_OMNIPUSH_API_KEY>"',
+                ]
+            )
+        dsh_http_yaml = "\n".join(dsh_http_lines)
+
         return {
             "python_executable": python_exec,
             "project_root": project_root,
@@ -1374,6 +1437,18 @@ def create_app(
                     "stdio_json": _fmt(stdio_config),
                     "http": http_config,
                     "http_json": _fmt(http_config),
+                },
+                "codex": {
+                    "name": "OpenAI Codex CLI (~/.codex/config.toml)",
+                    "format": "toml",
+                    "stdio_json": codex_stdio_toml,
+                    "http_json": codex_http_toml,
+                },
+                "deepseek_harness": {
+                    "name": "DeepSeek Harness (@deepseek-ai/dsh)",
+                    "format": "yaml",
+                    "stdio_json": dsh_stdio_yaml,
+                    "http_json": dsh_http_yaml,
                 },
             },
         }

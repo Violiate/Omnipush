@@ -119,6 +119,8 @@
   const MCP_PASTE_GUIDES = {
     cursor: "打开 Cursor 设置 (Settings) → 左侧点击 MCP → 点击 Add new global MCP server，把下方复制的内容粘贴进去保存即可。",
     claude_code: "在你的项目根目录新建一个名为 .mcp.json 的文件，把下方复制的内容粘贴进去保存，重启 Claude Code 即可生效。",
+    codex: "Codex 使用 TOML 格式（不是 JSON）：打开用户目录下的 ~/.codex/config.toml（Windows 在 C:\\Users\\你的用户名\\.codex\\config.toml），把下方 TOML 段落粘贴到末尾保存，或者直接运行代码块第一行的 codex mcp add 命令自动写入。",
+    deepseek_harness: "DeepSeek Harness (dsh) 使用 YAML 插件格式：在你的 Harness Profile 配置文件插件列表中粘贴下方 @deepseek-ai/dsh-mcp-client 配置块保存即可（工具会自动注册为 mcp__omnipush__send_notification 与 mcp__omnipush__ask_human_decision）。",
     claude_desktop: "打开 Claude 桌面端菜单 Settings → Developer → 点击 Edit Config 打开配置文件，把下方内容合并进去重启即可。",
     windsurf: "打开 Windsurf 设置 → Cascade → 点击 Configure MCP，把下方复制的 JSON 内容粘贴进配置文件保存即可。",
     antigravity: "打开左侧边栏 Skills & Customizations → MCP Servers，将下方复制的配置添加进去保存即可。",
@@ -3893,7 +3895,13 @@
     document.querySelectorAll("[data-cli-preset]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         const k = btn.getAttribute("data-cli-preset");
-        $("ag-cli-cmd").value = k === "claude" ? 'claude -p "{prompt}"' : 'codex exec "{prompt}"';
+        const cliTemplates = {
+          claude: 'claude -p "{prompt}"',
+          codex: 'codex exec --skip-git-repo-check "{prompt}"',
+          dsh: 'dsh --profile headless "{prompt}"',
+          dsh_npx: 'npx @deepseek-ai/dsh --profile headless "{prompt}"',
+        };
+        $("ag-cli-cmd").value = cliTemplates[k] || cliTemplates.claude;
         showToast("已填入命令模板", "info");
       });
     });

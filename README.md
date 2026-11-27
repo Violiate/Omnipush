@@ -119,8 +119,8 @@ flowchart TD
     3. **测外部网址通不通**（`probe_http_endpoint`）：比如报警说某个公开网站打不开了，AI 可以试着请求一下看返回什么状态码（底层封死了内网 IP 和云厂商元数据地址，防止安全漏洞）；
     4. **看本机基本状态**（`get_system_snapshot`）：看看是不是电脑硬盘满了导致程序崩了。
 - **第二种：拉起你电脑里现成的命令行 AI 工具（外部 CLI Agent）**
-  - 如果你电脑里已经装了并且登录好了 `claude`（Claude Code）、`codex`，或者你自己写了一个排查脚本，你根本不用再配一遍 API Key。
-  - 你只需要在命令行模板里填上比如 `claude -p "{prompt}"`。当收到报错时，本软件会在后台启动一个子进程把报错内容喂给它，等它输出分析结果后抓回来，超时会自动强行关掉子进程防止卡死。
+  - 如果你电脑里已经装了并且登录好了 `claude`（Claude Code）、`codex`（OpenAI Codex CLI）、`dsh`（DeepSeek Harness，也支持免全局安装的 `npx @deepseek-ai/dsh`），或者你自己写了一个排查脚本，你根本不用再配一遍 API Key。
+  - 界面内置了一键填入按钮：比如 `claude -p "{prompt}"`、`codex exec --skip-git-repo-check "{prompt}"` 或 `dsh --profile headless "{prompt}"`。当收到报错时，软件会在后台静默启动子进程把报错内容喂给它（Windows 下的 `.cmd` / `.exe` 均自动识别，不弹黑框），超时会自动强行关闭子进程防卡死。
 
 #### 2. 它是先发通知还是先分析？（两种策略任选）
 - **后台异步补推（`async_followup`，默认推荐）**：
@@ -377,7 +377,7 @@ requests.post("http://127.0.0.1:8765/api/v1/push", json={
 
 ### 接法 A：本地 `stdio` 直连模式（本机使用最稳、最省事）
 
-把下面这段加进 Claude Desktop (`claude_desktop_config.json`)、Cursor (`~/.cursor/mcp.json`)、Claude Code 或 Antigravity 的 MCP 配置文件中（注意把路径改成你电脑上这个文件夹的实际路径）：
+把下面这段加进 Claude Desktop (`claude_desktop_config.json`)、Cursor (`~/.cursor/mcp.json`)、Claude Code 或 Antigravity 的 MCP 配置文件中（注意把路径改成你电脑上这个项目文件夹的实际路径）：
 
 ```json
 {
@@ -385,15 +385,41 @@ requests.post("http://127.0.0.1:8765/api/v1/push", json={
     "omnipush": {
       "command": "python",
       "args": ["-m", "omnipush", "mcp"],
-      "cwd": "g:\\大学软件\\通用推送",
+      "cwd": "D:\\OmniPush",
       "env": {
-        "PYTHONPATH": "g:\\大学软件\\通用推送",
+        "PYTHONPATH": "D:\\OmniPush",
         "OMNIPUSH_SERVER_URL": "http://127.0.0.1:8765"
       }
     }
   }
 }
 ```
+
+### 接法 C：OpenAI Codex CLI（`~/.codex/config.toml`）与 DeepSeek Harness（`dsh`）专用配置
+
+不同工具的配置文件格式不同，桌面端 **「连接编程 AI 与审批」** 页面点一下对应标签即可自动生成：
+
+- **OpenAI Codex CLI（使用 TOML 格式，粘贴到 `~/.codex/config.toml` 或执行 `codex mcp add`）**：
+  ```toml
+  # 也可以直接在终端执行一行命令添加：codex mcp add omnipush -- python -m omnipush.mcp
+  [mcp_servers.omnipush]
+  command = "python"
+  args = ["-m", "omnipush.mcp"]
+  cwd = "D:\\OmniPush"
+
+  [mcp_servers.omnipush.env]
+  PYTHONPATH = "D:\\OmniPush"
+  OMNIPUSH_SERVER_URL = "http://127.0.0.1:8765"
+  ```
+- **DeepSeek Harness（使用 `@deepseek-ai/dsh-mcp-client` YAML 插件配置）**：
+  ```yaml
+  - id: mcp-omnipush
+    name: '@deepseek-ai/dsh-mcp-client'
+    config:
+      serverName: omnipush
+      transport: streamable-http
+      url: "http://127.0.0.1:8765/mcp"
+  ```
 
 ### 接法 B：HTTP / SSE 网络连接模式（适合网关跑在远程服务器上时连接）
 

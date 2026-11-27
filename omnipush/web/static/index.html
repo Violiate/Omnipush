@@ -676,7 +676,7 @@
                     <div class="mode-card-title">
                       <span>方式二：用电脑里装好的 AI 工具</span>
                     </div>
-                    <div class="mode-card-desc">如果你电脑终端里已经装好并登录了 Claude Code 或 Codex，不用填 Key 直接调它</div>
+                    <div class="mode-card-desc">如果你电脑终端里装好了 Claude Code、Codex 或 DeepSeek Harness，不用重复填 Key 直接调它</div>
                   </button>
                 </div>
 
@@ -718,14 +718,16 @@
                 <div id="ag-panel-cli" style="display:none;">
                   <div class="form-group">
                     <label class="form-label">
-                      <span>调用命令 <span class="tag-required">必填</span></span>
-                      <span style="display:flex;gap:6px;">
-                        <button type="button" class="btn btn-sm" data-cli-preset="claude">填入 Claude 命令</button>
-                        <button type="button" class="btn btn-sm" data-cli-preset="codex">填入 Codex 命令</button>
-                      </span>
+                      <span>第 1 步：点选你电脑里装好的命令行工具自动填入命令 <span class="tag-required">必填</span></span>
                     </label>
+                    <div class="preset-chips" style="margin-bottom:8px;">
+                      <button type="button" class="btn btn-sm" data-cli-preset="claude">Claude Code</button>
+                      <button type="button" class="btn btn-sm" data-cli-preset="codex">OpenAI Codex</button>
+                      <button type="button" class="btn btn-sm" data-cli-preset="dsh">DeepSeek Harness (dsh)</button>
+                      <button type="button" class="btn btn-sm" data-cli-preset="dsh_npx">DeepSeek Harness (npx 免全局安装)</button>
+                    </div>
                     <input type="text" class="input mono" id="ag-cli-cmd" placeholder='claude -p "{prompt}"' />
-                    <span class="form-hint">软件会把报错内容自动替换进 <code>{prompt}</code> 里交给该命令分析</span>
+                    <span class="form-hint">软件会把报错内容自动替换进 <code>{prompt}</code> 里交给该命令分析（Windows 下 .cmd / .exe 均自动识别，后台静默运行不弹黑框）</span>
                   </div>
                 </div>
 
@@ -847,16 +849,18 @@ Host: prod-order-api-02 | Upstream: MySQL:3306</textarea>
             <div class="card">
               <div class="card-header">
                 <div>
-                  <h2 class="card-title">连接 Cursor / Claude 等编程 AI</h2>
+                  <h2 class="card-title">连接 Cursor / Claude / Codex / DeepSeek Harness 等编程 AI</h2>
                   <p class="card-desc">如果你用 AI 帮你写代码、跑长任务，把下面这段配置复制进你的 AI 软件里：它跑完代码就能主动发手机通知叫你，遇到删库/发版等危险操作还能发链接到手机等你点「批准」再继续跑</p>
                 </div>
               </div>
 
-              <div class="form-label" style="margin-bottom:6px;">第 1 步：点选你正在用的 AI 软件</div>
+              <div class="form-label" style="margin-bottom:6px;">第 1 步：点选你正在用的 AI 软件（自动生成对应的 JSON / TOML / YAML 格式）</div>
               <div class="code-toolbar">
                 <div class="segmented-tabs" id="mcp-client-tabs" style="flex-wrap:wrap;">
                   <button type="button" class="seg-tab active" data-mcpclient="cursor">Cursor</button>
                   <button type="button" class="seg-tab" data-mcpclient="claude_code">Claude Code</button>
+                  <button type="button" class="seg-tab" data-mcpclient="codex">Codex</button>
+                  <button type="button" class="seg-tab" data-mcpclient="deepseek_harness">DeepSeek Harness</button>
                   <button type="button" class="seg-tab" data-mcpclient="claude_desktop">Claude Desktop</button>
                   <button type="button" class="seg-tab" data-mcpclient="windsurf">Windsurf</button>
                   <button type="button" class="seg-tab" data-mcpclient="antigravity">Antigravity</button>

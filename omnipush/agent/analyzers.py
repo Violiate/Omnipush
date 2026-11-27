@@ -6,6 +6,9 @@ import logging
 import os
 import re
 import shlex
+import shutil
+import subprocess
+import sys
 import time
 import urllib.parse
 from typing import Any, Dict, List, Literal, Optional, Union
@@ -597,16 +600,24 @@ class CLIAgentAnalyzer:
         workdir = config.agent_cli_workdir.strip() or None
         timeout_sec = max(0.05, float(config.agent_cli_timeout))
         cli_label = rendered_argv[0]
+        resolved_exe = shutil.which(rendered_argv[0]) or rendered_argv[0]
+        exec_argv = [resolved_exe, *rendered_argv[1:]]
+        creationflags = (
+            getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            if sys.platform == "win32"
+            else 0
+        )
 
         proc: Optional[asyncio.subprocess.Process] = None
         try:
             proc = await asyncio.create_subprocess_exec(
-                *rendered_argv,
+                *exec_argv,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=workdir,
                 env=child_env,
+                creationflags=creationflags,
             )
 
             stdout_bytes, stderr_bytes = await asyncio.wait_for(
