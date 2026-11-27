@@ -498,6 +498,10 @@ class TestStage4UnifiedCLIAndElectronShell(unittest.TestCase):
         win_targets = [t["target"] for t in pkg_data["build"]["win"]["target"]]
         self.assertIn("nsis", win_targets)
         self.assertIn("portable", win_targets)
+        self.assertIn("--publish never", pkg_data["scripts"]["dist"])
+        self.assertNotIn("${target}", json.dumps(pkg_data["build"]))
+        self.assertIn("artifactName", pkg_data["build"]["nsis"])
+        self.assertIn("artifactName", pkg_data["build"]["portable"])
 
         # Validate Electron security boundaries & embedded PNG icon signature
         main_src = main_js.read_text(encoding="utf-8")
