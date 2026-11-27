@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-DEFAULT_VERSION = "2.0.0"
+DEFAULT_VERSION = "2.0.1"
 
 
 def _normalize_version(raw: str) -> str:
@@ -75,11 +75,16 @@ from omnipush.models import (
     PushMessage,
     RoutingProfile,
     RunbookItem,
+    SmtpRelayAccount,
+    SmtpRelayConfig,
+    SmtpRelayLog,
+    SmtpRelayUpstream,
     TopicItem,
     TopicSubscriber,
     WatcherItem,
 )
 from omnipush.runbooks import RunbookExecutor
+from omnipush.smtp_relay import SmtpRelayManager
 from omnipush.storage import OmniPushStorage
 from omnipush.topics import TopicManager
 from omnipush.watchers import WatcherManager
@@ -106,6 +111,10 @@ __all__ = [
     "RunbookItem",
     "MCPGuardRule",
     "MCPUpstreamConfig",
+    "SmtpRelayConfig",
+    "SmtpRelayUpstream",
+    "SmtpRelayAccount",
+    "SmtpRelayLog",
     "markdown_to_html",
     "markdown_to_plain_text",
     "build_discord_embed",
@@ -125,4 +134,5 @@ __all__ = [
     "TopicManager",
     "WatcherManager",
     "RunbookExecutor",
+    "SmtpRelayManager",
 ]

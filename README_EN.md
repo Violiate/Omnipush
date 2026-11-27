@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Channels-22%20Supported-0EA5E9?style=flat-square" alt="22 Channels" />
   <img src="https://img.shields.io/badge/NAT--Free-6%20Bridges%20%2B%20Inbox%20%2B%20IMAP-10B981?style=flat-square" alt="NAT-Free" />
   <img src="https://img.shields.io/badge/MCP-7%20Tools%20%2B%20Guard%20Proxy-8B5CF6?style=flat-square" alt="MCP Ready" />
-  <img src="https://img.shields.io/badge/Tests-154%20Offline%20Tests-22C55E?style=flat-square" alt="154 Offline Tests" />
+  <img src="https://img.shields.io/badge/Tests-164%20Offline%20Tests-22C55E?style=flat-square" alt="164 Offline Tests" />
   <img src="https://img.shields.io/badge/Docker%20%26%20Desktop-Ready-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker & Desktop" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-18181B?style=flat-square" alt="License MIT" /></a>
 </p>
@@ -49,7 +49,7 @@
 ---
 
 <a id="why-omnipush"></a>
-## 🔥 Why Developers Use OmniPush (5 Real-World Superpowers)
+## 🔥 Why Developers Use OmniPush (6 Real-World Superpowers)
 
 ### 1. 🤖 Mobile Remote Control & Security Handcuffs for AI Coding Agents
 Leaving **Claude Code, Cursor, Codex CLI, or Antigravity** running long tasks while you step away brings two big headaches: **① the agent blocks on a login QR code, 2FA/CAPTCHA, or critical decision**; **② connecting database/shell/GitHub MCP servers risks hallucinated `DROP TABLE` or `rm -rf`**.
@@ -79,6 +79,11 @@ Running on a home PC, lab workstation, or Synology/fnOS NAS behind NAT? No VPS, 
 ### 5. 🚑 AI Root-Cause Diagnosis + Human-Approved Whitelist Self-Healing (Runbooks)
 - Alerts push immediately in **0 seconds**; an optional background AI agent (OpenAI-compatible APIs like OpenAI/DeepSeek/Gemini/Ollama, or local `claude`/`codex`/`dsh` CLI) inspects whitelisted logs and historical alerts via 4 read-only tools and follows up with a diagnostic report.
 - **Zero Arbitrary Shell Execution**: AI can *never* synthesize raw shell commands. It can only recommend pre-approved **Runbooks** (`exec_argv` without shell injection, or controlled HTTP webhooks) for you to approve on your phone, followed by automatic `verify_url` health checks.
+
+### 6. 📮 Built-In Multi-Password SMTP Relay (Credential Isolation & N-to-M Mail Gateway)
+Most email providers (QQ, 163, Gmail, corporate mail) only give you **one app password**. Sharing that single master password across GitLab, NAS, WordPress, Grafana, and scripts means a single leak forces you to rotate every service!
+- **One Real Mailbox, Unlimited Isolated Sub-Passwords**: Store your real SMTP credential(s) once inside OmniPush (opt-in, off by default), and issue a unique SMTP username + PBKDF2-hashed sub-password (`smr_...`) to each app. If one leaks, **disable or rotate it in one click**—all other services keep sending without touching a single config file!
+- **Single or Multi-Upstream Outlets + Security Controls**: Route through 1 upstream or pool multiple upstreams with **pinning, automatic failover, or round-robin quota sharing**. Includes per-minute/daily quotas, recipient/domain allowlists, anti-rejection sender rewriting (`Reply-To` preservation), STARTTLS/SSL support, CVE-2023-51764 anti-smuggling hardening, metadata audit logs, and optional **SMTP-to-Push** bridging straight to WeChat/Telegram/Bark!
 
 ---
 
@@ -128,6 +133,7 @@ sequenceDiagram
 | **Zero-Code Active Watchers (AI Web / GPU / Logs / SSL)** | ✅ | ❌ | ❌ | ❌ |
 | **NAT-Free Bidirectional Approval & ChatOps (6 Bridges)** | ✅ | ❌ | ❌ | ❌ |
 | **NAT-Free Permanent Cloud Inbox & IMAP-to-IM (with AI Summary)** | ✅ *(Offline catch-up)* | ❌ | ❌ | ❌ |
+| **Multi-Password SMTP Relay (Credential Isolation · Failover · Allowlist)** | ✅ *(N-to-M + TLS)* | ❌ | ❌ | ❌ |
 | **Dead-Link-Free Mobile Images (10+ Native + Relay + Tailscale)** | ✅ | ❌ | ⚠️ *(Needs public URL)* | ❌ |
 | **MCP Server for AI Agents (Decision + Form/2FA Input)** | ✅ *(7 Tools)* | ❌ | ❌ | ❌ |
 | **Zero-Code MCP Security Guard Proxy (Firewall)** | ✅ | ❌ | ❌ | ❌ |

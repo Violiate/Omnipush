@@ -20,6 +20,8 @@ from omnipush.models import (
     PushMessage,
     RoutingProfile,
     RunbookItem,
+    SmtpRelayAccount,
+    SmtpRelayUpstream,
     TopicItem,
     TopicSubscriber,
     WatcherItem,
@@ -335,6 +337,23 @@ class BackupManager:
                     )
             exported_mcp_upstreams.append(dumped_up)
 
+        exported_smtp_relay_upstreams: List[Dict[str, Any]] = []
+        for sru in self.storage.list_smtp_relay_upstreams(enabled_only=False):
+            dumped_sru = sru.model_dump(mode="json")
+            if not include_secrets and dumped_sru.get("password"):
+                dumped_sru["password"] = SECRET_MASK
+            exported_smtp_relay_upstreams.append(dumped_sru)
+
+        exported_smtp_relay_accounts: List[Dict[str, Any]] = []
+        for sra in self.storage.list_smtp_relay_accounts():
+            dumped_sra = sra.model_dump(mode="json")
+            if not include_secrets:
+                if dumped_sra.get("password_hash"):
+                    dumped_sra["password_hash"] = SECRET_MASK
+                if dumped_sra.get("password_salt"):
+                    dumped_sra["password_salt"] = SECRET_MASK
+            exported_smtp_relay_accounts.append(dumped_sra)
+
         all_db_settings = self.storage.get_all_settings()
         excluded_setting_keys = {
             RuleManager.SETTINGS_KEY,
@@ -402,6 +421,8 @@ class BackupManager:
             "watchers": exported_watchers,
             "runbooks": exported_runbooks,
             "mcp_guard_upstreams": exported_mcp_upstreams,
+            "smtp_relay_upstreams": exported_smtp_relay_upstreams,
+            "smtp_relay_accounts": exported_smtp_relay_accounts,
             "settings": gateway_settings,
             "agent_config": agent_cfg,
         }
@@ -442,6 +463,12 @@ class BackupManager:
         existing_mcp_upstreams: Dict[str, MCPUpstreamConfig] = {
             u.id: u for u in self.storage.list_mcp_upstreams(enabled_only=False)
         }
+        existing_smtp_relay_upstreams: Dict[str, SmtpRelayUpstream] = {
+            u.id: u for u in self.storage.list_smtp_relay_upstreams(enabled_only=False)
+        }
+        existing_smtp_relay_accounts: Dict[str, SmtpRelayAccount] = {
+            a.id: a for a in self.storage.list_smtp_relay_accounts()
+        }
 
         if mode == "replace":
             for cid in list(existing_channels.keys()):
@@ -469,6 +496,12 @@ class BackupManager:
             if "mcp_guard_upstreams" in bundle:
                 for uid in list(existing_mcp_upstreams.keys()):
                     self.storage.delete_mcp_upstream(uid)
+            if "smtp_relay_upstreams" in bundle:
+                for uid in list(existing_smtp_relay_upstreams.keys()):
+                    self.storage.delete_smtp_relay_upstream(uid)
+            if "smtp_relay_accounts" in bundle:
+                for aid in list(existing_smtp_relay_accounts.keys()):
+                    self.storage.delete_smtp_relay_account(aid)
 
         channels_imported = 0
         raw_channels = bundle.get("channels")
@@ -641,6 +674,46 @@ class BackupManager:
                 self.storage.save_mcp_upstream(up)
                 mcp_upstreams_imported += 1
 
+        smtp_relay_upstreams_imported = 0
+        raw_smtp_relay_upstreams = bundle.get("smtp_relay_upstreams")
+        if isinstance(raw_smtp_relay_upstreams, list):
+            for item in raw_smtp_relay_upstreams:
+                sru = SmtpRelayUpstream.model_validate(item)
+                prev_sru = existing_smtp_relay_upstreams.get(sru.id)
+                if sru.password == SECRET_MASK and prev_sru is not None:
+                    sru = sru.model_copy(update={"password": prev_sru.password})
+                elif sru.password == SECRET_MASK:
+                    sru = sru.model_copy(update={"password": ""})
+                self.storage.save_smtp_relay_upstream(sru)
+                smtp_relay_upstreams_imported += 1
+
+        smtp_relay_accounts_imported = 0
+        raw_smtp_relay_accounts = bundle.get("smtp_relay_accounts")
+        if isinstance(raw_smtp_relay_accounts, list):
+            for item in raw_smtp_relay_accounts:
+                sra = SmtpRelayAccount.model_validate(item)
+                prev_sra = existing_smtp_relay_accounts.get(sra.id)
+                sra_updates: Dict[str, Any] = {}
+                if sra.password_hash == SECRET_MASK:
+                    if prev_sra is not None:
+                        sra_updates["password_hash"] = prev_sra.password_hash
+                        sra_updates["password_salt"] = prev_sra.password_salt
+                    else:
+                        # Masked backup imported onto a clean instance: leave disabled until admin rotates password
+                        sra_updates["password_hash"] = ""
+                        sra_updates["password_salt"] = ""
+                        sra_updates["enabled"] = False
+                elif sra.password_salt == SECRET_MASK and prev_sra is not None:
+                    sra_updates["password_salt"] = prev_sra.password_salt
+                if sra_updates:
+                    sra = sra.model_copy(update=sra_updates)
+                # Resolve username collision cleanly on merge
+                colliding = self.storage.get_smtp_relay_account_by_username(sra.username)
+                if colliding is not None and colliding.id != sra.id:
+                    self.storage.delete_smtp_relay_account(colliding.id)
+                self.storage.save_smtp_relay_account(sra)
+                smtp_relay_accounts_imported += 1
+
         raw_settings = bundle.get("settings")
         if isinstance(raw_settings, dict):
             skip_internal = {
@@ -697,6 +770,8 @@ class BackupManager:
             "watchers": watchers_imported,
             "runbooks": runbooks_imported,
             "mcp_guard_upstreams": mcp_upstreams_imported,
+            "smtp_relay_upstreams": smtp_relay_upstreams_imported,
+            "smtp_relay_accounts": smtp_relay_accounts_imported,
         }
 
     async def resend_message(self, message_id: str) -> PushDispatchReport:

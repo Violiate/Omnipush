@@ -22,6 +22,9 @@ from omnipush.models import (
     PushMessage,
     RoutingProfile,
     RunbookItem,
+    SmtpRelayAccount,
+    SmtpRelayLog,
+    SmtpRelayUpstream,
     TopicItem,
     TopicSubscriber,
     WatcherItem,
@@ -302,6 +305,82 @@ class OmniPushStorage:
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS smtp_relay_upstreams (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    host TEXT NOT NULL,
+                    port INTEGER NOT NULL DEFAULT 465,
+                    security TEXT NOT NULL DEFAULT 'ssl',
+                    user TEXT NOT NULL DEFAULT '',
+                    password TEXT NOT NULL DEFAULT '',
+                    sender TEXT NOT NULL DEFAULT '',
+                    sender_name TEXT NOT NULL DEFAULT '',
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    daily_limit INTEGER NOT NULL DEFAULT 0,
+                    timeout_seconds INTEGER NOT NULL DEFAULT 20,
+                    sent_today INTEGER NOT NULL DEFAULT 0,
+                    sent_today_date TEXT NOT NULL DEFAULT '',
+                    total_sent INTEGER NOT NULL DEFAULT 0,
+                    total_failed INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT,
+                    last_used_at TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS smtp_relay_accounts (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    username TEXT NOT NULL,
+                    password_hash TEXT NOT NULL DEFAULT '',
+                    password_salt TEXT NOT NULL DEFAULT '',
+                    password_hint TEXT NOT NULL DEFAULT '',
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    upstream_ids_json TEXT NOT NULL DEFAULT '[]',
+                    routing_strategy TEXT NOT NULL DEFAULT 'failover',
+                    delivery_mode TEXT NOT NULL DEFAULT 'smtp_only',
+                    push_profile TEXT,
+                    push_channels_json TEXT NOT NULL DEFAULT '[]',
+                    allowed_recipients_json TEXT NOT NULL DEFAULT '[]',
+                    rate_limit_per_minute INTEGER NOT NULL DEFAULT 20,
+                    daily_limit INTEGER NOT NULL DEFAULT 200,
+                    max_recipients_per_mail INTEGER NOT NULL DEFAULT 10,
+                    sender_rewrite_mode TEXT NOT NULL DEFAULT 'rewrite_preserve_name',
+                    subject_prefix TEXT NOT NULL DEFAULT '',
+                    sent_today INTEGER NOT NULL DEFAULT 0,
+                    sent_today_date TEXT NOT NULL DEFAULT '',
+                    total_sent INTEGER NOT NULL DEFAULT 0,
+                    total_failed INTEGER NOT NULL DEFAULT 0,
+                    last_used_at TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_smtp_relay_accounts_username
+                    ON smtp_relay_accounts(LOWER(username));
+
+                CREATE TABLE IF NOT EXISTS smtp_relay_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    account_id TEXT,
+                    account_name TEXT NOT NULL DEFAULT '',
+                    username TEXT NOT NULL DEFAULT '',
+                    client_ip TEXT NOT NULL DEFAULT '',
+                    mail_from TEXT NOT NULL DEFAULT '',
+                    rcpt_to_json TEXT NOT NULL DEFAULT '[]',
+                    subject TEXT NOT NULL DEFAULT '',
+                    size_bytes INTEGER NOT NULL DEFAULT 0,
+                    delivery_mode TEXT NOT NULL DEFAULT 'smtp_only',
+                    upstream_id TEXT,
+                    upstream_name TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'sent',
+                    error_message TEXT NOT NULL DEFAULT '',
+                    duration_ms INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_smtp_relay_logs_created_at
+                    ON smtp_relay_logs(created_at DESC, id DESC);
+                CREATE INDEX IF NOT EXISTS idx_smtp_relay_logs_account_id
+                    ON smtp_relay_logs(account_id);
                 """
             )
 
@@ -1851,3 +1930,443 @@ class OmniPushStorage:
             )
             conn.commit()
             return cur.rowcount > 0
+
+    # ------------------------------------------------------------------
+    # Stage 13: SMTP Relay Upstreams, Sub-Accounts & Audit Logs
+    # ------------------------------------------------------------------
+    def save_smtp_relay_upstream(
+        self, upstream: SmtpRelayUpstream
+    ) -> SmtpRelayUpstream:
+        now = utc_now_iso()
+        updated = upstream.model_copy(update={"updated_at": now})
+        with self._lock:
+            conn = self._require_conn()
+            conn.execute(
+                """
+                INSERT INTO smtp_relay_upstreams (
+                    id, name, host, port, security, user, password, sender, sender_name,
+                    enabled, daily_limit, timeout_seconds,
+                    sent_today, sent_today_date, total_sent, total_failed,
+                    last_error, last_used_at, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    host = excluded.host,
+                    port = excluded.port,
+                    security = excluded.security,
+                    user = excluded.user,
+                    password = excluded.password,
+                    sender = excluded.sender,
+                    sender_name = excluded.sender_name,
+                    enabled = excluded.enabled,
+                    daily_limit = excluded.daily_limit,
+                    timeout_seconds = excluded.timeout_seconds,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    updated.id,
+                    updated.name,
+                    updated.host,
+                    int(updated.port),
+                    updated.security,
+                    updated.user,
+                    updated.password,
+                    updated.sender,
+                    updated.sender_name,
+                    1 if updated.enabled else 0,
+                    int(updated.daily_limit),
+                    int(updated.timeout_seconds),
+                    int(updated.sent_today),
+                    updated.sent_today_date,
+                    int(updated.total_sent),
+                    int(updated.total_failed),
+                    updated.last_error,
+                    updated.last_used_at,
+                    updated.created_at,
+                    updated.updated_at,
+                ),
+            )
+            conn.commit()
+        return self.get_smtp_relay_upstream(updated.id) or updated
+
+    @staticmethod
+    def _row_to_smtp_relay_upstream(row: sqlite3.Row) -> SmtpRelayUpstream:
+        return SmtpRelayUpstream(
+            id=row["id"],
+            name=row["name"],
+            host=row["host"],
+            port=int(row["port"]),
+            security=row["security"] or "ssl",
+            user=row["user"] or "",
+            password=row["password"] or "",
+            sender=row["sender"] or "",
+            sender_name=row["sender_name"] or "",
+            enabled=bool(row["enabled"]),
+            daily_limit=int(row["daily_limit"] or 0),
+            timeout_seconds=int(row["timeout_seconds"] or 20),
+            sent_today=int(row["sent_today"] or 0),
+            sent_today_date=row["sent_today_date"] or "",
+            total_sent=int(row["total_sent"] or 0),
+            total_failed=int(row["total_failed"] or 0),
+            last_error=row["last_error"],
+            last_used_at=row["last_used_at"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
+
+    def get_smtp_relay_upstream(
+        self, upstream_id: str
+    ) -> Optional[SmtpRelayUpstream]:
+        with self._lock:
+            conn = self._require_conn()
+            row = conn.execute(
+                "SELECT * FROM smtp_relay_upstreams WHERE id = ?", (upstream_id,)
+            ).fetchone()
+            return self._row_to_smtp_relay_upstream(row) if row else None
+
+    def list_smtp_relay_upstreams(
+        self, enabled_only: bool = False
+    ) -> List[SmtpRelayUpstream]:
+        where_sql = "WHERE enabled = 1" if enabled_only else ""
+        with self._lock:
+            conn = self._require_conn()
+            rows = conn.execute(
+                f"SELECT * FROM smtp_relay_upstreams {where_sql} ORDER BY created_at ASC"
+            ).fetchall()
+            return [self._row_to_smtp_relay_upstream(r) for r in rows]
+
+    def delete_smtp_relay_upstream(self, upstream_id: str) -> bool:
+        with self._lock:
+            conn = self._require_conn()
+            cur = conn.execute(
+                "DELETE FROM smtp_relay_upstreams WHERE id = ?", (upstream_id,)
+            )
+            conn.commit()
+            return cur.rowcount > 0
+
+    def record_smtp_relay_upstream_result(
+        self,
+        upstream_id: str,
+        success: bool,
+        error: Optional[str] = None,
+        today_str: Optional[str] = None,
+    ) -> None:
+        now = utc_now_iso()
+        day = today_str or now[:10]
+        with self._lock:
+            conn = self._require_conn()
+            if success:
+                conn.execute(
+                    """
+                    UPDATE smtp_relay_upstreams
+                    SET sent_today = CASE WHEN sent_today_date = ? THEN sent_today + 1 ELSE 1 END,
+                        sent_today_date = ?,
+                        total_sent = total_sent + 1,
+                        last_error = NULL,
+                        last_used_at = ?,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (day, day, now, now, upstream_id),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE smtp_relay_upstreams
+                    SET total_failed = total_failed + 1,
+                        last_error = ?,
+                        last_used_at = ?,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (str(error or "")[:500] or None, now, now, upstream_id),
+                )
+            conn.commit()
+
+    def save_smtp_relay_account(
+        self, account: SmtpRelayAccount
+    ) -> SmtpRelayAccount:
+        now = utc_now_iso()
+        updated = account.model_copy(
+            update={
+                "username": account.username.strip().lower(),
+                "updated_at": now,
+            }
+        )
+        with self._lock:
+            conn = self._require_conn()
+            conn.execute(
+                """
+                INSERT INTO smtp_relay_accounts (
+                    id, name, username, password_hash, password_salt, password_hint,
+                    enabled, upstream_ids_json, routing_strategy, delivery_mode,
+                    push_profile, push_channels_json, allowed_recipients_json,
+                    rate_limit_per_minute, daily_limit, max_recipients_per_mail,
+                    sender_rewrite_mode, subject_prefix,
+                    sent_today, sent_today_date, total_sent, total_failed,
+                    last_used_at, created_at, updated_at
+                ) VALUES (
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                )
+                ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    username = excluded.username,
+                    password_hash = excluded.password_hash,
+                    password_salt = excluded.password_salt,
+                    password_hint = excluded.password_hint,
+                    enabled = excluded.enabled,
+                    upstream_ids_json = excluded.upstream_ids_json,
+                    routing_strategy = excluded.routing_strategy,
+                    delivery_mode = excluded.delivery_mode,
+                    push_profile = excluded.push_profile,
+                    push_channels_json = excluded.push_channels_json,
+                    allowed_recipients_json = excluded.allowed_recipients_json,
+                    rate_limit_per_minute = excluded.rate_limit_per_minute,
+                    daily_limit = excluded.daily_limit,
+                    max_recipients_per_mail = excluded.max_recipients_per_mail,
+                    sender_rewrite_mode = excluded.sender_rewrite_mode,
+                    subject_prefix = excluded.subject_prefix,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    updated.id,
+                    updated.name,
+                    updated.username,
+                    updated.password_hash,
+                    updated.password_salt,
+                    updated.password_hint,
+                    1 if updated.enabled else 0,
+                    json.dumps(updated.upstream_ids, ensure_ascii=False),
+                    updated.routing_strategy,
+                    updated.delivery_mode,
+                    updated.push_profile,
+                    json.dumps(updated.push_channels, ensure_ascii=False),
+                    json.dumps(updated.allowed_recipients, ensure_ascii=False),
+                    int(updated.rate_limit_per_minute),
+                    int(updated.daily_limit),
+                    int(updated.max_recipients_per_mail),
+                    updated.sender_rewrite_mode,
+                    updated.subject_prefix,
+                    int(updated.sent_today),
+                    updated.sent_today_date,
+                    int(updated.total_sent),
+                    int(updated.total_failed),
+                    updated.last_used_at,
+                    updated.created_at,
+                    updated.updated_at,
+                ),
+            )
+            conn.commit()
+        return self.get_smtp_relay_account(updated.id) or updated
+
+    @staticmethod
+    def _row_to_smtp_relay_account(row: sqlite3.Row) -> SmtpRelayAccount:
+        return SmtpRelayAccount(
+            id=row["id"],
+            name=row["name"],
+            username=row["username"],
+            password_hash=row["password_hash"] or "",
+            password_salt=row["password_salt"] or "",
+            password_hint=row["password_hint"] or "",
+            enabled=bool(row["enabled"]),
+            upstream_ids=json.loads(row["upstream_ids_json"] or "[]"),
+            routing_strategy=row["routing_strategy"] or "failover",
+            delivery_mode=row["delivery_mode"] or "smtp_only",
+            push_profile=row["push_profile"],
+            push_channels=json.loads(row["push_channels_json"] or "[]"),
+            allowed_recipients=json.loads(row["allowed_recipients_json"] or "[]"),
+            rate_limit_per_minute=int(row["rate_limit_per_minute"] or 0),
+            daily_limit=int(row["daily_limit"] or 0),
+            max_recipients_per_mail=int(row["max_recipients_per_mail"] or 10),
+            sender_rewrite_mode=row["sender_rewrite_mode"] or "rewrite_preserve_name",
+            subject_prefix=row["subject_prefix"] or "",
+            sent_today=int(row["sent_today"] or 0),
+            sent_today_date=row["sent_today_date"] or "",
+            total_sent=int(row["total_sent"] or 0),
+            total_failed=int(row["total_failed"] or 0),
+            last_used_at=row["last_used_at"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
+
+    def get_smtp_relay_account(
+        self, account_id: str
+    ) -> Optional[SmtpRelayAccount]:
+        with self._lock:
+            conn = self._require_conn()
+            row = conn.execute(
+                "SELECT * FROM smtp_relay_accounts WHERE id = ?", (account_id,)
+            ).fetchone()
+            return self._row_to_smtp_relay_account(row) if row else None
+
+    def get_smtp_relay_account_by_username(
+        self, username: str
+    ) -> Optional[SmtpRelayAccount]:
+        cleaned = str(username or "").strip().lower()
+        if not cleaned:
+            return None
+        with self._lock:
+            conn = self._require_conn()
+            row = conn.execute(
+                "SELECT * FROM smtp_relay_accounts WHERE LOWER(username) = ?",
+                (cleaned,),
+            ).fetchone()
+            return self._row_to_smtp_relay_account(row) if row else None
+
+    def list_smtp_relay_accounts(self) -> List[SmtpRelayAccount]:
+        with self._lock:
+            conn = self._require_conn()
+            rows = conn.execute(
+                "SELECT * FROM smtp_relay_accounts ORDER BY created_at DESC"
+            ).fetchall()
+            return [self._row_to_smtp_relay_account(r) for r in rows]
+
+    def delete_smtp_relay_account(self, account_id: str) -> bool:
+        with self._lock:
+            conn = self._require_conn()
+            cur = conn.execute(
+                "DELETE FROM smtp_relay_accounts WHERE id = ?", (account_id,)
+            )
+            conn.commit()
+            return cur.rowcount > 0
+
+    def record_smtp_relay_account_result(
+        self,
+        account_id: str,
+        success: bool,
+        today_str: Optional[str] = None,
+    ) -> None:
+        now = utc_now_iso()
+        day = today_str or now[:10]
+        with self._lock:
+            conn = self._require_conn()
+            if success:
+                conn.execute(
+                    """
+                    UPDATE smtp_relay_accounts
+                    SET sent_today = CASE WHEN sent_today_date = ? THEN sent_today + 1 ELSE 1 END,
+                        sent_today_date = ?,
+                        total_sent = total_sent + 1,
+                        last_used_at = ?,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (day, day, now, now, account_id),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE smtp_relay_accounts
+                    SET total_failed = total_failed + 1,
+                        last_used_at = ?,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (now, now, account_id),
+                )
+            conn.commit()
+
+    def add_smtp_relay_log(
+        self, log: SmtpRelayLog, max_keep: int = 1000
+    ) -> SmtpRelayLog:
+        now = log.created_at or utc_now_iso()
+        with self._lock:
+            conn = self._require_conn()
+            cur = conn.execute(
+                """
+                INSERT INTO smtp_relay_logs (
+                    account_id, account_name, username, client_ip,
+                    mail_from, rcpt_to_json, subject, size_bytes,
+                    delivery_mode, upstream_id, upstream_name,
+                    status, error_message, duration_ms, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    log.account_id,
+                    log.account_name[:120],
+                    log.username[:120],
+                    log.client_ip[:64],
+                    log.mail_from[:256],
+                    json.dumps(log.rcpt_to[:50], ensure_ascii=False),
+                    log.subject[:300],
+                    int(log.size_bytes),
+                    log.delivery_mode[:32],
+                    log.upstream_id,
+                    log.upstream_name[:120],
+                    log.status,
+                    log.error_message[:600],
+                    int(log.duration_ms),
+                    now,
+                ),
+            )
+            row_id = int(cur.lastrowid or 0)
+            if max_keep > 0:
+                conn.execute(
+                    """
+                    DELETE FROM smtp_relay_logs
+                    WHERE id NOT IN (
+                        SELECT id FROM smtp_relay_logs ORDER BY id DESC LIMIT ?
+                    )
+                    """,
+                    (int(max_keep),),
+                )
+            conn.commit()
+        return log.model_copy(update={"id": row_id, "created_at": now})
+
+    @staticmethod
+    def _row_to_smtp_relay_log(row: sqlite3.Row) -> SmtpRelayLog:
+        return SmtpRelayLog(
+            id=int(row["id"]),
+            account_id=row["account_id"],
+            account_name=row["account_name"] or "",
+            username=row["username"] or "",
+            client_ip=row["client_ip"] or "",
+            mail_from=row["mail_from"] or "",
+            rcpt_to=json.loads(row["rcpt_to_json"] or "[]"),
+            subject=row["subject"] or "",
+            size_bytes=int(row["size_bytes"] or 0),
+            delivery_mode=row["delivery_mode"] or "smtp_only",
+            upstream_id=row["upstream_id"],
+            upstream_name=row["upstream_name"] or "",
+            status=row["status"] or "sent",
+            error_message=row["error_message"] or "",
+            duration_ms=int(row["duration_ms"] or 0),
+            created_at=row["created_at"],
+        )
+
+    def list_smtp_relay_logs(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        account_id: Optional[str] = None,
+        status: Optional[str] = None,
+    ) -> Tuple[List[SmtpRelayLog], int]:
+        clauses: List[str] = []
+        params: List[Any] = []
+        if account_id:
+            clauses.append("account_id = ?")
+            params.append(account_id)
+        if status:
+            clauses.append("status = ?")
+            params.append(status)
+        where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        with self._lock:
+            conn = self._require_conn()
+            total_row = conn.execute(
+                f"SELECT COUNT(*) AS cnt FROM smtp_relay_logs {where_sql}",
+                params,
+            ).fetchone()
+            total = int(total_row["cnt"]) if total_row else 0
+            rows = conn.execute(
+                f"SELECT * FROM smtp_relay_logs {where_sql} "
+                "ORDER BY id DESC LIMIT ? OFFSET ?",
+                [*params, max(1, min(int(limit), 200)), max(0, int(offset))],
+            ).fetchall()
+            return [self._row_to_smtp_relay_log(r) for r in rows], total
+
+    def clear_smtp_relay_logs(self) -> int:
+        with self._lock:
+            conn = self._require_conn()
+            cur = conn.execute("DELETE FROM smtp_relay_logs")
+            conn.commit()
+            return cur.rowcount

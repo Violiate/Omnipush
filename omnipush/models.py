@@ -370,3 +370,106 @@ class MCPUpstreamConfig(BaseModel):
     approval_profile: Optional[str] = None
     created_at: str = Field(default_factory=utc_now_iso)
     updated_at: str = Field(default_factory=utc_now_iso)
+
+
+class SmtpRelayConfig(BaseModel):
+    """Global listener and security configuration for the built-in SMTP Relay server."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool = False
+    listen_host: str = "127.0.0.1"
+    listen_port: int = Field(default=2525, ge=0, le=65535)
+    tls_mode: Literal["plain", "starttls", "ssl"] = "plain"
+    require_tls_for_auth: bool = False
+    tls_cert_path: str = ""
+    tls_key_path: str = ""
+    max_message_size_mb: int = Field(default=10, ge=1, le=50)
+    max_connections: int = Field(default=64, ge=1, le=512)
+    auth_fail_max_attempts: int = Field(default=10, ge=3, le=100)
+    banner_hostname: str = "omnipush.local"
+    public_host_hint: str = ""
+
+
+class SmtpRelayUpstream(BaseModel):
+    """Real upstream SMTP mailbox credential managed centrally by OmniPush SMTP Relay."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(default_factory=lambda: f"sru_{uuid.uuid4().hex[:10]}")
+    name: str
+    host: str
+    port: int = Field(default=465, ge=1, le=65535)
+    security: Literal["ssl", "starttls", "plain"] = "ssl"
+    user: str = ""
+    password: str = ""
+    sender: str = ""
+    sender_name: str = ""
+    enabled: bool = True
+    daily_limit: int = Field(default=0, ge=0)
+    timeout_seconds: int = Field(default=20, ge=3, le=120)
+    sent_today: int = 0
+    sent_today_date: str = ""
+    total_sent: int = 0
+    total_failed: int = 0
+    last_error: Optional[str] = None
+    last_used_at: Optional[str] = None
+    created_at: str = Field(default_factory=utc_now_iso)
+    updated_at: str = Field(default_factory=utc_now_iso)
+
+
+class SmtpRelayAccount(BaseModel):
+    """Isolated per-service SMTP sub-credential backed by PBKDF2-HMAC-SHA256 hash."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(default_factory=lambda: f"sra_{uuid.uuid4().hex[:10]}")
+    name: str
+    username: str
+    password_hash: str = ""
+    password_salt: str = ""
+    password_hint: str = ""
+    enabled: bool = True
+    upstream_ids: List[str] = Field(default_factory=list)
+    routing_strategy: Literal["failover", "round_robin"] = "failover"
+    delivery_mode: Literal["smtp_only", "push_only", "both"] = "smtp_only"
+    push_profile: Optional[str] = None
+    push_channels: List[str] = Field(default_factory=list)
+    allowed_recipients: List[str] = Field(default_factory=list)
+    rate_limit_per_minute: int = Field(default=20, ge=0)
+    daily_limit: int = Field(default=200, ge=0)
+    max_recipients_per_mail: int = Field(default=10, ge=1, le=100)
+    sender_rewrite_mode: Literal[
+        "rewrite_preserve_name", "rewrite_strict", "passthrough"
+    ] = "rewrite_preserve_name"
+    subject_prefix: str = ""
+    sent_today: int = 0
+    sent_today_date: str = ""
+    total_sent: int = 0
+    total_failed: int = 0
+    last_used_at: Optional[str] = None
+    created_at: str = Field(default_factory=utc_now_iso)
+    updated_at: str = Field(default_factory=utc_now_iso)
+
+
+class SmtpRelayLog(BaseModel):
+    """Metadata-only audit record for every SMTP relay delivery or policy decision."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: int = 0
+    account_id: Optional[str] = None
+    account_name: str = ""
+    username: str = ""
+    client_ip: str = ""
+    mail_from: str = ""
+    rcpt_to: List[str] = Field(default_factory=list)
+    subject: str = ""
+    size_bytes: int = 0
+    delivery_mode: str = "smtp_only"
+    upstream_id: Optional[str] = None
+    upstream_name: str = ""
+    status: Literal["sent", "failed", "rejected"] = "sent"
+    error_message: str = ""
+    duration_ms: int = 0
+    created_at: str = Field(default_factory=utc_now_iso)

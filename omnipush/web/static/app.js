@@ -180,6 +180,10 @@
       title: "免打扰·分组·多人订阅",
       subtitle: "管理睡觉免打扰、防重复刷屏、重要通知防漏接、群发分组、关键词屏蔽与多人订阅频道",
     },
+    "smtp-relay": {
+      title: "邮箱发信中继",
+      subtitle: "一个邮箱分成多套独立密码给不同软件用，单个泄露一键停用，不影响其他软件",
+    },
     watchdog: {
       title: "自动盯网页 / 显卡 / 任务",
       subtitle: "定时任务没按时报到自动报警，还能免写代码自动盯网页、显卡空闲、文件夹新图和软件报错",
@@ -312,6 +316,16 @@
     exmail: { host: "imap.exmail.qq.com", port: 993, label: "腾讯企业邮" },
     aliyun: { host: "imap.qiye.aliyun.com", port: 993, label: "阿里企业邮" },
     gmail: { host: "imap.gmail.com", port: 993, label: "Gmail" },
+  };
+
+  const SMTP_RELAY_PRESETS = {
+    qq: { label: "QQ 邮箱", host: "smtp.qq.com", port: 465, security: "ssl" },
+    163: { label: "163 邮箱", host: "smtp.163.com", port: 465, security: "ssl" },
+    126: { label: "126 邮箱", host: "smtp.126.com", port: 465, security: "ssl" },
+    exmail: { label: "腾讯企业邮", host: "smtp.exmail.qq.com", port: 465, security: "ssl" },
+    aliyun: { label: "阿里企业邮", host: "smtp.qiye.aliyun.com", port: 465, security: "ssl" },
+    gmail: { label: "Gmail", host: "smtp.gmail.com", port: 587, security: "starttls" },
+    resend: { label: "Resend", host: "smtp.resend.com", port: 465, security: "ssl" },
   };
 
   const SAMPLE_WEBHOOK_PAYLOADS = {
@@ -510,6 +524,14 @@
     selectedCategory: "recommended",
     channelSearch: "",
     routingSubTab: "dnd",
+    smtpRelaySubTab: "accounts",
+    smtpRelayStatus: null,
+    smtpRelayUpstreams: [],
+    smtpRelayAccounts: [],
+    smtpRelayLogs: [],
+    smtpRelayLogsTotal: 0,
+    smtpRelayLogsLimit: 50,
+    smtpRelayLogsOffset: 0,
     historySubTab: "records",
     activeBridgeTab: "wechat_clawbot",
     wdSubTab: "passive",
@@ -1342,6 +1364,19 @@
       { label: "发消息（支持附带图片或文件）、接入代码与老项目兼容", hint: "日常收发", run: function () { switchView("playground"); } },
       { label: "没公网 IP？云端永久收件网址、闲置邮箱转微信与手机流量看图", hint: "免公网", run: function () { switchView("playground"); switchPlaygroundSubView("noip"); } },
       { label: "睡觉免打扰、防重复刷屏、群发分组与多人订阅频道", hint: "日常收发", run: function () { switchView("routing"); } },
+      { label: "邮箱发信中继（一个邮箱分成多套独立密码给不同软件用）", hint: "日常收发", run: function () { switchView("smtp-relay"); } },
+      { label: "添加发件邮箱（邮箱发信中继出口）", hint: "发信中继", run: function () {
+        switchView("smtp-relay");
+        switchSmtpRelayTab("upstreams");
+        openSmtpUpstreamModal(null);
+      } },
+      { label: "生成软件发信密码（给 NAS / 博客 / 脚本分配独立密码）", hint: "发信中继", run: function () {
+        switchView("smtp-relay");
+        switchSmtpRelayTab("accounts");
+        Promise.all([loadRoutingAndSettings(), loadSmtpRelayUpstreams()])
+          .catch(function () {})
+          .finally(function () { openSmtpAccountModal(null); });
+      } },
       { label: "自动盯梢任务（网页变化 / 数据接口 / 显卡空闲 / 文件夹新图 / 软件报错）", hint: "自动盯梢", run: function () { switchView("watchdog"); switchWatchdogTab("active"); } },
       { label: "防失联看门狗（定时任务超时没报到自动报警）", hint: "自动盯梢", run: function () { switchView("watchdog"); switchWatchdogTab("passive"); } },
       { label: "在微信 / 飞书 / 钉钉 / 企业微信 / QQ / Telegram 回消息控机", hint: "手机互动", run: function () { switchView("bridges"); } },
@@ -1470,6 +1505,22 @@
     });
   }
 
+  function switchSmtpRelayTab(tabName) {
+    const valid = ["accounts", "upstreams", "logs"];
+    const target = valid.indexOf(tabName) !== -1 ? tabName : "accounts";
+    state.smtpRelaySubTab = target;
+    document.querySelectorAll("#smtp-relay-subtabs [data-srtab]").forEach(function (btn) {
+      btn.classList.toggle("active", btn.getAttribute("data-srtab") === target);
+    });
+    valid.forEach(function (k) {
+      const pane = $("sr-pane-" + k);
+      if (pane) pane.style.display = k === target ? "" : "none";
+    });
+    if (target === "logs") {
+      loadSmtpRelayLogs();
+    }
+  }
+
   function switchHistoryTab(tabName) {
     const valid = ["records", "security"];
     const target = valid.indexOf(tabName) !== -1 ? tabName : "records";
@@ -1564,6 +1615,9 @@
       "approval.decided",
       "agent.completed",
       "agent.failed",
+      "smtp_relay.sent",
+      "smtp_relay.failed",
+      "smtp_relay.rejected",
     ].forEach(function (evName) {
       es.addEventListener(evName, function (ev) {
         try {
@@ -1591,6 +1645,14 @@
       loadAgentLogs();
     }
     if (evName.startsWith("message.") && state.activeView === "history") loadHistory();
+    if (evName.startsWith("smtp_relay.")) {
+      loadSmtpRelayStatus().catch(function () {});
+      if (state.activeView === "smtp-relay") {
+        loadSmtpRelayAccounts().catch(function () {});
+        loadSmtpRelayUpstreams().catch(function () {});
+        if (state.smtpRelaySubTab === "logs") loadSmtpRelayLogs().catch(function () {});
+      }
+    }
   }
 
   function appendSSECard(evName, payload, prepend) {
@@ -1696,6 +1758,21 @@
       badgeHtml = '<span class="badge level-error">AI 分析没跑通</span>';
       title = "AI 报错分析出错";
       summaryHtml = escapeHtml(payload.error || "请检查密钥设置");
+    } else if (evName === "smtp_relay.sent") {
+      badgeHtml = '<span class="badge level-success">中继发信成功</span>';
+      title = payload.subject || "发信中继已发出邮件";
+      summaryHtml =
+        "来源：" +
+        escapeHtml(payload.account_name || payload.username || "独立密码") +
+        (payload.upstream_name ? " · 出口：" + escapeHtml(payload.upstream_name) : "");
+    } else if (evName === "smtp_relay.rejected") {
+      badgeHtml = '<span class="badge level-warning">中继发信已拦截</span>';
+      title = payload.subject || "发信中继拦截了一封邮件";
+      summaryHtml = escapeHtml(payload.error_message || payload.reason || "触发了防滥用或权限规则");
+    } else if (evName === "smtp_relay.failed") {
+      badgeHtml = '<span class="badge level-error">中继发信失败</span>';
+      title = payload.subject || "发信中继发送失败";
+      summaryHtml = escapeHtml(payload.error_message || payload.error || "请检查发件邮箱出口设置");
     }
 
     const row = document.createElement("div");
@@ -1859,6 +1936,22 @@
           brBadge.style.display = "inline-block";
         } else {
           brBadge.style.display = "none";
+        }
+      }
+
+      if (stats.smtp_relay_running !== undefined) {
+        const srBadge = $("nav-badge-smtp-relay");
+        if (srBadge) {
+          if (stats.smtp_relay_running) {
+            const knownPort =
+              state.smtpRelayStatus &&
+              (state.smtpRelayStatus.bound_port ||
+                (state.smtpRelayStatus.config && state.smtpRelayStatus.config.listen_port));
+            srBadge.textContent = knownPort ? ":" + knownPort : "运行中";
+            srBadge.style.display = "inline-block";
+          } else {
+            srBadge.style.display = "none";
+          }
         }
       }
 
@@ -7866,6 +7959,12 @@
       if (c.mcp_guard_upstreams || c.mcp_upstreams) {
         parts.push(Number(c.mcp_guard_upstreams || c.mcp_upstreams) + " 个 AI 安全锁");
       }
+      if (c.smtp_relay_upstreams) {
+        parts.push(Number(c.smtp_relay_upstreams) + " 个发件邮箱出口");
+      }
+      if (c.smtp_relay_accounts) {
+        parts.push(Number(c.smtp_relay_accounts) + " 套发信独立密码");
+      }
       if (out) {
         out.style.display = "block";
         out.innerHTML =
@@ -7879,6 +7978,8 @@
       if (state.activeView === "history") {
         await loadHistory();
         await loadAppTokens();
+      } else if (state.activeView === "smtp-relay") {
+        await loadSmtpRelayWorkspace();
       }
     } catch (err) {
       showToast("导入失败（请检查是否是有效的备份 JSON 文件）: " + err.message, "error");
@@ -7907,6 +8008,1375 @@
   }
 
   // -------------------------------------------------------------------------
+  // 8. SMTP Relay (Per-App Independent Mail Passwords & Multi-Upstream Gateway)
+  // -------------------------------------------------------------------------
+  function formatSmtpRelayTlsLabel(tlsMode, requireTls) {
+    if (tlsMode === "ssl") return "SSL 全程加密";
+    if (tlsMode === "starttls") {
+      return requireTls ? "STARTTLS 强制加密" : "STARTTLS 加密";
+    }
+    return "内网直连（不加密）";
+  }
+
+  function formatSmtpUpstreamSecurityLabel(sec) {
+    if (sec === "ssl") return "SSL 加密";
+    if (sec === "starttls") return "STARTTLS";
+    return "不加密";
+  }
+
+  function getSmtpRelayConnectInfo() {
+    const st = state.smtpRelayStatus || {};
+    const cfg = st.config || {};
+    let host = st.connect_host || cfg.public_host_hint || "";
+    if (!host) {
+      if (cfg.listen_host === "0.0.0.0") {
+        host = window.location.hostname || "127.0.0.1";
+      } else {
+        host = cfg.listen_host || "127.0.0.1";
+      }
+    }
+    const port = Number(st.bound_port || cfg.listen_port || 2525);
+    const tlsLabel = formatSmtpRelayTlsLabel(
+      cfg.tls_mode || "plain",
+      Boolean(cfg.require_tls_for_auth)
+    );
+    return { host: String(host), port: port, tlsLabel: tlsLabel };
+  }
+
+  function updateSmtpRelayNavBadge(statusObj) {
+    const badge = $("nav-badge-smtp-relay");
+    if (!badge) return;
+    if (statusObj && statusObj.running) {
+      const cfg = statusObj.config || {};
+      const port = statusObj.bound_port || cfg.listen_port;
+      badge.textContent = port ? ":" + port : "运行中";
+      badge.style.display = "inline-block";
+    } else {
+      badge.style.display = "none";
+    }
+  }
+
+  function syncSmtpRelayTlsFieldsVisibility() {
+    const modeEl = $("sr-tls-mode");
+    if (!modeEl) return;
+    const mode = modeEl.value || "plain";
+    const filesWrap = $("sr-tls-files-wrap");
+    const reqWrap = $("sr-require-tls-wrap");
+    if (filesWrap) {
+      filesWrap.style.display = mode === "starttls" || mode === "ssl" ? "" : "none";
+    }
+    if (reqWrap) {
+      reqWrap.style.display = mode === "starttls" ? "" : "none";
+    }
+  }
+
+  function renderSmtpRelayStatus() {
+    const st = state.smtpRelayStatus || {};
+    const cfg = st.config || {};
+    updateSmtpRelayNavBadge(st);
+
+    const enabledSw = $("sr-enabled-switch");
+    if (enabledSw) enabledSw.checked = Boolean(cfg.enabled);
+
+    const statusBadge = $("sr-status-badge");
+    if (statusBadge) {
+      if (st.running) {
+        const port = st.bound_port || cfg.listen_port || 2525;
+        statusBadge.className = "badge level-success";
+        statusBadge.textContent = "运行中 · 端口 " + port;
+      } else if (st.last_error) {
+        statusBadge.className = "badge level-error";
+        statusBadge.textContent = "启动失败";
+      } else if (cfg.enabled) {
+        statusBadge.className = "badge level-warning";
+        statusBadge.textContent = "未就绪";
+      } else {
+        statusBadge.className = "badge";
+        statusBadge.textContent = "未开启";
+      }
+    }
+
+    const errBanner = $("sr-error-banner");
+    if (errBanner) {
+      if (st.last_error) {
+        errBanner.style.display = "block";
+        errBanner.textContent = "服务异常提示：" + st.last_error;
+      } else {
+        errBanner.style.display = "none";
+        errBanner.textContent = "";
+      }
+    }
+
+    const conn = getSmtpRelayConnectInfo();
+    if ($("sr-info-host")) $("sr-info-host").textContent = conn.host;
+    if ($("sr-info-port")) $("sr-info-port").textContent = String(conn.port);
+    if ($("sr-info-tls")) {
+      $("sr-info-tls").textContent = conn.tlsLabel;
+      $("sr-info-tls").className =
+        cfg.tls_mode === "plain" || !cfg.tls_mode ? "badge" : "badge level-info";
+    }
+
+    if ($("sr-metric-sent-today")) {
+      $("sr-metric-sent-today").textContent = String(Number(st.sent_today || 0));
+    }
+    if ($("sr-metric-upstreams")) {
+      $("sr-metric-upstreams").textContent =
+        Number(st.enabled_upstreams_count || 0) + " / " + Number(st.upstreams_count || 0);
+    }
+    if ($("sr-metric-accounts")) {
+      $("sr-metric-accounts").textContent =
+        Number(st.enabled_accounts_count || 0) + " / " + Number(st.accounts_count || 0);
+    }
+
+    // Sync config fold form fields
+    const hostSel = $("sr-listen-host");
+    if (hostSel) {
+      const lh = cfg.listen_host || "127.0.0.1";
+      const hasOpt = Array.from(hostSel.options).some(function (o) { return o.value === lh; });
+      if (!hasOpt && lh) {
+        const opt = document.createElement("option");
+        opt.value = lh;
+        opt.textContent = "指定监听地址（" + lh + "）";
+        hostSel.appendChild(opt);
+      }
+      hostSel.value = lh;
+    }
+    if ($("sr-listen-port")) $("sr-listen-port").value = Number(cfg.listen_port || 2525);
+    if ($("sr-tls-mode")) $("sr-tls-mode").value = cfg.tls_mode || "plain";
+    if ($("sr-tls-cert")) $("sr-tls-cert").value = cfg.tls_cert_path || "";
+    if ($("sr-tls-key")) $("sr-tls-key").value = cfg.tls_key_path || "";
+    if ($("sr-require-tls")) $("sr-require-tls").checked = Boolean(cfg.require_tls_for_auth);
+    if ($("sr-max-size")) $("sr-max-size").value = Number(cfg.max_message_size_mb || 10);
+    if ($("sr-public-host")) $("sr-public-host").value = cfg.public_host_hint || "";
+    syncSmtpRelayTlsFieldsVisibility();
+  }
+
+  async function loadSmtpRelayStatus() {
+    try {
+      state.smtpRelayStatus = await apiFetch("/api/v1/smtp-relay/status");
+      renderSmtpRelayStatus();
+      return state.smtpRelayStatus;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function syncSmtpRelayNoUpstreamGuide() {
+    const guide = $("sr-no-upstream-guide");
+    if (!guide) return;
+    const enabledCount = (state.smtpRelayUpstreams || []).filter(function (u) {
+      return Boolean(u.enabled);
+    }).length;
+    guide.style.display = enabledCount === 0 ? "flex" : "none";
+  }
+
+  function syncSmtpRelayLogAccountFilter() {
+    const sel = $("sr-log-account-filter");
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML =
+      '<option value="">全部软件密码</option>' +
+      (state.smtpRelayAccounts || [])
+        .map(function (a) {
+          return (
+            '<option value="' +
+            escapeHtml(a.id) +
+            '">' +
+            escapeHtml(a.name) +
+            " (" +
+            escapeHtml(a.username) +
+            ")</option>"
+          );
+        })
+        .join("");
+    if (
+      prev &&
+      (state.smtpRelayAccounts || []).some(function (a) {
+        return a.id === prev;
+      })
+    ) {
+      sel.value = prev;
+    }
+  }
+
+  function showSmtpRelayOncePassword(account, password) {
+    const banner = $("sr-once-password-banner");
+    if (!banner || !account || !password) return;
+    const conn = getSmtpRelayConnectInfo();
+    const isRunning = Boolean(state.smtpRelayStatus && state.smtpRelayStatus.running);
+    const fullBundleText =
+      "SMTP 服务器: " +
+      conn.host +
+      "\n端口: " +
+      conn.port +
+      "\n加密方式: " +
+      conn.tlsLabel +
+      "\n用户名: " +
+      account.username +
+      "\n密码: " +
+      password;
+
+    banner.style.display = "block";
+    banner.innerHTML =
+      '<div class="token-reveal-box">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+      '<strong style="color:var(--warning-text);">独立发信密码「' +
+      escapeHtml(account.name) +
+      '」已生成，请立即复制保存！</strong>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+      '<button type="button" class="btn btn-primary btn-sm" id="btn-sr-copy-bundle">一键复制整套配置</button>' +
+      '<button type="button" class="btn btn-sm" id="btn-sr-copy-once-pwd">复制密码</button>' +
+      '<button type="button" class="btn btn-sm btn-ghost" id="btn-sr-dismiss-once">关闭</button>' +
+      "</div></div>" +
+      '<div class="sr-once-grid">' +
+      '<div class="sr-once-field"><label>SMTP 服务器</label><input type="text" class="input mono" readonly value="' +
+      escapeHtml(conn.host) +
+      '" /></div>' +
+      '<div class="sr-once-field"><label>端口（' +
+      escapeHtml(conn.tlsLabel) +
+      '）</label><input type="text" class="input mono" readonly value="' +
+      escapeHtml(String(conn.port)) +
+      '" /></div>' +
+      '<div class="sr-once-field"><label>用户名</label><input type="text" class="input mono" readonly value="' +
+      escapeHtml(account.username) +
+      '" /></div>' +
+      '<div class="sr-once-field"><label>独立密码</label><input type="text" class="input mono" readonly value="' +
+      escapeHtml(password) +
+      '" /></div>' +
+      "</div>" +
+      '<div style="font-size:12px;color:var(--text-secondary);">密码只显示这一次；以后忘了随时点「换新密码」就行，不影响其他软件。' +
+      (isRunning
+        ? ""
+        : ' <strong style="color:var(--warning-text);">提示：别忘了打开顶部「邮箱发信中继」总开关，软件才能连上使用。</strong>') +
+      "</div></div>";
+
+    $("btn-sr-copy-bundle").addEventListener("click", function () {
+      copyText(fullBundleText, "整套发信配置");
+    });
+    $("btn-sr-copy-once-pwd").addEventListener("click", function () {
+      copyText(password, "软件独立密码");
+    });
+    $("btn-sr-dismiss-once").addEventListener("click", function () {
+      banner.style.display = "none";
+      banner.innerHTML = "";
+    });
+    try {
+      banner.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } catch (_) {}
+  }
+
+  async function loadSmtpRelayAccounts() {
+    try {
+      state.smtpRelayAccounts = (await apiFetch("/api/v1/smtp-relay/accounts")) || [];
+    } catch (_) {
+      state.smtpRelayAccounts = [];
+    }
+    syncSmtpRelayLogAccountFilter();
+    renderSmtpRelayAccounts();
+  }
+
+  function describeAccountRoute(acc) {
+    if (acc.delivery_mode === "push_only") {
+      return "不发邮件，直接转手机通知";
+    }
+    const upMap = {};
+    (state.smtpRelayUpstreams || []).forEach(function (u) {
+      upMap[u.id] = u.name;
+    });
+    const ids = Array.isArray(acc.upstream_ids) ? acc.upstream_ids : [];
+    const stratLabel = acc.routing_strategy === "round_robin" ? "轮流分摊" : "主备兜底";
+    if (!ids.length) {
+      return "全部邮箱" + stratLabel;
+    }
+    const names = ids.map(function (id) {
+      return upMap[id] || "已移除邮箱";
+    });
+    return names.join(" / ") + (names.length > 1 ? " · " + stratLabel : "");
+  }
+
+  function renderSmtpRelayAccounts() {
+    const box = $("sr-accounts-list");
+    if (!box) return;
+    syncSmtpRelayNoUpstreamGuide();
+
+    if (!state.smtpRelayAccounts.length) {
+      box.innerHTML =
+        '<div class="empty-state" style="padding:20px;">还没有给软件分配独立密码。点右上角「新建独立密码」，给群晖 NAS、博客或脚本各发一套专属密码，哪个泄密就关哪个！</div>';
+      return;
+    }
+
+    box.innerHTML = state.smtpRelayAccounts
+      .map(function (acc) {
+        const routeText = describeAccountRoute(acc);
+        const dailyText =
+          Number(acc.daily_limit || 0) > 0
+            ? Number(acc.sent_today || 0) + " / " + Number(acc.daily_limit)
+            : String(Number(acc.sent_today || 0));
+        const rcptCount = Array.isArray(acc.allowed_recipients)
+          ? acc.allowed_recipients.length
+          : 0;
+
+        return (
+          '<div class="channel-card ' +
+          (acc.enabled ? "" : "disabled") +
+          '">' +
+          '<div class="channel-card-top">' +
+          "<div>" +
+          '<h3 class="channel-name">' +
+          '<span class="status-dot ' +
+          (acc.enabled ? "online" : "") +
+          '"></span>' +
+          "<span>" +
+          escapeHtml(acc.name) +
+          "</span>" +
+          '<span class="badge ' +
+          (acc.enabled ? "level-success" : "") +
+          '">' +
+          (acc.enabled ? "已启用" : "已停用") +
+          "</span>" +
+          "</h3>" +
+          '<div class="channel-meta">' +
+          "<span>用户名 <code>" +
+          escapeHtml(acc.username) +
+          "</code></span>" +
+          (acc.password_hint
+            ? "<span>密码 <code>" + escapeHtml(acc.password_hint) + "</code></span>"
+            : "") +
+          '<span class="badge level-info">' +
+          escapeHtml(routeText) +
+          "</span>" +
+          (acc.delivery_mode === "both"
+            ? '<span class="badge level-info">同时推手机</span>'
+            : "") +
+          (rcptCount > 0
+            ? '<span class="badge">收件白名单 ' + rcptCount + " 条</span>"
+            : "") +
+          '<span class="badge">今日 ' +
+          escapeHtml(dailyText) +
+          " · 累计 " +
+          Number(acc.total_sent || 0) +
+          " 封</span>" +
+          (Number(acc.total_failed || 0) > 0
+            ? '<span class="badge level-warning">失败 ' +
+              Number(acc.total_failed) +
+              "</span>"
+            : "") +
+          "</div></div>" +
+          '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">' +
+          '<label class="switch" title="启用或停用这套独立密码">' +
+          '<input type="checkbox" class="sra-toggle-chk" data-id="' +
+          escapeHtml(acc.id) +
+          '" ' +
+          (acc.enabled ? "checked" : "") +
+          ' /><span class="switch-slider"></span></label>' +
+          '<button type="button" class="btn btn-sm sra-btn-rotate" data-id="' +
+          escapeHtml(acc.id) +
+          '">换新密码</button>' +
+          '<button type="button" class="btn btn-sm sra-btn-edit" data-id="' +
+          escapeHtml(acc.id) +
+          '">设置</button>' +
+          '<button type="button" class="btn btn-sm btn-danger sra-btn-del" data-id="' +
+          escapeHtml(acc.id) +
+          '">删除</button>' +
+          "</div></div></div>"
+        );
+      })
+      .join("");
+
+    box.querySelectorAll(".sra-toggle-chk").forEach(function (chk) {
+      chk.addEventListener("change", async function () {
+        const id = chk.getAttribute("data-id");
+        try {
+          await apiFetch("/api/v1/smtp-relay/accounts/" + encodeURIComponent(id), {
+            method: "PUT",
+            body: { enabled: chk.checked },
+          });
+          showToast(chk.checked ? "独立密码已启用" : "独立密码已停用，对应软件无法继续发信", "success");
+          await Promise.all([loadSmtpRelayAccounts(), loadSmtpRelayStatus()]);
+        } catch (err) {
+          chk.checked = !chk.checked;
+          showToast("更新失败: " + err.message, "error");
+        }
+      });
+    });
+
+    box.querySelectorAll(".sra-btn-rotate").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        const id = btn.getAttribute("data-id");
+        const acc = state.smtpRelayAccounts.find(function (x) { return x.id === id; });
+        if (!acc) return;
+        if (
+          !window.confirm(
+            "确定给「" +
+              acc.name +
+              "」换一套新密码吗？旧密码会立刻失效，不影响其他软件。"
+          )
+        ) {
+          return;
+        }
+        btn.disabled = true;
+        try {
+          const res = await apiFetch(
+            "/api/v1/smtp-relay/accounts/" + encodeURIComponent(id) + "/rotate",
+            { method: "POST" }
+          );
+          if (res && res.account && res.password) {
+            showSmtpRelayOncePassword(res.account, res.password);
+          }
+          showToast("已生成新密码！请尽快更新到对应软件里", "success");
+          await loadSmtpRelayAccounts();
+        } catch (err) {
+          showToast("更换密码失败: " + err.message, "error");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+
+    box.querySelectorAll(".sra-btn-edit").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const id = btn.getAttribute("data-id");
+        const acc = state.smtpRelayAccounts.find(function (x) { return x.id === id; });
+        if (acc) openSmtpAccountModal(acc);
+      });
+    });
+
+    box.querySelectorAll(".sra-btn-del").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        const id = btn.getAttribute("data-id");
+        const acc = state.smtpRelayAccounts.find(function (x) { return x.id === id; });
+        const label = acc ? acc.name : "这套独立密码";
+        if (
+          !window.confirm(
+            "确定删除「" + label + "」吗？使用这套密码的软件将立刻无法继续发信。"
+          )
+        ) {
+          return;
+        }
+        try {
+          await apiFetch("/api/v1/smtp-relay/accounts/" + encodeURIComponent(id), {
+            method: "DELETE",
+          });
+          showToast("独立密码已删除", "success");
+          await Promise.all([
+            loadSmtpRelayAccounts(),
+            loadSmtpRelayStatus(),
+            loadDashboardStats(),
+          ]);
+        } catch (err) {
+          showToast("删除失败: " + err.message, "error");
+        }
+      });
+    });
+  }
+
+  function generateSmtpUsername(nameHint) {
+    const slug = String(nameHint || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 16);
+    const suffix = Math.random().toString(36).slice(2, 6);
+    if (slug && slug.length >= 2) {
+      const exists = (state.smtpRelayAccounts || []).some(function (a) {
+        return String(a.username || "").toLowerCase() === slug;
+      });
+      return exists ? slug + "-" + suffix : slug;
+    }
+    return "app-" + suffix;
+  }
+
+  function openSmtpAccountModal(existingAcc) {
+    const isEdit = Boolean(existingAcc);
+    const upstreams = state.smtpRelayUpstreams || [];
+    const enabledUpstreams = upstreams.filter(function (u) { return Boolean(u.enabled); });
+    const selectedUps = isEdit && Array.isArray(existingAcc.upstream_ids) ? existingAcc.upstream_ids : [];
+    const routingStrat = isEdit && existingAcc.routing_strategy ? existingAcc.routing_strategy : "failover";
+    const deliveryMode = isEdit && existingAcc.delivery_mode ? existingAcc.delivery_mode : "smtp_only";
+    const rewriteMode =
+      isEdit && existingAcc.sender_rewrite_mode
+        ? existingAcc.sender_rewrite_mode
+        : "rewrite_preserve_name";
+    const allowedText =
+      isEdit && Array.isArray(existingAcc.allowed_recipients)
+        ? existingAcc.allowed_recipients.join(", ")
+        : "";
+
+    let upstreamSectionHtml = "";
+    if (upstreams.length <= 1) {
+      const autoHint =
+        enabledUpstreams.length === 1
+          ? "默认自动使用发件邮箱「" + escapeHtml(enabledUpstreams[0].name) + "」"
+          : "默认自动使用已开启的发件邮箱（还没有邮箱时，去「2. 发件邮箱出口」添加一个即可）";
+      upstreamSectionHtml =
+        '<div class="form-group">' +
+        '<label class="form-label">走哪个发件邮箱？</label>' +
+        '<div class="form-hint" style="padding:8px 11px;border-radius:7px;background:var(--bg-surface-2);border:1px solid var(--border-subtle);">' +
+        autoHint +
+        "</div></div>";
+    } else {
+      const checksHtml = upstreams
+        .map(function (u) {
+          const checked = selectedUps.indexOf(u.id) !== -1 ? "checked" : "";
+          const disTag = u.enabled ? "" : "（已停用）";
+          return (
+            '<label class="pill-check">' +
+            '<input type="checkbox" class="modal-sra-up-chk" value="' +
+            escapeHtml(u.id) +
+            '" ' +
+            checked +
+            " />" +
+            "<span>" +
+            escapeHtml(u.name + disTag) +
+            "</span></label>"
+          );
+        })
+        .join("");
+
+      upstreamSectionHtml =
+        '<div class="form-group">' +
+        '<label class="form-label">走哪个发件邮箱？ <span class="tag-optional">选填</span></label>' +
+        '<div class="pill-selector" id="modal-sra-upstreams-box">' +
+        checksHtml +
+        "</div>" +
+        '<span class="form-hint">一个都不勾 = 自动使用全部已开启的发件邮箱</span>' +
+        "</div>" +
+        '<div class="form-group">' +
+        '<label class="form-label" for="modal-sra-strategy">多个邮箱如何配合</label>' +
+        '<select class="select" id="modal-sra-strategy">' +
+        '<option value="failover" ' +
+        (routingStrat === "failover" ? "selected" : "") +
+        ">主备兜底（第一个连不上自动换下一个）</option>" +
+        '<option value="round_robin" ' +
+        (routingStrat === "round_robin" ? "selected" : "") +
+        ">轮流分摊（平均分摊发信额度）</option>" +
+        "</select></div>";
+    }
+
+    const profileOpts =
+      '<option value="">不选分组（发到所有已开启的接收方式）</option>' +
+      (state.profiles || [])
+        .map(function (p) {
+          const sel = isEdit && existingAcc.push_profile === p.name ? "selected" : "";
+          return (
+            '<option value="' +
+            escapeHtml(p.name) +
+            '" ' +
+            sel +
+            ">" +
+            escapeHtml(p.name) +
+            "</option>"
+          );
+        })
+        .join("");
+
+    const showPushWrap = deliveryMode === "push_only" || deliveryMode === "both";
+
+    const bodyHtml =
+      '<div class="form-group">' +
+      '<label class="form-label" for="modal-sra-name">用途备注 <span class="tag-required">必填</span></label>' +
+      '<input type="text" class="input" id="modal-sra-name" value="' +
+      escapeHtml(isEdit ? existingAcc.name : "") +
+      '" placeholder="例如：群晖 NAS、博客网站、测试脚本" />' +
+      "</div>" +
+      '<div class="form-group">' +
+      '<label class="form-label" for="modal-sra-username">登录用户名 <span class="tag-required">必填</span></label>' +
+      '<div class="input-with-btn">' +
+      '<input type="text" class="input mono" id="modal-sra-username" value="' +
+      escapeHtml(isEdit ? existingAcc.username : "") +
+      '" placeholder="如 nas、blog（留空也会自动生成）" autocomplete="off" />' +
+      '<button type="button" class="btn btn-sm" id="btn-sra-gen-user">自动生成</button>' +
+      "</div>" +
+      '<span class="form-hint">填进软件的邮件用户名框；允许字母、数字、下划线或短横线</span>' +
+      "</div>" +
+      upstreamSectionHtml +
+      '<details class="advanced-fold">' +
+      "<summary><span>更多权限与防滥用限制（限速、收件人白名单、同时推到手机）</span>" +
+      SVGS.chevronDown +
+      "</summary>" +
+      '<div class="advanced-fold-body">' +
+      '<div class="form-grid" style="margin-bottom:10px;">' +
+      '<div class="form-group">' +
+      '<label class="form-label" for="modal-sra-rpm">每分钟最多发几封</label>' +
+      '<input type="number" min="0" step="1" class="input mono" id="modal-sra-rpm" value="' +
+      escapeHtml(String(isEdit ? existingAcc.rate_limit_per_minute : 20)) +
+      '" />' +
+      '<span class="form-hint">0 表示不限</span>' +
+      "</div>" +
+      '<div class="form-group">' +
+      '<label class="form-label" for="modal-sra-daily">每天最多发几封</label>' +
+      '<input type="number" min="0" step="1" class="input mono" id="modal-sra-daily" value="' +
+      escapeHtml(String(isEdit ? existingAcc.daily_limit : 200)) +
+      '" />' +
+      '<span class="form-hint">0 表示不限</span>' +
+      "</div>" +
+      '<div class="form-group">' +
+      '<label class="form-label" for="modal-sra-max-rcpt">单封最多发给几个人</label>' +
+      '<input type="number" min="1" max="100" step="1" class="input mono" id="modal-sra-max-rcpt" value="' +
+      escapeHtml(String(isEdit ? existingAcc.max_recipients_per_mail : 10)) +
+      '" />' +
+      "</div>" +
+      '<div class="form-group">' +
+      '<label class="form-label" for="modal-sra-prefix">邮件标题自动加前缀 <span class="tag-optional">选填</span></label>' +
+      '<input type="text" class="input" id="modal-sra-prefix" value="' +
+      escapeHtml(isEdit ? existingAcc.subject_prefix || "" : "") +
+      '" placeholder="如 [NAS] " />' +
+      "</div></div>" +
+      '<div class="form-group">' +
+      '<label class="form-label" for="modal-sra-allowed">允许发给哪些收件人 <span class="tag-optional">选填</span></label>' +
+      '<input type="text" class="input mono" id="modal-sra-allowed" value="' +
+      escapeHtml(allowedText) +
+      '" placeholder="留空不限；填 @qq.com, me@example.com 可防密码泄露后乱发广告" />' +
+      "</div>" +
+      '<div class="form-group">' +
+      '<label class="form-label" for="modal-sra-delivery-mode">收到后怎么转发</label>' +
+      '<select class="select" id="modal-sra-delivery-mode">' +
+      '<option value="smtp_only" ' +
+      (deliveryMode === "smtp_only" ? "selected" : "") +
+      ">只用真实邮箱发出（默认）</option>" +
+      '<option value="push_only" ' +
+      (deliveryMode === "push_only" ? "selected" : "") +
+      ">不发邮件，直接转成手机通知（适合只支持发邮件的老软件）</option>" +
+      '<option value="both" ' +
+      (deliveryMode === "both" ? "selected" : "") +
+      ">发出邮件，同时推一份到手机</option>" +
+      "</select></div>" +
+      '<div class="form-group" id="modal-sra-push-wrap" style="' +
+      (showPushWrap ? "" : "display:none;") +
+      '">' +
+      '<label class="form-label" for="modal-sra-push-profile">转到手机时使用哪个群发分组</label>' +
+      '<select class="select" id="modal-sra-push-profile">' +
+      profileOpts +
+      "</select></div>" +
+      '<div class="form-group" style="margin-bottom:0;">' +
+      '<label class="form-label" for="modal-sra-rewrite">发件人防拒收处理</label>' +
+      '<select class="select" id="modal-sra-rewrite">' +
+      '<option value="rewrite_preserve_name" ' +
+      (rewriteMode === "rewrite_preserve_name" ? "selected" : "") +
+      ">自动改写成真实邮箱地址并保留软件名称（QQ/163 推荐）</option>" +
+      '<option value="rewrite_strict" ' +
+      (rewriteMode === "rewrite_strict" ? "selected" : "") +
+      ">完全使用真实邮箱名称和地址</option>" +
+      '<option value="passthrough" ' +
+      (rewriteMode === "passthrough" ? "selected" : "") +
+      ">原样保留软件填写的发件人（自建邮局/Resend 用）</option>" +
+      "</select></div>" +
+      "</div></details>" +
+      (isEdit
+        ? '<div class="switch-row" style="margin-top:12px;"><span>启用这套独立密码</span>' +
+          '<label class="switch"><input type="checkbox" id="modal-sra-enabled" ' +
+          (existingAcc.enabled ? "checked" : "") +
+          ' /><span class="switch-slider"></span></label></div>'
+        : "");
+
+    openModal(
+      isEdit ? "设置独立发信密码 · " + existingAcc.name : "新建软件独立密码",
+      bodyHtml,
+      '<button type="button" class="btn" id="btn-sra-cancel">取消</button>' +
+        '<button type="button" class="btn btn-primary" id="btn-sra-save">' +
+        (isEdit ? "保存修改" : "立即生成密码") +
+        "</button>"
+    );
+
+    $("btn-sra-cancel").addEventListener("click", closeModal);
+    $("btn-sra-gen-user").addEventListener("click", function () {
+      $("modal-sra-username").value = generateSmtpUsername($("modal-sra-name").value);
+    });
+    $("modal-sra-delivery-mode").addEventListener("change", function () {
+      const m = $("modal-sra-delivery-mode").value;
+      const pw = $("modal-sra-push-wrap");
+      if (pw) pw.style.display = m === "push_only" || m === "both" ? "" : "none";
+    });
+
+    $("btn-sra-save").addEventListener("click", async function () {
+      const saveBtn = $("btn-sra-save");
+      const name = $("modal-sra-name").value.trim();
+      if (!name) {
+        showToast("请先填写用途备注（例如：群晖 NAS）", "warning");
+        return;
+      }
+      let username = $("modal-sra-username").value.trim();
+      if (!username) {
+        username = generateSmtpUsername(name);
+        $("modal-sra-username").value = username;
+      }
+      if (!/^[a-zA-Z0-9._@+-]{1,64}$/.test(username)) {
+        showToast("用户名只能包含英文字母、数字或 . _ @ + -，点「自动生成」最省心", "warning");
+        return;
+      }
+
+      let chosenUpstreams = isEdit ? (existingAcc.upstream_ids || []) : [];
+      if ($("modal-sra-upstreams-box")) {
+        chosenUpstreams = Array.from(
+          document.querySelectorAll("#modal-sra-upstreams-box .modal-sra-up-chk:checked")
+        ).map(function (c) {
+          return c.value;
+        });
+      }
+
+      const allowedList = String($("modal-sra-allowed").value || "")
+        .split(/[,，;\n]+/)
+        .map(function (s) { return s.trim(); })
+        .filter(Boolean);
+
+      const dMode = $("modal-sra-delivery-mode").value || "smtp_only";
+      const payload = {
+        name: name,
+        username: username,
+        enabled: isEdit && $("modal-sra-enabled") ? $("modal-sra-enabled").checked : true,
+        upstream_ids: chosenUpstreams,
+        routing_strategy: $("modal-sra-strategy")
+          ? $("modal-sra-strategy").value
+          : routingStrat,
+        delivery_mode: dMode,
+        push_profile:
+          dMode === "push_only" || dMode === "both"
+            ? $("modal-sra-push-profile").value || null
+            : null,
+        allowed_recipients: allowedList,
+        rate_limit_per_minute: Math.max(0, Number($("modal-sra-rpm").value || 0)),
+        daily_limit: Math.max(0, Number($("modal-sra-daily").value || 0)),
+        max_recipients_per_mail: Math.max(
+          1,
+          Math.min(100, Number($("modal-sra-max-rcpt").value || 10))
+        ),
+        sender_rewrite_mode: $("modal-sra-rewrite").value || "rewrite_preserve_name",
+        subject_prefix: $("modal-sra-prefix").value || "",
+      };
+
+      saveBtn.disabled = true;
+      try {
+        if (isEdit) {
+          await apiFetch(
+            "/api/v1/smtp-relay/accounts/" + encodeURIComponent(existingAcc.id),
+            { method: "PUT", body: payload }
+          );
+          showToast("独立密码设置已保存", "success");
+        } else {
+          const created = await apiFetch("/api/v1/smtp-relay/accounts", {
+            method: "POST",
+            body: payload,
+          });
+          if (created && created.account && created.password) {
+            showSmtpRelayOncePassword(created.account, created.password);
+          }
+          showToast("新独立密码已生成！请立即复制保存上方配置", "success");
+        }
+        closeModal();
+        await Promise.all([
+          loadSmtpRelayAccounts(),
+          loadSmtpRelayStatus(),
+          loadDashboardStats(),
+        ]);
+      } catch (err) {
+        showToast("保存失败: " + err.message, "error");
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+  }
+
+  async function loadSmtpRelayUpstreams() {
+    try {
+      state.smtpRelayUpstreams = (await apiFetch("/api/v1/smtp-relay/upstreams")) || [];
+    } catch (_) {
+      state.smtpRelayUpstreams = [];
+    }
+    syncSmtpRelayNoUpstreamGuide();
+    renderSmtpRelayUpstreams();
+  }
+
+  function renderSmtpRelayUpstreams() {
+    const box = $("sr-upstreams-list");
+    if (!box) return;
+
+    if (!state.smtpRelayUpstreams.length) {
+      box.innerHTML =
+        '<div class="empty-state" style="grid-column:1/-1;">还没有添加真实发件邮箱。点右上角「添加发件邮箱」（支持 QQ、163、企业邮、Gmail、Resend 一键预设），或直接点「从已有接收方式导入」！</div>';
+      return;
+    }
+
+    box.innerHTML = state.smtpRelayUpstreams
+      .map(function (u) {
+        const dailyText =
+          Number(u.daily_limit || 0) > 0
+            ? Number(u.sent_today || 0) + " / " + Number(u.daily_limit)
+            : String(Number(u.sent_today || 0));
+        const dotCls = !u.enabled ? "" : u.last_error ? "reconnecting" : "online";
+        const statusLine = u.last_error
+          ? '<div style="font-size:12px;color:var(--danger-text);word-break:break-word;">最近异常：' +
+            escapeHtml(u.last_error) +
+            "</div>"
+          : u.last_used_at
+          ? '<div style="font-size:12px;color:var(--text-tertiary);">最近发信：' +
+            escapeHtml(formatTime(u.last_used_at)) +
+            "</div>"
+          : '<div style="font-size:12px;color:var(--text-tertiary);">就绪，尚未使用</div>';
+
+        return (
+          '<div class="channel-card ' +
+          (u.enabled ? "" : "disabled") +
+          '">' +
+          "<div>" +
+          '<div class="channel-card-top">' +
+          "<div>" +
+          '<h3 class="channel-name">' +
+          '<span class="status-dot ' +
+          dotCls +
+          '"></span>' +
+          "<span>" +
+          escapeHtml(u.name) +
+          "</span></h3>" +
+          '<div class="channel-meta">' +
+          "<code>" +
+          escapeHtml(u.host + ":" + u.port) +
+          "</code>" +
+          '<span class="badge">' +
+          escapeHtml(formatSmtpUpstreamSecurityLabel(u.security)) +
+          "</span>" +
+          "</div></div>" +
+          '<label class="switch" title="启用或暂停此发件邮箱">' +
+          '<input type="checkbox" class="sru-toggle-chk" data-id="' +
+          escapeHtml(u.id) +
+          '" ' +
+          (u.enabled ? "checked" : "") +
+          ' /><span class="switch-slider"></span></label>' +
+          "</div>" +
+          '<div class="channel-meta" style="margin-top:8px;">' +
+          "<span>账号：" +
+          escapeHtml(u.user || "(免认证发信)") +
+          "</span>" +
+          '<span class="badge">今日 ' +
+          escapeHtml(dailyText) +
+          "</span>" +
+          (Number(u.total_sent || 0) > 0
+            ? '<span class="badge">累计 ' + Number(u.total_sent) + " 封</span>"
+            : "") +
+          "</div>" +
+          '<div style="margin-top:8px;">' +
+          statusLine +
+          "</div></div>" +
+          '<div class="channel-actions">' +
+          '<button type="button" class="btn btn-sm sru-btn-test" data-id="' +
+          escapeHtml(u.id) +
+          '">测连接</button>' +
+          '<div style="display:flex;gap:6px;">' +
+          '<button type="button" class="btn btn-sm sru-btn-edit" data-id="' +
+          escapeHtml(u.id) +
+          '">编辑</button>' +
+          '<button type="button" class="btn btn-sm btn-danger sru-btn-del" data-id="' +
+          escapeHtml(u.id) +
+          '">删除</button>' +
+          "</div></div></div>"
+        );
+      })
+      .join("");
+
+    box.querySelectorAll(".sru-toggle-chk").forEach(function (chk) {
+      chk.addEventListener("change", async function () {
+        const id = chk.getAttribute("data-id");
+        try {
+          await apiFetch("/api/v1/smtp-relay/upstreams/" + encodeURIComponent(id), {
+            method: "PUT",
+            body: { enabled: chk.checked },
+          });
+          showToast(chk.checked ? "发件邮箱已启用" : "发件邮箱已暂停", "success");
+          await Promise.all([
+            loadSmtpRelayUpstreams(),
+            loadSmtpRelayStatus(),
+            loadSmtpRelayAccounts(),
+          ]);
+        } catch (err) {
+          chk.checked = !chk.checked;
+          showToast("更新失败: " + err.message, "error");
+        }
+      });
+    });
+
+    box.querySelectorAll(".sru-btn-test").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        const id = btn.getAttribute("data-id");
+        btn.disabled = true;
+        const orig = btn.textContent;
+        btn.textContent = "测试中...";
+        try {
+          const res = await apiFetch("/api/v1/smtp-relay/upstreams/test", {
+            method: "POST",
+            body: { upstream_id: id },
+          });
+          showToast((res && res.message) || "邮箱登录连接测试通过！", "success");
+          await loadSmtpRelayUpstreams();
+        } catch (err) {
+          showToast("连接测试失败：" + err.message, "error");
+          await loadSmtpRelayUpstreams();
+        } finally {
+          btn.disabled = false;
+          btn.textContent = orig;
+        }
+      });
+    });
+
+    box.querySelectorAll(".sru-btn-edit").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const id = btn.getAttribute("data-id");
+        const u = state.smtpRelayUpstreams.find(function (x) { return x.id === id; });
+        if (u) openSmtpUpstreamModal(u);
+      });
+    });
+
+    box.querySelectorAll(".sru-btn-del").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        const id = btn.getAttribute("data-id");
+        const u = state.smtpRelayUpstreams.find(function (x) { return x.id === id; });
+        const label = u ? u.name : "此发件邮箱";
+        if (!window.confirm("确定删除发件邮箱「" + label + "」吗？")) return;
+        try {
+          await apiFetch("/api/v1/smtp-relay/upstreams/" + encodeURIComponent(id), {
+            method: "DELETE",
+          });
+          showToast("发件邮箱已删除", "success");
+          await Promise.all([
+            loadSmtpRelayUpstreams(),
+            loadSmtpRelayAccounts(),
+            loadSmtpRelayStatus(),
+            loadDashboardStats(),
+          ]);
+        } catch (err) {
+          showToast("删除失败: " + err.message, "error");
+        }
+      });
+    });
+  }
+
+  function inferSmtpPresetFromEmail(email) {
+    const addr = String(email || "").trim().toLowerCase();
+    const at = addr.lastIndexOf("@");
+    if (at === -1) return null;
+    const domain = addr.slice(at + 1);
+    if (domain === "qq.com" || domain === "foxmail.com") return "qq";
+    if (domain === "163.com") return "163";
+    if (domain === "126.com") return "126";
+    if (domain === "gmail.com" || domain === "googlemail.com") return "gmail";
+    return null;
+  }
+
+  function openSmtpUpstreamModal(existingUp) {
+    const isEdit = Boolean(existingUp);
+    const curSec = isEdit && existingUp.security ? existingUp.security : "ssl";
+    const presetButtonsHtml = Object.keys(SMTP_RELAY_PRESETS)
+      .map(function (key) {
+        const p = SMTP_RELAY_PRESETS[key];
+        const matched =
+          isEdit &&
+          String(existingUp.host || "").toLowerCase() === p.host.toLowerCase();
+        return (
+          '<button type="button" class="btn btn-sm ' +
+          (matched ? "btn-primary" : "") +
+          '" data-sru-preset="' +
+          escapeHtml(key) +
+          '">' +
+          escapeHtml(p.label) +
+          "</button>"
+        );
+      })
+      .join("");
+
+    const bodyHtml =
+      '<div class="form-group">' +
+      '<label class="form-label">一键填入常用邮箱设置</label>' +
+      '<div class="preset-chips" id="modal-sru-presets">' +
+      presetButtonsHtml +
+      "</div></div>" +
+      '<div class="form-group">' +
+      '<label class="form-label" for="modal-sru-name">邮箱备注名 <span class="tag-required">必填</span></label>' +
+      '<input type="text" class="input" id="modal-sru-name" value="' +
+      escapeHtml(isEdit ? existingUp.name : "") +
+      '" placeholder="例如：我的 QQ 主邮箱、公司企业邮" />' +
+      "</div>" +
+      '<div class="form-grid" style="margin-bottom:10px;">' +
+      '<div class="form-group">' +
+      '<label class="form-label" for="modal-sru-user">发件邮箱账号 <span class="tag-required">必填</span></label>' +
+      '<input type="text" class="input mono" id="modal-sru-user" value="' +
+      escapeHtml(isEdit ? existingUp.user || "" : "") +
+      '" placeholder="例如 123456@qq.com" autocomplete="off" />' +
+      "</div>" +
+      '<div class="form-group">' +
+      '<label class="form-label" for="modal-sru-pass">授权码 / 密码</label>' +
+      '<input type="password" class="input mono" id="modal-sru-pass" value="' +
+      escapeHtml(isEdit ? existingUp.password || "" : "") +
+      '" placeholder="' +
+      (isEdit ? "保持 ******** 不改原密码，清空则清除密码" : "填邮箱设置里生成的授权码") +
+      '" autocomplete="new-password" />' +
+      "</div>" +
+      '<div class="form-group full">' +
+      '<label class="form-label" for="modal-sru-host">发件服务器地址 <span class="tag-required">必填</span></label>' +
+      '<input type="text" class="input mono" id="modal-sru-host" value="' +
+      escapeHtml(isEdit ? existingUp.host || "" : "") +
+      '" placeholder="点上方常用邮箱自动填好，如 smtp.qq.com" />' +
+      "</div>" +
+      '<div class="form-group">' +
+      '<label class="form-label" for="modal-sru-port">端口</label>' +
+      '<input type="number" min="1" max="65535" step="1" class="input mono" id="modal-sru-port" value="' +
+      escapeHtml(String(isEdit ? existingUp.port : 465)) +
+      '" />' +
+      "</div>" +
+      '<div class="form-group">' +
+      '<label class="form-label" for="modal-sru-security">加密方式</label>' +
+      '<select class="select" id="modal-sru-security">' +
+      '<option value="ssl" ' + (curSec === "ssl" ? "selected" : "") + ">SSL 加密（465 常用）</option>" +
+      '<option value="starttls" ' + (curSec === "starttls" ? "selected" : "") + ">STARTTLS 加密（587 常用）</option>" +
+      '<option value="plain" ' + (curSec === "plain" ? "selected" : "") + ">不加密（内网用）</option>" +
+      "</select></div></div>" +
+      '<details class="advanced-fold">' +
+      "<summary><span>更多选填（发件人名称、每日限额、超时秒数）</span>" +
+      SVGS.chevronDown +
+      "</summary>" +
+      '<div class="advanced-fold-body">' +
+      '<div class="form-grid" style="margin-bottom:10px;">' +
+      '<div class="form-group">' +
+      '<label class="form-label" for="modal-sru-sender-name">自定义发件人显示名 <span class="tag-optional">选填</span></label>' +
+      '<input type="text" class="input" id="modal-sru-sender-name" value="' +
+      escapeHtml(isEdit ? existingUp.sender_name || "" : "") +
+      '" placeholder="如：家庭告警中心" />' +
+      "</div>" +
+      '<div class="form-group">' +
+      '<label class="form-label" for="modal-sru-sender">自定义发件邮箱 <span class="tag-optional">选填</span></label>' +
+      '<input type="text" class="input mono" id="modal-sru-sender" value="' +
+      escapeHtml(isEdit ? existingUp.sender || "" : "") +
+      '" placeholder="留空默认与发件账号一致" />' +
+      "</div>" +
+      '<div class="form-group">' +
+      '<label class="form-label" for="modal-sru-daily-limit">每日发信上限</label>' +
+      '<input type="number" min="0" step="1" class="input mono" id="modal-sru-daily-limit" value="' +
+      escapeHtml(String(isEdit ? existingUp.daily_limit : 0)) +
+      '" />' +
+      '<span class="form-hint">0 表示不限，到达上限自动切下一个邮箱</span>' +
+      "</div>" +
+      '<div class="form-group">' +
+      '<label class="form-label" for="modal-sru-timeout">连接超时（秒）</label>' +
+      '<input type="number" min="3" max="120" step="1" class="input mono" id="modal-sru-timeout" value="' +
+      escapeHtml(String(isEdit ? existingUp.timeout_seconds : 20)) +
+      '" />' +
+      "</div></div>" +
+      '<div class="switch-row"><span>启用此发件邮箱</span>' +
+      '<label class="switch"><input type="checkbox" id="modal-sru-enabled" ' +
+      (!isEdit || existingUp.enabled ? "checked" : "") +
+      ' /><span class="switch-slider"></span></label></div>' +
+      "</div></details>" +
+      '<div class="optin-box" style="margin-top:12px;margin-bottom:0;">' +
+      '<div style="font-size:12.5px;font-weight:580;color:var(--text-primary);">保存前测一下能不能连上</div>' +
+      '<div class="input-with-btn">' +
+      '<input type="email" class="input mono" id="modal-sru-test-rcpt" placeholder="选填：填一个收信邮箱可顺便发封测试信" />' +
+      '<button type="button" class="btn btn-sm" id="btn-sru-modal-test">先测一下能不能登录</button>' +
+      "</div>" +
+      '<div class="inline-result-box" id="modal-sru-test-result" style="display:none;"></div>' +
+      "</div>";
+
+    openModal(
+      isEdit ? "编辑发件邮箱 · " + existingUp.name : "添加真实发件邮箱",
+      bodyHtml,
+      '<button type="button" class="btn" id="btn-sru-cancel">取消</button>' +
+        '<button type="button" class="btn btn-primary" id="btn-sru-save">' +
+        (isEdit ? "保存修改" : "保存发件邮箱") +
+        "</button>"
+    );
+
+    const presetLabels = Object.keys(SMTP_RELAY_PRESETS).map(function (k) {
+      return SMTP_RELAY_PRESETS[k].label;
+    });
+
+    function applySruPreset(key) {
+      const p = SMTP_RELAY_PRESETS[key];
+      if (!p) return;
+      $("modal-sru-host").value = p.host;
+      $("modal-sru-port").value = p.port;
+      $("modal-sru-security").value = p.security;
+      const curName = $("modal-sru-name").value.trim();
+      if (!curName || presetLabels.indexOf(curName) !== -1) {
+        $("modal-sru-name").value = p.label;
+      }
+      document
+        .querySelectorAll("#modal-sru-presets [data-sru-preset]")
+        .forEach(function (b) {
+          b.classList.toggle("btn-primary", b.getAttribute("data-sru-preset") === key);
+        });
+    }
+
+    document
+      .querySelectorAll("#modal-sru-presets [data-sru-preset]")
+      .forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          applySruPreset(btn.getAttribute("data-sru-preset"));
+        });
+      });
+
+    $("modal-sru-user").addEventListener("blur", function () {
+      if (!$("modal-sru-host").value.trim()) {
+        const guessed = inferSmtpPresetFromEmail($("modal-sru-user").value);
+        if (guessed) applySruPreset(guessed);
+      }
+    });
+
+    $("modal-sru-security").addEventListener("change", function () {
+      const sec = $("modal-sru-security").value;
+      const curPort = Number($("modal-sru-port").value || 0);
+      if (!curPort || curPort === 465 || curPort === 587 || curPort === 25) {
+        $("modal-sru-port").value = sec === "ssl" ? 465 : sec === "starttls" ? 587 : 25;
+      }
+    });
+
+    function collectUpstreamFormPayload() {
+      const rawPass = $("modal-sru-pass").value;
+      const passVal = isEdit && rawPass === SECRET_MASK ? SECRET_MASK : rawPass;
+      return {
+        name: $("modal-sru-name").value.trim(),
+        host: $("modal-sru-host").value.trim(),
+        port: Math.max(1, Math.min(65535, Number($("modal-sru-port").value || 465))),
+        security: $("modal-sru-security").value || "ssl",
+        user: $("modal-sru-user").value.trim(),
+        password: passVal,
+        sender: $("modal-sru-sender").value.trim(),
+        sender_name: $("modal-sru-sender-name").value.trim(),
+        enabled: $("modal-sru-enabled") ? $("modal-sru-enabled").checked : true,
+        daily_limit: Math.max(0, Number($("modal-sru-daily-limit").value || 0)),
+        timeout_seconds: Math.max(
+          3,
+          Math.min(120, Number($("modal-sru-timeout").value || 20))
+        ),
+      };
+    }
+
+    $("btn-sru-modal-test").addEventListener("click", async function () {
+      const testBtn = $("btn-sru-modal-test");
+      const resBox = $("modal-sru-test-result");
+      const payload = collectUpstreamFormPayload();
+      if (!payload.host) {
+        resBox.style.display = "block";
+        resBox.innerHTML =
+          '<div style="color:var(--warning-text);font-weight:560;">请先点选上方邮箱预设，或填写发件服务器地址</div>';
+        return;
+      }
+      if (isEdit) {
+        payload.upstream_id = existingUp.id;
+      }
+      const rcpt = $("modal-sru-test-rcpt").value.trim();
+      if (rcpt) {
+        payload.test_recipient = rcpt;
+      }
+
+      testBtn.disabled = true;
+      const orig = testBtn.textContent;
+      testBtn.textContent = "正在测试...";
+      resBox.style.display = "block";
+      resBox.innerHTML =
+        '<div style="color:var(--text-tertiary);">正在连接 ' +
+        escapeHtml(payload.host + ":" + payload.port) +
+        " 验证登录...</div>";
+
+      try {
+        const res = await apiFetch("/api/v1/smtp-relay/upstreams/test", {
+          method: "POST",
+          body: payload,
+        });
+        const msg = (res && res.message) || "登录验证通过，可以正常发信！";
+        const extra =
+          res && res.detail
+            ? "（" + res.detail + "）"
+            : res && res.latency_ms !== undefined
+            ? "（耗时 " + Number(res.latency_ms) + "ms）"
+            : "";
+        resBox.innerHTML =
+          '<div style="color:var(--success-text);font-weight:580;">' +
+          escapeHtml(msg + extra) +
+          "</div>";
+      } catch (err) {
+        resBox.innerHTML =
+          '<div style="color:var(--danger-text);font-weight:560;">测试未通过：' +
+          escapeHtml(err.message) +
+          "</div>";
+      } finally {
+        testBtn.disabled = false;
+        testBtn.textContent = orig;
+      }
+    });
+
+    $("btn-sru-cancel").addEventListener("click", closeModal);
+    $("btn-sru-save").addEventListener("click", async function () {
+      const saveBtn = $("btn-sru-save");
+      const payload = collectUpstreamFormPayload();
+      if (!payload.name) {
+        showToast("请先填写邮箱备注名", "warning");
+        return;
+      }
+      if (!payload.host) {
+        showToast("请先选择常用邮箱预设，或填写发件服务器地址", "warning");
+        return;
+      }
+      saveBtn.disabled = true;
+      try {
+        if (isEdit) {
+          await apiFetch(
+            "/api/v1/smtp-relay/upstreams/" + encodeURIComponent(existingUp.id),
+            { method: "PUT", body: payload }
+          );
+          showToast("发件邮箱设置已更新", "success");
+        } else {
+          await apiFetch("/api/v1/smtp-relay/upstreams", {
+            method: "POST",
+            body: payload,
+          });
+          showToast("发件邮箱已添加！现在可以给软件分配独立密码了", "success");
+        }
+        closeModal();
+        await Promise.all([
+          loadSmtpRelayUpstreams(),
+          loadSmtpRelayAccounts(),
+          loadSmtpRelayStatus(),
+          loadDashboardStats(),
+        ]);
+      } catch (err) {
+        showToast("保存失败: " + err.message, "error");
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+  }
+
+  async function loadSmtpRelayLogs() {
+    const tbody = $("sr-logs-tbody");
+    const params = new URLSearchParams();
+    params.set("limit", String(state.smtpRelayLogsLimit));
+    params.set("offset", String(state.smtpRelayLogsOffset));
+    const accId = $("sr-log-account-filter") ? $("sr-log-account-filter").value : "";
+    const stFilter = $("sr-log-status-filter") ? $("sr-log-status-filter").value : "";
+    if (accId) params.set("account_id", accId);
+    if (stFilter) params.set("status", stFilter);
+
+    try {
+      const data = await apiFetch("/api/v1/smtp-relay/logs?" + params.toString());
+      state.smtpRelayLogs = (data && data.items) || [];
+      state.smtpRelayLogsTotal = Number((data && data.total) || 0);
+      renderSmtpRelayLogs();
+    } catch (err) {
+      if (tbody) {
+        tbody.innerHTML =
+          '<tr><td colspan="6" style="text-align:center;color:var(--danger-text);padding:18px;">加载记录失败：' +
+          escapeHtml(err.message) +
+          "</td></tr>";
+      }
+    }
+  }
+
+  function renderSmtpRelayLogs() {
+    const tbody = $("sr-logs-tbody");
+    if (!tbody) return;
+    const total = state.smtpRelayLogsTotal;
+    if ($("sr-logs-total")) $("sr-logs-total").textContent = String(total);
+
+    const page = Math.floor(state.smtpRelayLogsOffset / state.smtpRelayLogsLimit) + 1;
+    const totalPages = Math.max(1, Math.ceil(total / state.smtpRelayLogsLimit));
+    if ($("sr-logs-page-info")) {
+      $("sr-logs-page-info").textContent = "第 " + page + " / " + totalPages + " 页";
+    }
+    if ($("btn-sr-logs-prev")) {
+      $("btn-sr-logs-prev").disabled = state.smtpRelayLogsOffset <= 0;
+    }
+    if ($("btn-sr-logs-next")) {
+      $("btn-sr-logs-next").disabled =
+        state.smtpRelayLogsOffset + state.smtpRelayLogsLimit >= total;
+    }
+
+    if (!state.smtpRelayLogs.length) {
+      tbody.innerHTML =
+        '<tr><td colspan="6" style="text-align:center;color:var(--text-tertiary);padding:24px;">暂无发信记录</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = state.smtpRelayLogs
+      .map(function (lg) {
+        const rcpts = Array.isArray(lg.rcpt_to)
+          ? lg.rcpt_to.join(", ")
+          : String(lg.rcpt_to || "-");
+        const sourceLabel = lg.account_name || lg.username || "未认证来源";
+        const sourceSub =
+          lg.account_name && lg.username && lg.account_name !== lg.username
+            ? ' <span class="mono" style="font-size:11px;color:var(--text-tertiary);">(' +
+              escapeHtml(lg.username) +
+              ")</span>"
+            : "";
+        let exitText = lg.upstream_name || "";
+        if (lg.delivery_mode === "push_only") {
+          exitText = "转成手机通知";
+        } else if (lg.delivery_mode === "both" && exitText) {
+          exitText = exitText + " + 手机";
+        } else if (!exitText) {
+          exitText = "-";
+        }
+
+        let statusHtml = "";
+        if (lg.status === "sent") {
+          const dur = Number(lg.duration_ms || 0);
+          statusHtml =
+            '<span class="badge level-success">已发出</span>' +
+            (dur > 0
+              ? ' <span class="mono" style="font-size:11px;color:var(--text-tertiary);">' +
+                dur +
+                "ms</span>"
+              : "");
+        } else if (lg.status === "rejected") {
+          statusHtml = '<span class="badge level-warning">已拦截</span>';
+        } else if (lg.status === "failed") {
+          statusHtml = '<span class="badge level-error">失败</span>';
+        } else {
+          statusHtml = '<span class="badge">' + escapeHtml(lg.status || "未知") + "</span>";
+        }
+
+        const errHtml = lg.error_message
+          ? '<div class="sr-log-err">' + escapeHtml(lg.error_message) + "</div>"
+          : "";
+
+        return (
+          "<tr>" +
+          '<td class="mono" style="white-space:nowrap;">' +
+          escapeHtml(formatTime(lg.created_at)) +
+          "</td>" +
+          "<td><strong>" +
+          escapeHtml(sourceLabel) +
+          "</strong>" +
+          sourceSub +
+          "</td>" +
+          '<td class="mono" style="max-width:200px;word-break:break-all;">' +
+          escapeHtml(rcpts || "-") +
+          "</td>" +
+          '<td style="max-width:240px;word-break:break-word;">' +
+          escapeHtml(lg.subject || "(无主题)") +
+          "</td>" +
+          "<td>" +
+          escapeHtml(exitText) +
+          "</td>" +
+          "<td>" +
+          statusHtml +
+          errHtml +
+          "</td></tr>"
+        );
+      })
+      .join("");
+  }
+
+  async function loadSmtpRelayWorkspace() {
+    await Promise.all([
+      loadSmtpRelayStatus(),
+      loadSmtpRelayUpstreams(),
+      loadSmtpRelayAccounts(),
+    ]);
+    // Re-render accounts once upstreams are guaranteed loaded so exit names resolve cleanly
+    renderSmtpRelayAccounts();
+    if (state.smtpRelaySubTab === "logs") {
+      await loadSmtpRelayLogs();
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // Event Listeners & Bootstrap
   // -------------------------------------------------------------------------
   function refreshActiveViewData(viewName) {
@@ -7917,6 +9387,9 @@
       loadChannelsAndSpecs();
     } else if (v === "routing") {
       loadRoutingAndSettings();
+    } else if (v === "smtp-relay") {
+      loadRoutingAndSettings();
+      loadSmtpRelayWorkspace();
     } else if (v === "watchdog") {
       loadWatchdogs();
       loadWatchers();
@@ -7942,7 +9415,11 @@
   async function refreshAllBootstrapData() {
     refreshQuickSampleUrl();
     await checkGatewayHealth();
-    await Promise.all([loadChannelsAndSpecs(), loadRoutingAndSettings()]);
+    await Promise.all([
+      loadChannelsAndSpecs(),
+      loadRoutingAndSettings(),
+      loadSmtpRelayStatus().catch(function () { return null; }),
+    ]);
     await loadDashboardStats();
     await hydrateRecentEventsToStream();
   }
@@ -9421,6 +10898,211 @@
         showToast("保存失败: " + err.message, "error");
       }
     });
+
+    // SMTP Relay controls
+    document.querySelectorAll("#smtp-relay-subtabs [data-srtab]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        switchSmtpRelayTab(btn.getAttribute("data-srtab"));
+      });
+    });
+    switchSmtpRelayTab(state.smtpRelaySubTab);
+
+    if ($("sr-tls-mode")) {
+      $("sr-tls-mode").addEventListener("change", syncSmtpRelayTlsFieldsVisibility);
+    }
+
+    if ($("sr-enabled-switch")) {
+      $("sr-enabled-switch").addEventListener("change", async function () {
+        const sw = $("sr-enabled-switch");
+        const nextEnabled = sw.checked;
+        sw.disabled = true;
+        try {
+          const res = await apiFetch("/api/v1/smtp-relay/config", {
+            method: "PUT",
+            body: { enabled: nextEnabled },
+          });
+          state.smtpRelayStatus = res;
+          renderSmtpRelayStatus();
+          if (nextEnabled) {
+            if (res && res.running) {
+              const p = res.bound_port || (res.config && res.config.listen_port) || 2525;
+              showToast("邮箱发信中继已开启（端口 " + p + "）", "success");
+            } else {
+              showToast(
+                (res && res.last_error) || "已尝试开启，但监听未启动，请检查端口或证书设置",
+                "warning"
+              );
+            }
+          } else {
+            showToast("邮箱发信中继已关闭", "info");
+          }
+          await loadDashboardStats();
+        } catch (err) {
+          sw.checked = !nextEnabled;
+          showToast("切换失败: " + err.message, "error");
+        } finally {
+          sw.disabled = false;
+        }
+      });
+    }
+
+    if ($("form-sr-config")) {
+      $("form-sr-config").addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        const saveBtn = $("btn-sr-save-config");
+        if (saveBtn) saveBtn.disabled = true;
+        try {
+          const payload = {
+            enabled: $("sr-enabled-switch") ? $("sr-enabled-switch").checked : false,
+            listen_host: $("sr-listen-host").value || "127.0.0.1",
+            listen_port: Math.max(
+              1,
+              Math.min(65535, Number($("sr-listen-port").value || 2525))
+            ),
+            tls_mode: $("sr-tls-mode").value || "plain",
+            tls_cert_path: $("sr-tls-cert") ? $("sr-tls-cert").value.trim() : "",
+            tls_key_path: $("sr-tls-key") ? $("sr-tls-key").value.trim() : "",
+            require_tls_for_auth: $("sr-require-tls") ? $("sr-require-tls").checked : false,
+            max_message_size_mb: Math.max(
+              1,
+              Math.min(50, Number($("sr-max-size").value || 10))
+            ),
+            public_host_hint: $("sr-public-host") ? $("sr-public-host").value.trim() : "",
+          };
+          const res = await apiFetch("/api/v1/smtp-relay/config", {
+            method: "PUT",
+            body: payload,
+          });
+          state.smtpRelayStatus = res;
+          renderSmtpRelayStatus();
+          if (res && res.last_error) {
+            showToast("设置已保存，但启动提示：" + res.last_error, "warning");
+          } else {
+            showToast("发信中继监听设置已保存", "success");
+          }
+          await loadDashboardStats();
+        } catch (err) {
+          showToast("保存监听设置失败: " + err.message, "error");
+        } finally {
+          if (saveBtn) saveBtn.disabled = false;
+        }
+      });
+    }
+
+    if ($("btn-sr-copy-addr")) {
+      $("btn-sr-copy-addr").addEventListener("click", function () {
+        const conn = getSmtpRelayConnectInfo();
+        copyText(conn.host + ":" + conn.port, "发信中继地址");
+      });
+    }
+
+    if ($("btn-sr-goto-add-upstream")) {
+      $("btn-sr-goto-add-upstream").addEventListener("click", function () {
+        switchSmtpRelayTab("upstreams");
+        openSmtpUpstreamModal(null);
+      });
+    }
+
+    if ($("btn-sr-new-account")) {
+      $("btn-sr-new-account").addEventListener("click", function () {
+        openSmtpAccountModal(null);
+      });
+    }
+
+    if ($("btn-sr-new-upstream")) {
+      $("btn-sr-new-upstream").addEventListener("click", function () {
+        openSmtpUpstreamModal(null);
+      });
+    }
+
+    if ($("btn-sr-import-channels")) {
+      $("btn-sr-import-channels").addEventListener("click", async function () {
+        const btn = $("btn-sr-import-channels");
+        btn.disabled = true;
+        const orig = btn.textContent;
+        btn.textContent = "正在导入...";
+        try {
+          const res = await apiFetch("/api/v1/smtp-relay/upstreams/import-channels", {
+            method: "POST",
+          });
+          const imported = Number((res && res.imported) || 0);
+          const skipped = Number((res && res.skipped) || 0);
+          if (imported > 0) {
+            showToast(
+              "成功导入 " +
+                imported +
+                " 个发件邮箱" +
+                (skipped > 0 ? "（跳过 " + skipped + " 个已存在）" : ""),
+              "success"
+            );
+          } else if (skipped > 0) {
+            showToast("已有接收方式里的邮箱都已经导入过了，没有新增", "info");
+          } else {
+            showToast(
+              "在「接收方式」里还没找到已配置的邮箱通道，请直接点「+ 添加发件邮箱」",
+              "info"
+            );
+          }
+          await Promise.all([
+            loadSmtpRelayUpstreams(),
+            loadSmtpRelayAccounts(),
+            loadSmtpRelayStatus(),
+            loadDashboardStats(),
+          ]);
+        } catch (err) {
+          showToast("导入失败: " + err.message, "error");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = orig;
+        }
+      });
+    }
+
+    if ($("sr-log-account-filter")) {
+      $("sr-log-account-filter").addEventListener("change", function () {
+        state.smtpRelayLogsOffset = 0;
+        loadSmtpRelayLogs();
+      });
+    }
+    if ($("sr-log-status-filter")) {
+      $("sr-log-status-filter").addEventListener("change", function () {
+        state.smtpRelayLogsOffset = 0;
+        loadSmtpRelayLogs();
+      });
+    }
+    if ($("btn-sr-logs-refresh")) {
+      $("btn-sr-logs-refresh").addEventListener("click", function () {
+        loadSmtpRelayLogs();
+      });
+    }
+    if ($("btn-sr-logs-clear")) {
+      $("btn-sr-logs-clear").addEventListener("click", async function () {
+        if (!window.confirm("确定清空所有发信记录吗？清空后无法恢复。")) return;
+        try {
+          await apiFetch("/api/v1/smtp-relay/logs", { method: "DELETE" });
+          state.smtpRelayLogsOffset = 0;
+          showToast("发信记录已清空", "success");
+          await loadSmtpRelayLogs();
+        } catch (err) {
+          showToast("清空失败: " + err.message, "error");
+        }
+      });
+    }
+    if ($("btn-sr-logs-prev")) {
+      $("btn-sr-logs-prev").addEventListener("click", function () {
+        state.smtpRelayLogsOffset = Math.max(
+          0,
+          state.smtpRelayLogsOffset - state.smtpRelayLogsLimit
+        );
+        loadSmtpRelayLogs();
+      });
+    }
+    if ($("btn-sr-logs-next")) {
+      $("btn-sr-logs-next").addEventListener("click", function () {
+        state.smtpRelayLogsOffset += state.smtpRelayLogsLimit;
+        loadSmtpRelayLogs();
+      });
+    }
   }
 
   document.addEventListener("DOMContentLoaded", function () {

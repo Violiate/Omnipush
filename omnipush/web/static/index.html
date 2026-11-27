@@ -72,6 +72,16 @@
           <span class="nav-badge" id="nav-badge-dnd" style="display:none;">0</span>
         </button>
 
+        <button type="button" class="nav-item" data-view="smtp-relay">
+          <span class="nav-item-left">
+            <span class="nav-icon">
+              <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+            </span>
+            <span class="nav-label">邮箱发信中继</span>
+          </span>
+          <span class="nav-badge online" id="nav-badge-smtp-relay" style="display:none;"></span>
+        </button>
+
         <div class="nav-section-label">自动盯梢（免写代码）</div>
         <button type="button" class="nav-item" data-view="watchdog">
           <span class="nav-item-left">
@@ -565,6 +575,218 @@
                 </button>
               </div>
               <div class="three-col-grid" id="topics-list-container"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 3A-2. SMTP RELAY VIEW ==================== -->
+        <section class="view-pane" id="view-smtp-relay">
+          <!-- Top Master Control Card -->
+          <div class="card">
+            <div class="card-header" style="margin-bottom:12px;">
+              <div>
+                <h2 class="card-title">
+                  <span>邮箱发信中继</span>
+                  <span class="badge" id="sr-status-badge">未开启</span>
+                  <span class="optin-tag">选配·默认关闭</span>
+                </h2>
+                <p class="card-desc">真实邮箱授权码只存在这里；给每个软件发一套独立密码，哪个泄密就关哪个，不用改其他软件。</p>
+              </div>
+              <label class="switch" title="开启或关闭邮箱发信中继">
+                <input type="checkbox" id="sr-enabled-switch" />
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+
+            <div class="sr-error-banner" id="sr-error-banner" style="display:none;"></div>
+
+            <div class="sr-connect-bar" id="sr-connect-bar">
+              <div class="sr-connect-fields">
+                <span class="sr-kv-item">
+                  <span class="sr-kv-label">服务器地址</span>
+                  <code id="sr-info-host">127.0.0.1</code>
+                </span>
+                <span class="sr-kv-item">
+                  <span class="sr-kv-label">端口</span>
+                  <code id="sr-info-port">2525</code>
+                </span>
+                <span class="sr-kv-item">
+                  <span class="sr-kv-label">加密方式</span>
+                  <span class="badge" id="sr-info-tls">内网直连</span>
+                </span>
+                <button type="button" class="btn btn-sm" id="btn-sr-copy-addr">复制地址</button>
+              </div>
+              <div class="sr-mini-metrics">
+                <span class="sr-mini-metric">今日发信 <strong class="mono" id="sr-metric-sent-today">0</strong></span>
+                <span class="sr-mini-metric">发件出口 <strong class="mono" id="sr-metric-upstreams">0 / 0</strong></span>
+                <span class="sr-mini-metric">独立密码 <strong class="mono" id="sr-metric-accounts">0 / 0</strong></span>
+              </div>
+            </div>
+
+            <details class="advanced-fold" id="sr-listen-fold">
+              <summary>
+                <span>端口、局域网访问与加密设置</span>
+                <svg class="ico fold-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+              </summary>
+              <div class="advanced-fold-body">
+                <form id="form-sr-config">
+                  <div class="form-grid">
+                    <div class="form-group">
+                      <label class="form-label" for="sr-listen-host">允许谁来连</label>
+                      <select class="select" id="sr-listen-host">
+                        <option value="127.0.0.1">仅本机软件使用（最安全）</option>
+                        <option value="0.0.0.0">允许局域网、Docker 或其他机器连进来</option>
+                      </select>
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="sr-listen-port">监听端口</label>
+                      <input type="number" min="1" max="65535" step="1" class="input mono" id="sr-listen-port" value="2525" />
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="sr-tls-mode">连接加密方式</label>
+                      <select class="select" id="sr-tls-mode">
+                        <option value="plain">内网直连（本机/Docker/Tailscale 推荐）</option>
+                        <option value="starttls">STARTTLS 加密（公网推荐）</option>
+                        <option value="ssl">SSL 全程加密（465 常用）</option>
+                      </select>
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="sr-max-size">单封邮件大小上限（MB）</label>
+                      <input type="number" min="1" max="50" step="1" class="input mono" id="sr-max-size" value="10" />
+                    </div>
+                    <div class="form-group full">
+                      <label class="form-label" for="sr-public-host">对外显示地址 <span class="tag-optional">选填</span></label>
+                      <input type="text" class="input mono" id="sr-public-host" placeholder="留空自动识别（如 192.168.1.10 或你的域名）" />
+                    </div>
+                  </div>
+
+                  <div class="form-grid" id="sr-tls-files-wrap" style="display:none;margin-top:10px;">
+                    <div class="form-group">
+                      <label class="form-label" for="sr-tls-cert">证书文件路径</label>
+                      <input type="text" class="input mono" id="sr-tls-cert" placeholder="例如 /etc/certs/fullchain.pem" />
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="sr-tls-key">私钥文件路径</label>
+                      <input type="text" class="input mono" id="sr-tls-key" placeholder="例如 /etc/certs/privkey.pem" />
+                    </div>
+                  </div>
+
+                  <div id="sr-require-tls-wrap" style="display:none;margin-top:10px;">
+                    <div class="switch-row">
+                      <div>
+                        <strong>强制加密后才允许登录</strong>
+                        <div class="form-hint">开启后，未加密连接的软件将被拒绝登录，避免密码在公网明文传输</div>
+                      </div>
+                      <label class="switch">
+                        <input type="checkbox" id="sr-require-tls" />
+                        <span class="switch-slider"></span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div style="display:flex;justify-content:flex-end;margin-top:12px;">
+                    <button type="submit" class="btn btn-primary btn-sm" id="btn-sr-save-config">保存监听设置</button>
+                  </div>
+                </form>
+              </div>
+            </details>
+          </div>
+
+          <!-- 3 Sub-Tabs -->
+          <div class="subview-bar" id="smtp-relay-subtabs">
+            <button type="button" class="subview-btn active" data-srtab="accounts">1. 软件独立密码（给各软件用）</button>
+            <button type="button" class="subview-btn" data-srtab="upstreams">2. 发件邮箱出口（真实邮箱）</button>
+            <button type="button" class="subview-btn" data-srtab="logs">3. 发信记录（查谁发了什么）</button>
+          </div>
+
+          <!-- Tab 1: Per-Software Independent Passwords -->
+          <div id="sr-pane-accounts" class="card">
+            <div class="sr-guide-banner" id="sr-no-upstream-guide" style="display:none;">
+              <span>还没有添加真实发件邮箱，先去添加一个，软件就能开始通过这里发邮件了。</span>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-sr-goto-add-upstream">去添加发件邮箱</button>
+            </div>
+
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">给不同软件分配独立密码</h2>
+                <p class="card-desc">给 NAS、博客或脚本各发一套专属账号密码；哪个软件不用或泄密，直接关掉或换密码即可。</p>
+              </div>
+              <button type="button" class="btn btn-primary" id="btn-sr-new-account">
+                <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                <span>新建独立密码</span>
+              </button>
+            </div>
+
+            <div id="sr-once-password-banner" style="display:none;"></div>
+            <div id="sr-accounts-list" style="display:flex;flex-direction:column;gap:10px;"></div>
+          </div>
+
+          <!-- Tab 2: Real Upstream Mailboxes -->
+          <div id="sr-pane-upstreams" class="card" style="display:none;">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">真实发件邮箱（可配 1 个，也可配多个做主备或分流）</h2>
+                <p class="card-desc">真实邮箱授权码集中存在这里；配多个邮箱时可自动主备兜底或轮流分摊额度。</p>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm" id="btn-sr-import-channels">从已有接收方式导入</button>
+                <button type="button" class="btn btn-primary" id="btn-sr-new-upstream">
+                  <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                  <span>添加发件邮箱</span>
+                </button>
+              </div>
+            </div>
+            <div class="three-col-grid" id="sr-upstreams-list"></div>
+          </div>
+
+          <!-- Tab 3: Sending Logs -->
+          <div id="sr-pane-logs" class="card" style="display:none;">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">发信记录</h2>
+                <p class="card-desc">查看哪个软件给谁发了什么邮件、走了哪个邮箱出口，以及拦截或报错原因。</p>
+              </div>
+              <div style="font-size:12px;color:var(--text-tertiary);">
+                共 <strong id="sr-logs-total" style="color:var(--text-primary);">0</strong> 条
+              </div>
+            </div>
+
+            <div class="filter-bar">
+              <select class="select" id="sr-log-account-filter">
+                <option value="">全部软件密码</option>
+              </select>
+              <select class="select" id="sr-log-status-filter">
+                <option value="">全部结果</option>
+                <option value="sent">已发出</option>
+                <option value="rejected">已拦截</option>
+                <option value="failed">失败</option>
+              </select>
+              <button type="button" class="btn btn-sm" id="btn-sr-logs-refresh">刷新</button>
+              <button type="button" class="btn btn-sm btn-danger" id="btn-sr-logs-clear">清空记录</button>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>时间</th>
+                    <th>来源软件</th>
+                    <th>收件人</th>
+                    <th>邮件主题</th>
+                    <th>所用出口</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody id="sr-logs-tbody"></tbody>
+              </table>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-top:12px;">
+              <span id="sr-logs-page-info" class="mono" style="font-size:12px;color:var(--text-tertiary);">第 1 页</span>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn btn-sm" id="btn-sr-logs-prev">上一页</button>
+                <button type="button" class="btn btn-sm" id="btn-sr-logs-next">下一页</button>
+              </div>
             </div>
           </div>
         </section>

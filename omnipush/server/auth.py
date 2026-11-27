@@ -46,7 +46,7 @@ def is_sensitive_setting_key(key: str) -> bool:
     """Determine whether a global setting key stores a secret credential."""
     key_lower = str(key).strip().lower()
     return key_lower in SENSITIVE_SETTING_KEYS or key_lower.endswith(
-        ("_api_key", "_secret", "_password", "_token", "_pin")
+        ("_api_key", "_secret", "_password", "_token", "_pin", "_hash", "_salt")
     ) or key_lower == "bot_token"
 
 

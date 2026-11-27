@@ -31,6 +31,7 @@ from omnipush.media import MediaManager
 from omnipush.rules import MessageRule, RuleManager
 from omnipush.runbooks import RunbookExecutor
 from omnipush.server.remote_bridge import RemoteAccessBridge
+from omnipush.smtp_relay import SmtpRelayManager
 from omnipush.topics import TopicManager, render_subscribe_html, render_unsubscribe_html
 from omnipush.watchdog import WatchdogItem, WatchdogManager
 from omnipush.watchers import WatcherManager
@@ -685,6 +686,10 @@ def create_app(
         engine=resolved_engine,
         agent_orchestrator=resolved_orchestrator,
     )
+    resolved_smtp_relay = SmtpRelayManager(
+        storage=resolved_storage,
+        engine=resolved_engine,
+    )
     sse_hub = SSEEventHub(engine=resolved_engine)
 
     @asynccontextmanager
@@ -695,9 +700,11 @@ def create_app(
         resolved_escalation.start()
         resolved_watchers.start()
         resolved_inboxes.start()
+        resolved_smtp_relay.start()
         try:
             yield
         finally:
+            await resolved_smtp_relay.shutdown()
             await resolved_inboxes.shutdown()
             await resolved_remote_bridge.shutdown()
             await resolved_watchers.shutdown()
@@ -749,6 +756,7 @@ def create_app(
     app.state.backup_manager = resolved_backup
     app.state.remote_bridge = resolved_remote_bridge
     app.state.inbox_manager = resolved_inboxes
+    app.state.smtp_relay_manager = resolved_smtp_relay
     app.state.sse_hub = sse_hub
     app.state.owns_storage = owns_storage
 
@@ -1091,6 +1099,13 @@ def create_app(
 
     protected = APIRouter(dependencies=[Depends(verify_api_auth)])
 
+    def _require_admin_auth(request: Request) -> None:
+        if getattr(request.state, "app_token", None) is not None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="子应用推送密钥无权执行管理员操作，请使用管理员访问密码。",
+            )
+
     @protected.get("/api/v1/stats", tags=["system"])
     async def get_dashboard_stats(request: Request) -> Dict[str, Any]:
         st: OmniPushStorage = request.app.state.storage
@@ -1157,6 +1172,9 @@ def create_app(
         escalations_pending_count = len(
             st.list_escalations(status="pending", limit=10000)
         )
+        sr_mgr: SmtpRelayManager = request.app.state.smtp_relay_manager
+        smtp_relay_accounts_count = len(st.list_smtp_relay_accounts())
+        smtp_relay_upstreams_count = len(st.list_smtp_relay_upstreams(enabled_only=False))
 
         return {
             "total_pushes": total_pushes,
@@ -1182,6 +1200,9 @@ def create_app(
             "app_tokens_count": app_tokens_count,
             "mcp_upstreams_count": mcp_upstreams_count,
             "escalations_pending_count": escalations_pending_count,
+            "smtp_relay_running": sr_mgr.running,
+            "smtp_relay_accounts_count": smtp_relay_accounts_count,
+            "smtp_relay_upstreams_count": smtp_relay_upstreams_count,
         }
 
     # --- Push Dispatch Endpoints ---
@@ -1819,6 +1840,7 @@ def create_app(
         request: Request,
         reveal_secrets: bool = Query(default=False),
     ) -> Dict[str, Any]:
+        _require_admin_auth(request)
         st: OmniPushStorage = request.app.state.storage
         all_settings = st.get_all_settings()
         return mask_settings_dict(all_settings, reveal_secrets=reveal_secrets)
@@ -1829,6 +1851,7 @@ def create_app(
         request: Request,
         reveal_secrets: bool = Query(default=False),
     ) -> Dict[str, Any]:
+        _require_admin_auth(request)
         st: OmniPushStorage = request.app.state.storage
         apply_settings_update(st, payload)
         return mask_settings_dict(
@@ -2460,6 +2483,7 @@ def create_app(
         request: Request,
         include_secrets: bool = Query(default=False),
     ) -> Dict[str, Any]:
+        _require_admin_auth(request)
         bm: BackupManager = request.app.state.backup_manager
         return bm.export_backup(include_secrets=include_secrets)
 
@@ -2467,6 +2491,7 @@ def create_app(
     async def import_backup_endpoint(
         payload: Dict[str, Any], request: Request
     ) -> Dict[str, Any]:
+        _require_admin_auth(request)
         bm: BackupManager = request.app.state.backup_manager
         rb: RemoteAccessBridge = request.app.state.remote_bridge
         bundle = payload.get("bundle") if "bundle" in payload and isinstance(payload.get("bundle"), dict) else payload
@@ -2486,6 +2511,12 @@ def create_app(
         if closing_tasks:
             await asyncio.gather(*closing_tasks, return_exceptions=True)
         rb.start()
+        sr_mgr_imp = getattr(request.app.state, "smtp_relay_manager", None)
+        if sr_mgr_imp is not None:
+            try:
+                await sr_mgr_imp.reload()
+            except Exception as exc:
+                logger.warning(f"SMTP relay reload after backup import failed: {exc}")
         return {"imported": True, "mode": mode, "counts": counts}
 
     @protected.post(
@@ -2698,6 +2729,7 @@ def create_app(
         request: Request,
         reveal_secrets: bool = Query(default=False),
     ) -> List[AppToken]:
+        _require_admin_auth(request)
         st: OmniPushStorage = request.app.state.storage
         return [
             mask_app_token(t, reveal_secret=reveal_secrets)
@@ -2710,6 +2742,7 @@ def create_app(
     async def create_app_token_endpoint(
         payload: AppTokenCreateRequest, request: Request
     ) -> AppToken:
+        _require_admin_auth(request)
         st: OmniPushStorage = request.app.state.storage
         kwargs: Dict[str, Any] = {
             "name": payload.name,
@@ -2734,6 +2767,7 @@ def create_app(
         request: Request,
         reveal_secrets: bool = Query(default=False),
     ) -> AppToken:
+        _require_admin_auth(request)
         st: OmniPushStorage = request.app.state.storage
         existing = st.get_app_token(token_id)
         if existing is None:
@@ -2764,6 +2798,7 @@ def create_app(
     async def delete_app_token_endpoint(
         token_id: str, request: Request
     ) -> Dict[str, Any]:
+        _require_admin_auth(request)
         st: OmniPushStorage = request.app.state.storage
         deleted = st.delete_app_token(token_id)
         if not deleted:
@@ -3417,6 +3452,245 @@ def create_app(
                 detail=detail,
             )
         return result
+
+    # --- Stage 13: SMTP Relay (Multi-Password Credential Isolation & Multi-Upstream Mail Gateway) ---
+
+    @protected.get("/api/v1/smtp-relay/status", tags=["smtp-relay"])
+    async def get_smtp_relay_status_endpoint(request: Request) -> Dict[str, Any]:
+        _require_admin_auth(request)
+        sr: SmtpRelayManager = request.app.state.smtp_relay_manager
+        return sr.get_status()
+
+    @protected.put("/api/v1/smtp-relay/config", tags=["smtp-relay"])
+    async def update_smtp_relay_config_endpoint(
+        payload: Dict[str, Any], request: Request
+    ) -> Dict[str, Any]:
+        _require_admin_auth(request)
+        sr: SmtpRelayManager = request.app.state.smtp_relay_manager
+        try:
+            return await sr.update_config(payload)
+        except (ValueError, ValidationError, OSError, RuntimeError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+
+    @protected.get("/api/v1/smtp-relay/upstreams", tags=["smtp-relay"])
+    async def list_smtp_relay_upstreams_endpoint(
+        request: Request,
+        reveal_secrets: bool = Query(default=False),
+    ) -> List[Dict[str, Any]]:
+        _require_admin_auth(request)
+        sr: SmtpRelayManager = request.app.state.smtp_relay_manager
+        return sr.list_upstreams(reveal_secrets=reveal_secrets)
+
+    @protected.post(
+        "/api/v1/smtp-relay/upstreams",
+        status_code=status.HTTP_201_CREATED,
+        tags=["smtp-relay"],
+    )
+    async def create_smtp_relay_upstream_endpoint(
+        payload: Dict[str, Any], request: Request
+    ) -> Dict[str, Any]:
+        _require_admin_auth(request)
+        sr: SmtpRelayManager = request.app.state.smtp_relay_manager
+        try:
+            return sr.create_upstream(payload)
+        except (ValueError, ValidationError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+
+    @protected.post(
+        "/api/v1/smtp-relay/upstreams/import-channels", tags=["smtp-relay"]
+    )
+    async def import_smtp_relay_upstreams_endpoint(
+        request: Request,
+    ) -> Dict[str, Any]:
+        _require_admin_auth(request)
+        sr: SmtpRelayManager = request.app.state.smtp_relay_manager
+        return sr.import_from_smtp_channels()
+
+    @protected.post("/api/v1/smtp-relay/upstreams/test", tags=["smtp-relay"])
+    async def test_smtp_relay_upstream_endpoint(
+        request: Request,
+        payload: Optional[Dict[str, Any]] = Body(default=None),
+    ) -> Dict[str, Any]:
+        _require_admin_auth(request)
+        sr: SmtpRelayManager = request.app.state.smtp_relay_manager
+        body_dict = payload if isinstance(payload, dict) else {}
+        try:
+            result = await sr.test_upstream(body_dict)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=str(exc),
+            ) from exc
+        except (ValueError, ValidationError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"发件邮箱连接测试失败：{exc}",
+            ) from exc
+
+        if isinstance(result, dict) and result.get("ok") is False:
+            detail = str(
+                result.get("detail")
+                or result.get("error")
+                or result.get("message")
+                or "发件邮箱连接测试失败，请检查服务器、端口或授权码。"
+            ).strip()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=detail,
+            )
+        return result
+
+    @protected.put(
+        "/api/v1/smtp-relay/upstreams/{upstream_id}", tags=["smtp-relay"]
+    )
+    async def update_smtp_relay_upstream_endpoint(
+        upstream_id: str, payload: Dict[str, Any], request: Request
+    ) -> Dict[str, Any]:
+        _require_admin_auth(request)
+        sr: SmtpRelayManager = request.app.state.smtp_relay_manager
+        try:
+            return sr.update_upstream(upstream_id, payload)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"发件邮箱出口 '{upstream_id}' 不存在。",
+            ) from exc
+        except (ValueError, ValidationError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+
+    @protected.delete(
+        "/api/v1/smtp-relay/upstreams/{upstream_id}", tags=["smtp-relay"]
+    )
+    async def delete_smtp_relay_upstream_endpoint(
+        upstream_id: str, request: Request
+    ) -> Dict[str, Any]:
+        _require_admin_auth(request)
+        sr: SmtpRelayManager = request.app.state.smtp_relay_manager
+        deleted = sr.delete_upstream(upstream_id)
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"发件邮箱出口 '{upstream_id}' 不存在。",
+            )
+        return {"deleted": True, "id": upstream_id}
+
+    @protected.get("/api/v1/smtp-relay/accounts", tags=["smtp-relay"])
+    async def list_smtp_relay_accounts_endpoint(
+        request: Request,
+    ) -> List[Dict[str, Any]]:
+        _require_admin_auth(request)
+        sr: SmtpRelayManager = request.app.state.smtp_relay_manager
+        return sr.list_accounts()
+
+    @protected.post(
+        "/api/v1/smtp-relay/accounts",
+        status_code=status.HTTP_201_CREATED,
+        tags=["smtp-relay"],
+    )
+    async def create_smtp_relay_account_endpoint(
+        payload: Dict[str, Any], request: Request
+    ) -> Dict[str, Any]:
+        _require_admin_auth(request)
+        sr: SmtpRelayManager = request.app.state.smtp_relay_manager
+        try:
+            account, password = sr.create_account(payload)
+        except (ValueError, ValidationError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+        return {"account": account, "password": password}
+
+    @protected.put(
+        "/api/v1/smtp-relay/accounts/{account_id}", tags=["smtp-relay"]
+    )
+    async def update_smtp_relay_account_endpoint(
+        account_id: str, payload: Dict[str, Any], request: Request
+    ) -> Dict[str, Any]:
+        _require_admin_auth(request)
+        sr: SmtpRelayManager = request.app.state.smtp_relay_manager
+        try:
+            return sr.update_account(account_id, payload)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"独立发信密码 '{account_id}' 不存在。",
+            ) from exc
+        except (ValueError, ValidationError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+
+    @protected.post(
+        "/api/v1/smtp-relay/accounts/{account_id}/rotate", tags=["smtp-relay"]
+    )
+    async def rotate_smtp_relay_account_password_endpoint(
+        account_id: str, request: Request
+    ) -> Dict[str, Any]:
+        _require_admin_auth(request)
+        sr: SmtpRelayManager = request.app.state.smtp_relay_manager
+        try:
+            account, password = sr.rotate_account_password(account_id)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"独立发信密码 '{account_id}' 不存在。",
+            ) from exc
+        return {"account": account, "password": password}
+
+    @protected.delete(
+        "/api/v1/smtp-relay/accounts/{account_id}", tags=["smtp-relay"]
+    )
+    async def delete_smtp_relay_account_endpoint(
+        account_id: str, request: Request
+    ) -> Dict[str, Any]:
+        _require_admin_auth(request)
+        sr: SmtpRelayManager = request.app.state.smtp_relay_manager
+        deleted = sr.delete_account(account_id)
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"独立发信密码 '{account_id}' 不存在。",
+            )
+        return {"deleted": True, "id": account_id}
+
+    @protected.get("/api/v1/smtp-relay/logs", tags=["smtp-relay"])
+    async def list_smtp_relay_logs_endpoint(
+        request: Request,
+        limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+        account_id: Optional[str] = Query(default=None),
+        status_filter: Optional[str] = Query(default=None, alias="status"),
+    ) -> Dict[str, Any]:
+        _require_admin_auth(request)
+        sr: SmtpRelayManager = request.app.state.smtp_relay_manager
+        return sr.list_logs(
+            limit=limit,
+            offset=offset,
+            account_id=account_id,
+            status=status_filter,
+        )
+
+    @protected.delete("/api/v1/smtp-relay/logs", tags=["smtp-relay"])
+    async def clear_smtp_relay_logs_endpoint(request: Request) -> Dict[str, Any]:
+        _require_admin_auth(request)
+        sr: SmtpRelayManager = request.app.state.smtp_relay_manager
+        return {"cleared": sr.clear_logs()}
 
     # --- Server-Sent Events (SSE) Real-Time Event Stream ---
 
