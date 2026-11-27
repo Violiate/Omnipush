@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#09090b" />
-  <title>OmniPush — 通用消息推送与智能排障中枢</title>
+  <title>OmniPush — 通用消息推送客户端</title>
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="manifest" href="/manifest.json" />
   <link rel="stylesheet" href="/static/styles.css" />
@@ -20,47 +20,37 @@
             <span>OmniPush</span>
             <span class="brand-ver" id="sidebar-version">v2.0</span>
           </div>
-          <div class="brand-sub">通用推送与排障工作台</div>
+          <div class="brand-sub">个人与团队消息推送总站</div>
         </div>
       </div>
 
-      <button type="button" class="cmdk-sidebar-btn" id="btn-open-cmdk" title="快速跳转与操作面板 (Ctrl + K)">
+      <button type="button" class="cmdk-sidebar-btn" id="btn-open-cmdk" title="快速搜索功能 (Ctrl + K)">
         <span class="cmdk-sidebar-left">
           <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <span>快速指令与跳转...</span>
+          <span>搜索功能或跳转...</span>
         </span>
         <span class="kbd-hint">Ctrl K</span>
       </button>
 
       <nav class="nav-list" id="sidebar-nav">
-        <div class="nav-section-label">核心工作台</div>
+        <div class="nav-section-label">日常使用</div>
         <button type="button" class="nav-item active" data-view="dashboard">
           <span class="nav-item-left">
             <span class="nav-icon">
-              <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+              <svg class="ico" viewBox="0 0 24 24"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
             </span>
-            <span class="nav-label">监控总览</span>
+            <span class="nav-label">首页与快速上手</span>
           </span>
         </button>
 
         <button type="button" class="nav-item" data-view="channels">
           <span class="nav-item-left">
             <span class="nav-icon">
-              <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
+              <svg class="ico" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg>
             </span>
-            <span class="nav-label">推送渠道中心</span>
+            <span class="nav-label">接收方式（发到哪）</span>
           </span>
           <span class="nav-badge" id="nav-badge-channels">0</span>
-        </button>
-
-        <button type="button" class="nav-item" data-view="routing">
-          <span class="nav-item-left">
-            <span class="nav-icon">
-              <svg class="ico" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6h7M6 8.5v3.5a6 6 0 0 0 6 6h3.5"/></svg>
-            </span>
-            <span class="nav-label">路由组与免打扰</span>
-          </span>
-          <span class="nav-badge" id="nav-badge-dnd" style="display:none;">0</span>
         </button>
 
         <button type="button" class="nav-item" data-view="playground">
@@ -68,49 +58,56 @@
             <span class="nav-icon">
               <svg class="ico" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
             </span>
-            <span class="nav-label">调试台与协议接入</span>
+            <span class="nav-label">发消息与接入教程</span>
           </span>
         </button>
 
-        <div class="nav-section-label">智能与协同</div>
+        <button type="button" class="nav-item" data-view="routing">
+          <span class="nav-item-left">
+            <span class="nav-icon">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
+            </span>
+            <span class="nav-label">群发分组与免打扰</span>
+          </span>
+          <span class="nav-badge" id="nav-badge-dnd" style="display:none;">0</span>
+        </button>
+
+        <div class="nav-section-label">AI 进阶功能（选配）</div>
         <button type="button" class="nav-item" data-view="agent">
           <span class="nav-item-left">
             <span class="nav-icon">
-              <svg class="ico" viewBox="0 0 24 24"><path d="M12 3v3m0 12v3M3 12h3m12 0h3m-2.6-6.4-2.1 2.1M7.7 16.3l-2.1 2.1m0-12.8 2.1 2.1m8.6 8.6 2.1 2.1"/><circle cx="12" cy="12" r="4"/></svg>
+              <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3"/></svg>
             </span>
-            <span class="nav-label">AI 排障中心</span>
+            <span class="nav-label">AI 自动帮看报错</span>
           </span>
         </button>
 
         <button type="button" class="nav-item" data-view="mcp">
           <span class="nav-item-left">
             <span class="nav-icon">
-              <svg class="ico" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4"/><path d="M12 3c7.2 0 9 1.8 9 9s-1.8 9-9 9-9-1.8-9-9 1.8-9 9-9Z"/></svg>
+              <svg class="ico" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg>
             </span>
-            <span class="nav-label">MCP 与远程审批</span>
+            <span class="nav-label">连接编程 AI 与审批</span>
           </span>
           <span class="nav-badge warn" id="nav-badge-approvals" style="display:none;">0</span>
         </button>
 
-        <div class="nav-section-label">审计与安全</div>
+        <div class="nav-section-label">记录与设置</div>
         <button type="button" class="nav-item" data-view="history">
           <span class="nav-item-left">
             <span class="nav-icon">
               <svg class="ico" viewBox="0 0 24 24"><path d="M12 8v4l2.5 2.5"/><circle cx="12" cy="12" r="9"/></svg>
             </span>
-            <span class="nav-label">历史审计与安全</span>
+            <span class="nav-label">发送记录与密码设置</span>
           </span>
         </button>
       </nav>
 
       <div class="sidebar-footer">
         <div class="sidebar-links">
+          <button type="button" class="btn btn-sm btn-ghost" id="btn-reopen-guide" style="padding:0 4px;font-size:11.5px;">打开新手引导</button>
           <a href="/docs" target="_blank" rel="noopener">
-            <span>OpenAPI</span>
-            <svg class="ico" style="width:12px;height:12px;" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></svg>
-          </a>
-          <a href="/redoc" target="_blank" rel="noopener">
-            <span>接口文档</span>
+            <span>接口调试页</span>
             <svg class="ico" style="width:12px;height:12px;" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></svg>
           </a>
         </div>
@@ -121,31 +118,30 @@
     <div class="main-wrapper">
       <header class="topbar">
         <div class="topbar-left">
-          <h1 class="view-heading" id="topbar-title">监控总览</h1>
-          <div class="view-subtitle" id="topbar-subtitle">网关运行指标、免打扰暂存队列与实时消息流</div>
+          <h1 class="view-heading" id="topbar-title">首页与快速上手</h1>
+          <div class="view-subtitle" id="topbar-subtitle">3 步配好你的手机或电脑通知，随时查看最新收发动态</div>
         </div>
         <div class="topbar-right">
-          <span class="status-pill desktop-shell-badge" id="electron-shell-badge" style="display:none;" title="当前运行于 Electron 独立桌面客户端">
-            <svg class="ico" style="width:13px;height:13px;" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/></svg>
-            <span>Desktop</span>
+          <span class="status-pill desktop-shell-badge" id="electron-shell-badge" style="display:none;" title="独立桌面客户端模式">
+            <span>桌面客户端</span>
           </span>
 
-          <span class="status-pill" id="gateway-status-pill" title="本地与远程 HTTP 网关状态">
+          <span class="status-pill" id="gateway-status-pill" title="后台推送服务运行状态">
             <span class="status-dot online" id="gateway-status-dot"></span>
-            <span id="gateway-status-text">网关在线</span>
+            <span id="gateway-status-text">服务运行中</span>
           </span>
 
-          <span class="status-pill" id="sse-status-pill" title="实时事件推送连接状态">
-            <span class="status-dot reconnecting" id="sse-status-dot"></span>
-            <span id="sse-status-text">连接中</span>
+          <span class="status-pill" id="sse-status-pill" style="display:none;">
+            <span class="status-dot online" id="sse-status-dot"></span>
+            <span id="sse-status-text">实时同步中</span>
           </span>
 
-          <button type="button" class="btn btn-sm" id="btn-auth-session" title="配置当前会话访问密钥（用于远程访问或关闭本机免密时解锁）">
-            <svg class="ico" style="width:13.5px;height:13.5px;" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m10.85 12.15 8.15-8.15m-2 2 2 2m-4.5 0.5 2 2"/></svg>
-            <span id="auth-session-label">本机免密</span>
+          <button type="button" class="btn btn-sm" id="btn-auth-session" title="如果设置了远程访问密码，点此输入解锁">
+            <svg class="ico" style="width:13.5px;height:13.5px;" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span id="auth-session-label">本机免密码</span>
           </button>
 
-          <button type="button" class="btn btn-sm btn-icon" id="btn-global-refresh" title="刷新当前页面数据">
+          <button type="button" class="btn btn-sm btn-icon" id="btn-global-refresh" title="刷新页面数据">
             <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
           </button>
 
@@ -156,14 +152,77 @@
       </header>
 
       <main class="workspace">
-        <!-- ==================== 1. DASHBOARD VIEW ==================== -->
+        <!-- ==================== 1. HOME & QUICK START VIEW ==================== -->
         <section class="view-pane active" id="view-dashboard">
+          <!-- Beginner 3-Step Interactive Onboarding Card -->
+          <div class="onboarding-card" id="onboarding-card">
+            <div class="onboarding-top">
+              <div>
+                <h2 class="onboarding-title">
+                  <span>欢迎使用！只需 3 步就能把通知发到你的手机或电脑</span>
+                </h2>
+                <p class="onboarding-sub">不用看繁琐文档，跟着下面三步点一点，1 分钟就能跑通你的第一条消息推送。</p>
+              </div>
+              <button type="button" class="btn btn-sm btn-ghost" id="btn-hide-onboarding">收起向导</button>
+            </div>
+
+            <div class="steps-grid">
+              <!-- Step 1 -->
+              <div class="step-box" id="onboard-step-1">
+                <div>
+                  <div class="step-head">
+                    <span class="step-num" id="step1-badge">第 1 步</span>
+                  </div>
+                  <h3 class="step-title">选一种你想收通知的方式</h3>
+                  <p class="step-desc">还没准备手机密钥？可以先点「一键开启本机弹窗」，不用填任何账号马上体验。</p>
+                </div>
+                <div class="quick-channel-chips">
+                  <button type="button" class="btn btn-sm btn-primary" id="btn-quick-enable-toast">
+                    免填账号：开启本机弹窗
+                  </button>
+                  <button type="button" class="btn btn-sm" data-quick-spec="bark">苹果 Bark</button>
+                  <button type="button" class="btn btn-sm" data-quick-spec="pushplus">微信推送</button>
+                  <button type="button" class="btn btn-sm" data-quick-spec="feishu">飞书群</button>
+                  <button type="button" class="btn btn-sm" data-quick-spec="dingtalk">钉钉群</button>
+                </div>
+              </div>
+
+              <!-- Step 2 -->
+              <div class="step-box" id="onboard-step-2">
+                <div>
+                  <div class="step-head">
+                    <span class="step-num" id="step2-badge">第 2 步</span>
+                  </div>
+                  <h3 class="step-title">发一条测试消息看看效果</h3>
+                  <p class="step-desc">配好上面任意一种方式后，点下面按钮，你的设备立刻就会弹出通知。</p>
+                </div>
+                <div class="input-with-btn">
+                  <input type="text" class="input" id="quick-test-msg" value="你好！这是我的第一条测试通知" placeholder="随便写句话..." />
+                  <button type="button" class="btn btn-primary" id="btn-quick-send-test">发给我试试</button>
+                </div>
+              </div>
+
+              <!-- Step 3 -->
+              <div class="step-box" id="onboard-step-3">
+                <div>
+                  <div class="step-head">
+                    <span class="step-num">第 3 步</span>
+                  </div>
+                  <h3 class="step-title">放到你的脚本或其他软件里</h3>
+                  <p class="step-desc">以后任何程序只要访问下面这行网址（把最后两段改成你的标题和内容），就会自动发通知给你：</p>
+                </div>
+                <div class="input-with-btn">
+                  <input type="text" class="input mono" id="quick-sample-url" readonly />
+                  <button type="button" class="btn" id="btn-copy-quick-url">复制网址</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Clean 4-Card Summary Strip -->
           <div class="stats-grid">
             <div class="stat-card">
-              <div class="stat-label">
-                <span>累计推送总量</span>
-                <svg class="ico" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-              </div>
+              <div class="stat-label"><span>累计发送消息</span></div>
               <div class="stat-value" id="stat-total-pushes">0</div>
               <div class="stat-foot">
                 <span>成功 <strong id="stat-success-pushes">0</strong></span>
@@ -172,129 +231,56 @@
             </div>
 
             <div class="stat-card">
-              <div class="stat-label">
-                <span>整体投递成功率</span>
-                <svg class="ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
-              </div>
+              <div class="stat-label"><span>发送成功率</span></div>
               <div class="stat-value" id="stat-success-rate">0%</div>
-              <div class="stat-foot"><span id="stat-level-summary">按历史回执实时计算</span></div>
+              <div class="stat-foot"><span id="stat-level-summary">自动统计所有记录</span></div>
             </div>
 
             <div class="stat-card">
-              <div class="stat-label">
-                <span>已启用渠道</span>
-                <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49"/></svg>
-              </div>
+              <div class="stat-label"><span>已开启的接收方式</span></div>
               <div class="stat-value" id="stat-channels-enabled">0 / 0</div>
               <div class="stat-foot">
-                <span>路由组 <strong id="stat-profiles-count">0</strong></span>
-                <button type="button" class="btn btn-sm btn-ghost" data-jump="channels">管理</button>
+                <span>群发分组 <strong id="stat-profiles-count">0</strong> 个</span>
+                <button type="button" class="btn btn-sm btn-ghost" data-jump="channels">去添加</button>
               </div>
             </div>
 
             <div class="stat-card">
-              <div class="stat-label">
-                <span>待处理人工审批</span>
-                <svg class="ico" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg>
-              </div>
-              <div class="stat-value" id="stat-pending-approvals">0</div>
+              <div class="stat-label"><span>免打扰暂存 / 待你审批</span></div>
+              <div class="stat-value"><span id="stat-dnd-queued">0</span> / <span id="stat-pending-approvals">0</span></div>
               <div class="stat-foot">
-                <span>远程拍板队列</span>
-                <button type="button" class="btn btn-sm btn-ghost" data-jump="mcp">查看</button>
-              </div>
-            </div>
-
-            <div class="stat-card">
-              <div class="stat-label">
-                <span>免打扰暂存消息</span>
-                <svg class="ico" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
-              </div>
-              <div class="stat-value" id="stat-dnd-queued">0</div>
-              <div class="stat-foot">
-                <button type="button" class="btn btn-sm" id="btn-dashboard-flush-dnd" style="width:100%;">
-                  立即汇总发送
-                </button>
+                <button type="button" class="btn btn-sm btn-ghost" id="btn-dashboard-flush-dnd">汇总发出暂存消息</button>
+                <button type="button" class="btn btn-sm btn-ghost" data-jump="mcp">看审批</button>
               </div>
             </div>
           </div>
 
+          <!-- Live Feed + Summary -->
           <div class="two-col-grid">
             <div class="card">
               <div class="card-header">
                 <div>
-                  <h2 class="card-title">实时消息与事件流</h2>
-                  <p class="card-desc">实时显示新到达的推送、去重拦截、免打扰暂存、远程审批与 AI 排障动作，点击任意条目可展开详情</p>
+                  <h2 class="card-title">实时收发动态</h2>
+                  <p class="card-desc">刚发出去的通知会实时显示在这里，点击任意一条可以看详细结果</p>
                 </div>
                 <div style="display:flex;gap:6px;align-items:center;">
-                  <button type="button" class="btn btn-sm" id="btn-sse-pause">暂停滚动</button>
-                  <button type="button" class="btn btn-sm btn-ghost" id="btn-sse-clear">清空</button>
+                  <button type="button" class="btn btn-sm" id="btn-sse-pause">暂停刷新</button>
+                  <button type="button" class="btn btn-sm btn-ghost" id="btn-sse-clear">清空列表</button>
                 </div>
               </div>
               <div class="event-stream-box" id="sse-event-list">
-                <div class="empty-state">正在监听实时事件流，新进来的推送通知与审批状态变化会实时呈现在这里。</div>
+                <div class="empty-state">目前还没有收发记录。完成上方第 1、2 步发一条测试消息，这里马上就能看到效果！</div>
               </div>
             </div>
 
-            <div class="stack-col">
-              <div class="card">
-                <div class="card-header">
-                  <div>
-                    <h2 class="card-title">消息级别分布</h2>
-                    <p class="card-desc">各严重等级累计通知占比统计</p>
-                  </div>
-                </div>
-                <div id="dashboard-level-bars" style="display:flex;flex-direction:column;gap:10px;"></div>
-              </div>
-
-              <div class="card">
-                <div class="card-header" style="margin-bottom:12px;">
-                  <div>
-                    <h2 class="card-title">常用操作直达</h2>
-                    <p class="card-desc">高频配置与在线联调入口</p>
-                  </div>
-                </div>
-                <div class="quick-bento">
-                  <button type="button" class="quick-tile" data-jump="playground">
-                    <span class="quick-tile-icon">
-                      <svg class="ico" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
-                    </span>
-                    <div>
-                      <div class="quick-tile-title">发送测试推送</div>
-                      <div class="quick-tile-sub">调试排版并生成调用代码</div>
-                    </div>
-                  </button>
-
-                  <button type="button" class="quick-tile" data-jump="channels">
-                    <span class="quick-tile-icon">
-                      <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-                    </span>
-                    <div>
-                      <div class="quick-tile-title">添加推送渠道</div>
-                      <div class="quick-tile-sub">支持飞书、钉钉、Bark 等 20 种</div>
-                    </div>
-                  </button>
-
-                  <button type="button" class="quick-tile" data-jump="agent">
-                    <span class="quick-tile-icon">
-                      <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3"/></svg>
-                    </span>
-                    <div>
-                      <div class="quick-tile-title">AI 报错排障演练</div>
-                      <div class="quick-tile-sub">配置大模型或本地 CLI 诊断</div>
-                    </div>
-                  </button>
-
-                  <button type="button" class="quick-tile" data-jump="mcp">
-                    <span class="quick-tile-icon">
-                      <svg class="ico" viewBox="0 0 24 24"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></svg>
-                    </span>
-                    <div>
-                      <div class="quick-tile-title">复制 MCP 配置</div>
-                      <div class="quick-tile-sub">接入 Cursor 与 Claude 远程审批</div>
-                    </div>
-                  </button>
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">消息类型统计</h2>
+                  <p class="card-desc">不同重要程度的通知数量汇总</p>
                 </div>
               </div>
+              <div id="dashboard-level-bars" style="display:flex;flex-direction:column;gap:11px;"></div>
             </div>
           </div>
         </section>
@@ -304,12 +290,12 @@
           <div class="card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">已配置的推送渠道 (<span id="configured-channels-count">0</span>)</h2>
-                <p class="card-desc">管理已添加的渠道账号，支持单渠道连通性测试、失败重试与主备自动切换绑定</p>
+                <h2 class="card-title">我已添加的接收方式 (<span id="configured-channels-count">0</span>)</h2>
+                <p class="card-desc">你添加过的所有通知账号都在这里，可以随时开关、点「发条测试」检查通不通，或者修改参数</p>
               </div>
               <button type="button" class="btn btn-primary" id="btn-open-new-channel">
                 <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-                <span>新建渠道</span>
+                <span>添加接收方式</span>
               </button>
             </div>
             <div class="three-col-grid" id="configured-channels-grid"></div>
@@ -318,19 +304,20 @@
           <div class="card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">全部支持的 20 种渠道目录</h2>
-                <p class="card-desc">点击任意渠道即可弹出专属配置表单，保存前可先在线发一条测试消息验证参数是否正确</p>
+                <h2 class="card-title">选择一种你要添加的接收方式</h2>
+                <p class="card-desc">不知道选哪个？默认为你精选了最容易上手的常用方式，点「去配置」后里面有手把手获取密钥的步骤说明</p>
               </div>
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                 <div class="segmented-tabs" id="channel-category-tabs">
-                  <button type="button" class="seg-tab active" data-cat="all">全部 (20)</button>
-                  <button type="button" class="seg-tab" data-cat="domestic">国内常用 (10)</button>
-                  <button type="button" class="seg-tab" data-cat="international">国际与自建 (7)</button>
-                  <button type="button" class="seg-tab" data-cat="system">系统与自定义 (3)</button>
+                  <button type="button" class="seg-tab active" data-cat="recommended">新手推荐 (7)</button>
+                  <button type="button" class="seg-tab" data-cat="domestic">国内平台 (10)</button>
+                  <button type="button" class="seg-tab" data-cat="international">国外与自建 (7)</button>
+                  <button type="button" class="seg-tab" data-cat="system">邮箱与弹窗 (3)</button>
+                  <button type="button" class="seg-tab" data-cat="all">全部 (20)</button>
                 </div>
                 <div class="search-box">
                   <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                  <input type="text" class="input" id="channel-spec-search" placeholder="搜索飞书 / Bark / 邮箱..." style="width:200px;height:31px;" />
+                  <input type="text" class="input" id="channel-spec-search" placeholder="搜微信 / 飞书 / Bark..." style="width:185px;height:31px;" />
                 </div>
               </div>
             </div>
@@ -344,8 +331,8 @@
             <div class="card">
               <div class="card-header">
                 <div>
-                  <h2 class="card-title">夜间免打扰与全局防刷屏</h2>
-                  <p class="card-desc">在设定的休息时段内自动暂存普通消息；最高紧急级别 (<code>critical</code>) 故障始终无视免打扰立即送达</p>
+                  <h2 class="card-title">夜间免打扰与防刷屏</h2>
+                  <p class="card-desc">睡觉时间自动帮你把普通通知攒起来静音，但遇到「紧急呼叫」级别的严重故障依然会照常响铃提醒你</p>
                 </div>
               </div>
 
@@ -353,8 +340,8 @@
                 <div class="form-group">
                   <div class="switch-row">
                     <div>
-                      <strong>启用全局免打扰时段</strong>
-                      <div class="form-hint">开启后，时段内的非紧急消息会先暂存在本地队列，可随时手动一键合并发出</div>
+                      <strong>开启睡觉免打扰时段</strong>
+                      <div class="form-hint">开启后，休息时间收到的普通消息会先暂存在软件里，睡醒后点一下就能合成一条汇总发给你</div>
                     </div>
                     <label class="switch">
                       <input type="checkbox" id="dnd-enabled-input" />
@@ -365,24 +352,24 @@
 
                 <div class="form-grid" style="margin-bottom:12px;">
                   <div class="form-group">
-                    <label class="form-label" for="dnd-start-input">开始时间</label>
+                    <label class="form-label" for="dnd-start-input">免打扰开始时间</label>
                     <input type="time" class="input mono" id="dnd-start-input" value="23:00" />
                   </div>
                   <div class="form-group">
-                    <label class="form-label" for="dnd-end-input">结束时间（支持跨零点）</label>
+                    <label class="form-label" for="dnd-end-input">免打扰结束时间</label>
                     <input type="time" class="input mono" id="dnd-end-input" value="08:00" />
                   </div>
                 </div>
 
                 <div class="form-group">
-                  <label class="form-label" for="global-dedup-input">全局默认防刷屏去重时间窗（秒）</label>
+                  <label class="form-label" for="global-dedup-input">防重复刷屏间隔（秒）</label>
                   <input type="number" min="0" step="1" class="input mono" id="global-dedup-input" value="0" />
-                  <span class="form-hint">设为 0 表示默认不去重；例如填 300 则 5 分钟内完全重复的消息只推第 1 条，其余静默合并计数</span>
+                  <span class="form-hint">防止脚本死循环狂震手机：比如填 300，代表 5 分钟内一模一样的消息只发第 1 条（填 0 表示不限制）</span>
                 </div>
 
                 <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:16px;">
-                  <button type="button" class="btn" id="btn-routing-flush-dnd">立即汇总发送暂存队列</button>
-                  <button type="submit" class="btn btn-primary">保存设置</button>
+                  <button type="button" class="btn" id="btn-routing-flush-dnd">把暂存的消息立即汇总发出</button>
+                  <button type="submit" class="btn btn-primary">保存免打扰设置</button>
                 </div>
               </form>
             </div>
@@ -390,12 +377,12 @@
             <div class="card">
               <div class="card-header">
                 <div>
-                  <h2 class="card-title">智能路由策略组</h2>
-                  <p class="card-desc">按业务场景（例如日常通知组、核心故障组）编排主发渠道、失败兜底渠道与 AI 自动介入等级</p>
+                  <h2 class="card-title">群发分组（平时可不建，默认全发）</h2>
+                  <p class="card-desc">如果你配了好几种接收方式，可以建个分组：比如「工作通知」只发飞书，「重要故障」同时发手机和邮箱，还能设备用通道</p>
                 </div>
                 <button type="button" class="btn btn-primary" id="btn-new-profile">
                   <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-                  <span>新建路由组</span>
+                  <span>新建分组</span>
                 </button>
               </div>
               <div id="profiles-list-container" style="display:flex;flex-direction:column;gap:10px;"></div>
@@ -403,90 +390,98 @@
           </div>
         </section>
 
-        <!-- ==================== 4. PLAYGROUND & WEBHOOKS VIEW ==================== -->
+        <!-- ==================== 4. SEND & INTEGRATION VIEW ==================== -->
         <section class="view-pane" id="view-playground">
-          <div class="two-col-grid">
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <h2 class="card-title">在线推送调试台</h2>
-                  <p class="card-desc">实时发送测试消息，查看各渠道投递回执、耗时与主备切换状态</p>
+          <!-- Clean 3-Tab Switcher so user isn't overwhelmed by 4 giant boxes at once -->
+          <div class="subview-bar" id="playground-subtabs">
+            <button type="button" class="subview-btn active" data-pgview="compose">1. 在网页直接发消息</button>
+            <button type="button" class="subview-btn" data-pgview="code">2. 放到我的代码或脚本里</button>
+            <button type="button" class="subview-btn" data-pgview="compat">3. 接入现成软件 / 老项目换网址</button>
+          </div>
+
+          <!-- Sub-pane 1: Clean Message Composer -->
+          <div id="pg-pane-compose" class="card" style="max-width:780px;">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">手动发一条通知</h2>
+                <p class="card-desc">写好标题和内容点发送即可；右边三个按钮可以一键填入示例文字试试排版效果</p>
+              </div>
+              <div class="preset-chips">
+                <button type="button" class="btn btn-sm" data-pg-preset="info">填入普通示例</button>
+                <button type="button" class="btn btn-sm" data-pg-preset="error">填入报错示例</button>
+                <button type="button" class="btn btn-sm" data-pg-preset="release">填入完成提醒</button>
+              </div>
+            </div>
+
+            <form id="form-playground">
+              <div class="form-grid" style="margin-bottom:12px;">
+                <div class="form-group">
+                  <label class="form-label" for="pg-title">
+                    <span>消息标题 <span class="tag-required">必填</span></span>
+                  </label>
+                  <input type="text" class="input" id="pg-title" value="任务运行完成提醒" required />
                 </div>
-                <div class="preset-chips">
-                  <button type="button" class="btn btn-sm" data-pg-preset="info">日常巡检模板</button>
-                  <button type="button" class="btn btn-sm" data-pg-preset="error">报错堆栈模板</button>
-                  <button type="button" class="btn btn-sm" data-pg-preset="release">上线完成模板</button>
+                <div class="form-group">
+                  <label class="form-label" for="pg-level">重要程度</label>
+                  <select class="select" id="pg-level">
+                    <option value="info" selected>普通通知（默认）</option>
+                    <option value="success">成功提醒（绿色）</option>
+                    <option value="warning">警告提醒（橙色）</option>
+                    <option value="error">程序报错（红色）</option>
+                    <option value="critical">紧急呼叫（无视夜间免打扰强制提醒）</option>
+                    <option value="debug">调试记录（灰色）</option>
+                  </select>
                 </div>
               </div>
 
-              <form id="form-playground">
-                <div class="form-grid" style="margin-bottom:10px;">
-                  <div class="form-group">
-                    <label class="form-label" for="pg-title">通知标题</label>
-                    <input type="text" class="input" id="pg-title" value="[OmniPush] 服务状态巡检通知" required />
-                  </div>
-                  <div class="form-group">
-                    <label class="form-label" for="pg-level">严重级别</label>
-                    <select class="select" id="pg-level">
-                      <option value="debug">debug · 调试日志</option>
-                      <option value="info" selected>info · 普通通知</option>
-                      <option value="success">success · 执行成功</option>
-                      <option value="warning">warning · 风险警告</option>
-                      <option value="error">error · 异常报错</option>
-                      <option value="critical">critical · 致命故障（穿透免打扰）</option>
-                    </select>
-                  </div>
-                </div>
+              <div class="form-group">
+                <label class="form-label" for="pg-content">
+                  <span>消息正文 <span class="tag-required">必填</span></span>
+                  <span class="form-hint">直接写普通文字或 Markdown 都可以</span>
+                </label>
+                <textarea class="textarea" id="pg-content" rows="5" required>数据备份已经顺利完成，共处理 128 个文件，耗时 18 秒。</textarea>
+              </div>
 
-                <div class="form-group">
-                  <label class="form-label" for="pg-content">
-                    <span>通知正文</span>
-                    <span class="form-hint">支持标准 Markdown 自动转译</span>
-                  </label>
-                  <textarea class="textarea mono" id="pg-content" rows="5" required>### 节点健康检查通过
-- **网关节点**: `hk-edge-01`
-- **平均延迟**: `18.4 ms`
-- **状态说明**: 所有上游连接池工作正常。</textarea>
-                </div>
+              <div class="form-group">
+                <label class="form-label">发给谁？（不勾选则默认发给所有你已开启的接收方式）</label>
+                <div class="pill-selector" id="pg-channels-pills"></div>
+              </div>
 
-                <div class="form-grid" style="margin-bottom:10px;">
-                  <div class="form-group">
-                    <label class="form-label" for="pg-format">内容格式</label>
-                    <select class="select" id="pg-format">
-                      <option value="markdown" selected>Markdown（推荐）</option>
-                      <option value="text">纯文本 (Text)</option>
-                      <option value="html">网页富文本 (HTML)</option>
-                    </select>
+              <!-- Optional fields neatly tucked away! -->
+              <details class="advanced-fold" style="margin-bottom:16px;">
+                <summary>
+                  <span>更多选填设置（点击跳转链接、指定分组、让 AI 顺便分析等，平时不用填）</span>
+                  <svg class="ico fold-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                </summary>
+                <div class="advanced-fold-body">
+                  <div class="form-grid" style="margin-bottom:12px;">
+                    <div class="form-group">
+                      <label class="form-label" for="pg-url">点击通知后跳转的网页链接 <span class="tag-optional">选填</span></label>
+                      <input type="url" class="input mono" id="pg-url" placeholder="https://..." />
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="pg-profile">按群发分组发送 <span class="tag-optional">选填</span></label>
+                      <select class="select" id="pg-profile">
+                        <option value="">不选分组（直接按上方所选方式发送）</option>
+                      </select>
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="pg-format">内容排版方式</label>
+                      <select class="select" id="pg-format">
+                        <option value="markdown" selected>自动富文本排版（推荐）</option>
+                        <option value="text">纯文字</option>
+                        <option value="html">HTML 网页代码</option>
+                      </select>
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="pg-tags">备注标签 <span class="tag-optional">选填</span></label>
+                      <input type="text" class="input" id="pg-tags" placeholder="例如：备份, 日报" />
+                    </div>
                   </div>
-                  <div class="form-group">
-                    <label class="form-label" for="pg-url">附带跳转链接（选填）</label>
-                    <input type="url" class="input mono" id="pg-url" placeholder="https://example.com/logs/1024" />
-                  </div>
-                </div>
-
-                <div class="form-grid" style="margin-bottom:10px;">
-                  <div class="form-group">
-                    <label class="form-label" for="pg-profile">指定路由组（选填）</label>
-                    <select class="select" id="pg-profile">
-                      <option value="">默认（发往所选或全部已启用渠道）</option>
-                    </select>
-                  </div>
-                  <div class="form-group">
-                    <label class="form-label" for="pg-tags">分类标签（选填，逗号分隔）</label>
-                    <input type="text" class="input" id="pg-tags" placeholder="ops, prod" />
-                  </div>
-                </div>
-
-                <div class="form-group">
-                  <label class="form-label">定向选择渠道（不勾选则按默认规则发送）</label>
-                  <div class="pill-selector" id="pg-channels-pills"></div>
-                </div>
-
-                <div class="form-group">
                   <div class="switch-row">
                     <div>
-                      <strong>同时拉起 AI 排障分析</strong>
-                      <div class="form-hint">对本条消息强制触发大模型或本地 CLI 诊断原因</div>
+                      <strong>顺便让 AI 分析这条消息</strong>
+                      <div class="form-hint">适合发送报错日志时勾选，需先在左侧「AI 自动帮看报错」填好接口</div>
                     </div>
                     <label class="switch">
                       <input type="checkbox" id="pg-analyze" />
@@ -494,95 +489,97 @@
                     </label>
                   </div>
                 </div>
+              </details>
 
-                <button type="submit" class="btn btn-primary btn-lg" id="btn-pg-submit" style="width:100%;">
-                  <svg class="ico" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
-                  <span>立即发送推送</span>
-                </button>
-              </form>
+              <button type="submit" class="btn btn-primary btn-lg" id="btn-pg-submit" style="width:100%;">
+                <svg class="ico" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+                <span>立即发送消息</span>
+              </button>
+            </form>
 
-              <div id="pg-dispatch-result" style="margin-top:14px;display:none;"></div>
-            </div>
-
-            <div class="stack-col">
-              <div class="card">
-                <div class="card-header">
-                  <div>
-                    <h2 class="card-title">调用代码实时生成</h2>
-                    <p class="card-desc">随左侧填写的表单实时更新，直接复制即可放入你的脚本中</p>
-                  </div>
-                </div>
-                <div class="code-toolbar">
-                  <div class="segmented-tabs" id="pg-code-tabs">
-                    <button type="button" class="seg-tab active" data-codetab="python">Python</button>
-                    <button type="button" class="seg-tab" data-codetab="curl">cURL (免 Header)</button>
-                    <button type="button" class="seg-tab" data-codetab="bark">一行网址直发</button>
-                  </div>
-                  <button type="button" class="btn btn-sm" id="btn-copy-pg-code">复制代码</button>
-                </div>
-                <div class="code-box">
-                  <pre id="pg-generated-code"></pre>
-                </div>
-              </div>
-
-              <div class="card">
-                <div class="card-header">
-                  <div>
-                    <h2 class="card-title">第三方监控 Webhook 接入</h2>
-                    <p class="card-desc">将外部平台回调地址指向下方链接，软件自动解析原始数据并提炼为整洁通知</p>
-                  </div>
-                </div>
-                <div class="code-toolbar">
-                  <div class="segmented-tabs" id="webhook-provider-tabs">
-                    <button type="button" class="seg-tab active" data-wh="github">GitHub</button>
-                    <button type="button" class="seg-tab" data-wh="gitlab">GitLab</button>
-                    <button type="button" class="seg-tab" data-wh="grafana">Grafana</button>
-                    <button type="button" class="seg-tab" data-wh="uptime-kuma">Uptime Kuma</button>
-                    <button type="button" class="seg-tab" data-wh="qinglong">青龙面板</button>
-                  </div>
-                  <div style="display:flex;gap:6px;">
-                    <button type="button" class="btn btn-sm" id="btn-copy-webhook-url">复制地址</button>
-                    <button type="button" class="btn btn-sm btn-primary" id="btn-sim-webhook">模拟发送</button>
-                  </div>
-                </div>
-                <div class="form-group" style="margin-bottom:8px;">
-                  <input type="text" class="input mono" id="webhook-url-display" readonly />
-                </div>
-                <div class="code-box">
-                  <pre id="webhook-guide-code"></pre>
-                </div>
-              </div>
-            </div>
+            <div id="pg-dispatch-result" style="margin-top:14px;display:none;"></div>
           </div>
 
-          <div class="card">
+          <!-- Sub-pane 2: Copy-Paste Code for Scripts -->
+          <div id="pg-pane-code" class="card" style="display:none;max-width:860px;">
             <div class="card-header">
               <div>
-                <h2 class="card-title">老项目零改代码兼容接入（直接替换推送地址）</h2>
-                <p class="card-desc">现成脚本、群晖/飞牛 NAS、1Panel/宝塔或闭源软件如果只支持下面固定的推送方式，只需把它的推送域名换成下方地址即可无缝接管，并原样返回对方要求的成功状态码。支持在密钥后加 <code>@路由组名</code> 定向分流。</p>
+                <h2 class="card-title">把通知功能加进你的代码或脚本里</h2>
+                <p class="card-desc">下面的代码已经自动填入了你刚才写的标题、正文和当前软件地址，直接复制粘贴到你的项目里就能跑</p>
               </div>
             </div>
             <div class="code-toolbar">
-              <div class="segmented-tabs" id="compat-protocol-tabs" style="flex-wrap:wrap;">
-                <button type="button" class="seg-tab active" data-compat="serverchan">方糖 Server酱 / SC³</button>
-                <button type="button" class="seg-tab" data-compat="pushplus">PushPlus</button>
-                <button type="button" class="seg-tab" data-compat="bark">Bark 自建服务端</button>
-                <button type="button" class="seg-tab" data-compat="dingtalk">钉钉机器人</button>
-                <button type="button" class="seg-tab" data-compat="wecom">企微机器人</button>
-                <button type="button" class="seg-tab" data-compat="feishu">飞书机器人</button>
-                <button type="button" class="seg-tab" data-compat="telegram">Telegram 反代</button>
-                <button type="button" class="seg-tab" data-compat="gotify">Gotify</button>
+              <div class="segmented-tabs" id="pg-code-tabs">
+                <button type="button" class="seg-tab active" data-codetab="bark">最简单：一行网址直发（免写代码）</button>
+                <button type="button" class="seg-tab" data-codetab="python">Python 脚本调用</button>
+                <button type="button" class="seg-tab" data-codetab="curl">通用 POST 请求（其他语言）</button>
               </div>
-              <div style="display:flex;gap:6px;">
-                <button type="button" class="btn btn-sm" id="btn-copy-compat-url">复制替换地址</button>
-                <button type="button" class="btn btn-sm btn-primary" id="btn-sim-compat">发送兼容测试</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-copy-pg-code">一键复制</button>
+            </div>
+            <div class="code-box" style="max-height:420px;">
+              <pre id="pg-generated-code"></pre>
+            </div>
+          </div>
+
+          <!-- Sub-pane 3: Drop-in Legacy Replacement & Third-Party Webhooks -->
+          <div id="pg-pane-compat" style="display:none;" class="stack-col">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">老项目零改代码兼容接入（只换网址就能用）</h2>
+                  <p class="card-desc">如果你用的群晖/飞牛 NAS、宝塔/1Panel、青龙面板或现成老脚本只支持下面某一种推送，直接把它的推送网址换成下面显示的地址，一行代码都不用改就能自动转发到你配好的所有新设备！</p>
+                </div>
+              </div>
+              <div class="code-toolbar">
+                <div class="segmented-tabs" id="compat-protocol-tabs" style="flex-wrap:wrap;">
+                  <button type="button" class="seg-tab active" data-compat="serverchan">方糖 Server酱</button>
+                  <button type="button" class="seg-tab" data-compat="pushplus">PushPlus (推送加)</button>
+                  <button type="button" class="seg-tab" data-compat="bark">Bark 服务器</button>
+                  <button type="button" class="seg-tab" data-compat="dingtalk">钉钉机器人</button>
+                  <button type="button" class="seg-tab" data-compat="wecom">企微机器人</button>
+                  <button type="button" class="seg-tab" data-compat="feishu">飞书机器人</button>
+                  <button type="button" class="seg-tab" data-compat="telegram">Telegram 反代</button>
+                  <button type="button" class="seg-tab" data-compat="gotify">Gotify</button>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="btn btn-sm" id="btn-copy-compat-url">复制替换网址</button>
+                  <button type="button" class="btn btn-sm btn-primary" id="btn-sim-compat">模拟发一条试试</button>
+                </div>
+              </div>
+              <div class="form-group" style="margin-bottom:8px;">
+                <input type="text" class="input mono" id="compat-url-display" readonly />
+              </div>
+              <div class="code-box">
+                <pre id="compat-guide-code"></pre>
               </div>
             </div>
-            <div class="form-group" style="margin-bottom:8px;">
-              <input type="text" class="input mono" id="compat-url-display" readonly />
-            </div>
-            <div class="code-box">
-              <pre id="compat-guide-code"></pre>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">GitHub 与常见监控软件自动报警接入</h2>
+                  <p class="card-desc">在下面这些软件的后台设置里，把 Webhook 通知地址填成下方链接即可自动接收报警</p>
+                </div>
+              </div>
+              <div class="code-toolbar">
+                <div class="segmented-tabs" id="webhook-provider-tabs">
+                  <button type="button" class="seg-tab active" data-wh="github">GitHub 仓库</button>
+                  <button type="button" class="seg-tab" data-wh="gitlab">GitLab</button>
+                  <button type="button" class="seg-tab" data-wh="grafana">Grafana 监控</button>
+                  <button type="button" class="seg-tab" data-wh="uptime-kuma">Uptime Kuma 网站监控</button>
+                  <button type="button" class="seg-tab" data-wh="qinglong">青龙面板</button>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="btn btn-sm" id="btn-copy-webhook-url">复制地址</button>
+                  <button type="button" class="btn btn-sm btn-primary" id="btn-sim-webhook">模拟发一条试试</button>
+                </div>
+              </div>
+              <div class="form-group" style="margin-bottom:8px;">
+                <input type="text" class="input mono" id="webhook-url-display" readonly />
+              </div>
+              <div class="code-box">
+                <pre id="webhook-guide-code"></pre>
+              </div>
             </div>
           </div>
         </section>
@@ -593,8 +590,8 @@
             <div class="card">
               <div class="card-header">
                 <div>
-                  <h2 class="card-title">AI 报错排障引擎设置</h2>
-                  <p class="card-desc">收到报错推送后自动叫醒 AI 帮你翻日志查原因，支持直连大模型 API 或调用本机命令行工具</p>
+                  <h2 class="card-title">让 AI 自动帮你看程序报错（选配功能）</h2>
+                  <p class="card-desc">平时只做普通通知可以不开。开启后，每当收到「程序报错」或「紧急呼叫」消息，软件会自动请 AI 帮你分析为什么报错、怎么修，再补发一条人话总结给你</p>
                 </div>
               </div>
 
@@ -602,8 +599,8 @@
                 <div class="form-group">
                   <div class="switch-row">
                     <div>
-                      <strong>开启报错自动排障分析</strong>
-                      <div class="form-hint">开启后，收到满足触发等级（默认 error / critical）的报错时自动在后台排查原因</div>
+                      <strong>开启收到报错时自动让 AI 分析原因</strong>
+                      <div class="form-hint">默认先秒发原始报警不耽误时间，AI 后台查完原因后再补发一条总结到你手机</div>
                     </div>
                     <label class="switch">
                       <input type="checkbox" id="ag-enabled" />
@@ -612,112 +609,136 @@
                   </div>
                 </div>
 
-                <div class="form-grid" style="margin-bottom:12px;">
-                  <div class="form-group">
-                    <label class="form-label" for="ag-mode">驱动引擎选择</label>
-                    <select class="select" id="ag-mode">
-                      <option value="auto">自动选择（优先大模型 API，否则用本地 CLI）</option>
-                      <option value="llm_api">大模型 API 模式（支持只读查日志工具）</option>
-                      <option value="cli">本机 CLI 命令行模式（Claude Code / Codex）</option>
-                    </select>
-                  </div>
-                  <div class="form-group">
-                    <label class="form-label" for="ag-strategy">分析与发送时机</label>
-                    <select class="select" id="ag-strategy">
-                      <option value="async_followup">先秒推原报警，后台查完再补发诊断报告（推荐）</option>
-                      <option value="inline_enrich">先等分析完，把结论拼在原消息末尾一起发</option>
-                    </select>
-                  </div>
+                <!-- Hidden native select kept in sync for clean state, paired with visual beginner cards! -->
+                <select id="ag-mode" style="display:none;">
+                  <option value="auto">auto</option>
+                  <option value="llm_api">llm_api</option>
+                  <option value="cli">cli</option>
+                </select>
+
+                <div class="form-label" style="margin-bottom:8px;">选择你打算用哪种 AI 来帮你看报错：</div>
+                <div class="mode-cards" id="ag-mode-cards">
+                  <button type="button" class="mode-card active" data-agcard="llm_api">
+                    <div class="mode-card-title">
+                      <span>方式一：填在线大模型密钥</span>
+                      <span class="tag-recommend">推荐</span>
+                    </div>
+                    <div class="mode-card-desc">点一下 DeepSeek / OpenAI / 本地免费 Ollama 按钮自动填网址，只需填一个 Key 即可</div>
+                  </button>
+                  <button type="button" class="mode-card" data-agcard="cli">
+                    <div class="mode-card-title">
+                      <span>方式二：用电脑里装好的 AI 工具</span>
+                    </div>
+                    <div class="mode-card-desc">如果你电脑终端里已经装好并登录了 Claude Code 或 Codex，不用填 Key 直接调它</div>
+                  </button>
                 </div>
 
-                <div class="section-divider">
-                  <div class="form-label" style="margin-bottom:8px;">
-                    <span>大模型接口配置（兼容 OpenAI 格式）</span>
-                  </div>
-                  <div class="preset-chips" style="margin-bottom:12px;">
-                    <button type="button" class="btn btn-sm" data-llm-preset="deepseek">填入 DeepSeek</button>
-                    <button type="button" class="btn btn-sm" data-llm-preset="openai">填入 OpenAI</button>
-                    <button type="button" class="btn btn-sm" data-llm-preset="gemini">填入 Gemini</button>
-                    <button type="button" class="btn btn-sm" data-llm-preset="ollama">填入本地 Ollama（免密钥）</button>
-                  </div>
-
-                  <div class="form-grid" style="margin-bottom:10px;">
-                    <div class="form-group">
-                      <label class="form-label" for="ag-base-url">接口地址 (Base URL)</label>
-                      <input type="text" class="input mono" id="ag-base-url" placeholder="https://api.deepseek.com/v1" />
-                    </div>
-                    <div class="form-group">
-                      <label class="form-label" for="ag-model">模型名称</label>
-                      <input type="text" class="input mono" id="ag-model" placeholder="deepseek-chat / gpt-4o-mini" />
+                <!-- Panel A: Online LLM API (Only 3 clean fields!) -->
+                <div id="ag-panel-llm">
+                  <div class="form-group">
+                    <label class="form-label">第 1 步：点选你用的大模型自动填入地址</label>
+                    <div class="preset-chips">
+                      <button type="button" class="btn btn-sm" data-llm-preset="deepseek">DeepSeek（便宜好用）</button>
+                      <button type="button" class="btn btn-sm" data-llm-preset="openai">OpenAI</button>
+                      <button type="button" class="btn btn-sm" data-llm-preset="gemini">Google Gemini</button>
+                      <button type="button" class="btn btn-sm" data-llm-preset="ollama">本地 Ollama（免费免密码）</button>
                     </div>
                   </div>
 
                   <div class="form-group">
-                    <label class="form-label" for="ag-api-key">接口密钥 (API Key，本地 Ollama 可留空)</label>
+                    <label class="form-label" for="ag-api-key">
+                      <span>第 2 步：填入你的 API Key 密钥 <span class="tag-required">必填（Ollama 可留空）</span></span>
+                    </label>
                     <div class="input-with-btn">
-                      <input type="password" class="input mono" id="ag-api-key" placeholder="sk-..." autocomplete="off" />
+                      <input type="password" class="input mono" id="ag-api-key" placeholder="粘贴 sk-... 开头的密钥" autocomplete="off" />
                       <button type="button" class="btn btn-sm" id="btn-toggle-ag-key">显示</button>
                     </div>
                   </div>
 
-                  <div class="form-grid" style="margin-bottom:10px;">
+                  <div class="form-grid" style="margin-bottom:8px;">
                     <div class="form-group">
-                      <div class="switch-row">
-                        <span>允许调用只读排查工具</span>
-                        <label class="switch">
-                          <input type="checkbox" id="ag-enable-tools" checked />
-                          <span class="switch-slider"></span>
-                        </label>
+                      <label class="form-label" for="ag-base-url">接口网址</label>
+                      <input type="text" class="input mono" id="ag-base-url" placeholder="点上方按钮可自动填入" />
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="ag-model">模型名字</label>
+                      <input type="text" class="input mono" id="ag-model" placeholder="deepseek-chat" />
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Panel B: Local CLI Tool (Hidden unless Mode B selected!) -->
+                <div id="ag-panel-cli" style="display:none;">
+                  <div class="form-group">
+                    <label class="form-label">
+                      <span>调用命令 <span class="tag-required">必填</span></span>
+                      <span style="display:flex;gap:6px;">
+                        <button type="button" class="btn btn-sm" data-cli-preset="claude">填入 Claude 命令</button>
+                        <button type="button" class="btn btn-sm" data-cli-preset="codex">填入 Codex 命令</button>
+                      </span>
+                    </label>
+                    <input type="text" class="input mono" id="ag-cli-cmd" placeholder='claude -p "{prompt}"' />
+                    <span class="form-hint">软件会把报错内容自动替换进 <code>{prompt}</code> 里交给该命令分析</span>
+                  </div>
+                </div>
+
+                <!-- All advanced knobs folded cleanly away -->
+                <details class="advanced-fold" style="margin-bottom:16px;">
+                  <summary>
+                    <span>展开更多进阶选项（日志文件夹授权、发送时机、自定义提示词，一般不用改）</span>
+                    <svg class="ico fold-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                  </summary>
+                  <div class="advanced-fold-body">
+                    <div class="form-group">
+                      <label class="form-label" for="ag-strategy">分析报告怎么发给你？</label>
+                      <select class="select" id="ag-strategy">
+                        <option value="async_followup">先秒发原始报错，后台分析完再补发第二条报告（推荐）</option>
+                        <option value="inline_enrich">先等几秒钟分析完，拼在同一条消息下面一起发</option>
+                      </select>
+                    </div>
+                    <div class="form-grid" style="margin-bottom:10px;">
+                      <div class="form-group">
+                        <div class="switch-row">
+                          <span>允许 AI 查历史相似报错</span>
+                          <label class="switch">
+                            <input type="checkbox" id="ag-enable-tools" checked />
+                            <span class="switch-slider"></span>
+                          </label>
+                        </div>
+                      </div>
+                      <div class="form-group">
+                        <div class="switch-row">
+                          <span>分析完自动推送到手机</span>
+                          <label class="switch">
+                            <input type="checkbox" id="ag-push-followup" checked />
+                            <span class="switch-slider"></span>
+                          </label>
+                        </div>
                       </div>
                     </div>
                     <div class="form-group">
-                      <div class="switch-row">
-                        <span>后台分析完自动补推手机</span>
-                        <label class="switch">
-                          <input type="checkbox" id="ag-push-followup" checked />
-                          <span class="switch-slider"></span>
-                        </label>
+                      <label class="form-label" for="ag-log-dirs">允许 AI 顺便查看的本地日志文件夹（选填，每行一个文件夹路径）</label>
+                      <textarea class="textarea mono" id="ag-log-dirs" rows="2" placeholder="例如：G:\my_project\logs"></textarea>
+                      <span class="form-hint">出于隐私安全，AI 只能查看你在这里明确列出的文件夹里的日志末尾，绝不能翻看电脑其他文件</span>
+                    </div>
+                    <div class="form-grid" style="margin-bottom:10px;">
+                      <div class="form-group">
+                        <label class="form-label" for="ag-cli-workdir">命令行运行目录 <span class="tag-optional">选填</span></label>
+                        <input type="text" class="input mono" id="ag-cli-workdir" placeholder="默认当前软件目录" />
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label" for="ag-cli-timeout">最长等待时间（秒）</label>
+                        <input type="number" min="5" step="1" class="input mono" id="ag-cli-timeout" value="60" />
                       </div>
                     </div>
-                  </div>
-
-                  <div class="form-group" style="margin-bottom:0;">
-                    <label class="form-label" for="ag-log-dirs">允许 AI 只读查看的日志文件夹白名单（每行一个目录路径）</label>
-                    <textarea class="textarea mono" id="ag-log-dirs" rows="2" placeholder="G:\logs\app&#10;/var/log/nginx"></textarea>
-                    <span class="form-hint">严格安全隔离：AI 仅能读取这里列出的文件夹内部的日志末尾内容，未列出的目录一律禁止访问</span>
-                  </div>
-                </div>
-
-                <div class="section-divider">
-                  <div class="form-label" style="margin-bottom:8px;">
-                    <span>本机外部 CLI 智能体配置（可选）</span>
-                    <span style="display:flex;gap:6px;">
-                      <button type="button" class="btn btn-sm" data-cli-preset="claude">Claude 模板</button>
-                      <button type="button" class="btn btn-sm" data-cli-preset="codex">Codex 模板</button>
-                    </span>
-                  </div>
-                  <div class="form-grid">
-                    <div class="form-group full" style="margin-bottom:8px;">
-                      <input type="text" class="input mono" id="ag-cli-cmd" placeholder='claude -p "{prompt}"' />
-                      <span class="form-hint">支持 <code>{prompt}</code>、<code>{title}</code>、<code>{content}</code> 参数占位符或标准输入读取，超时自动回收进程</span>
-                    </div>
-                    <div class="form-group">
-                      <label class="form-label" for="ag-cli-workdir">运行工作目录</label>
-                      <input type="text" class="input mono" id="ag-cli-workdir" placeholder="留空默认当前项目目录" />
-                    </div>
-                    <div class="form-group">
-                      <label class="form-label" for="ag-cli-timeout">最长等待秒数</label>
-                      <input type="number" min="5" step="1" class="input mono" id="ag-cli-timeout" value="60" />
+                    <div class="form-group" style="margin-bottom:0;">
+                      <label class="form-label" for="ag-sys-prompt">嘱咐 AI 的分析要求（提示词）</label>
+                      <textarea class="textarea" id="ag-sys-prompt" rows="3"></textarea>
                     </div>
                   </div>
-                </div>
+                </details>
 
-                <div class="form-group">
-                  <label class="form-label" for="ag-sys-prompt">系统角色提示词</label>
-                  <textarea class="textarea" id="ag-sys-prompt" rows="3"></textarea>
-                </div>
-
-                <button type="submit" class="btn btn-primary btn-lg" style="width:100%;">保存 AI 排障设置</button>
+                <button type="submit" class="btn btn-primary btn-lg" style="width:100%;">保存 AI 设置</button>
               </form>
             </div>
 
@@ -725,34 +746,34 @@
               <div class="card">
                 <div class="card-header">
                   <div>
-                    <h2 class="card-title">在线排障演练台</h2>
-                    <p class="card-desc">粘贴一段报错日志或点选一条历史告警，当场测试 AI 排查分析效果</p>
+                    <h2 class="card-title">当场试试 AI 帮你看报错</h2>
+                    <p class="card-desc">左边保存好密钥后，点下方「立即让 AI 帮我分析」，看看它是怎么定位原因的</p>
                   </div>
-                  <button type="button" class="btn btn-sm" id="btn-fill-sample-crash">填入示例报错</button>
+                  <button type="button" class="btn btn-sm" id="btn-fill-sample-crash">换一段报错示例</button>
                 </div>
 
                 <div class="form-group">
-                  <label class="form-label" for="ag-pick-history">从近期推送记录载入（选填）</label>
+                  <label class="form-label" for="ag-pick-history">或者从你最近收到的通知里挑一条（选填）</label>
                   <select class="select" id="ag-pick-history">
-                    <option value="">手动输入报错内容</option>
+                    <option value="">使用下方文本框里的内容</option>
                   </select>
                 </div>
                 <div class="form-group">
-                  <label class="form-label" for="ag-test-title">故障标题</label>
-                  <input type="text" class="input" id="ag-test-title" value="[ERROR] OrderService 数据库连接池耗尽" />
+                  <label class="form-label" for="ag-test-title">报错标题</label>
+                  <input type="text" class="input" id="ag-test-title" value="数据库连接超时报错" />
                 </div>
                 <div class="form-group">
-                  <label class="form-label" for="ag-test-content">报错堆栈或上下文</label>
+                  <label class="form-label" for="ag-test-content">报错详细内容</label>
                   <textarea class="textarea mono" id="ag-test-content" rows="4">sqlalchemy.exc.TimeoutError: QueuePool limit of size 20 overflow 10 reached, connection timed out, timeout 30.00
-Host: prod-order-api-02 | Upstream: RDS-MySQL-Primary:3306</textarea>
+Host: prod-order-api-02 | Upstream: MySQL:3306</textarea>
                 </div>
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
                   <label class="pill-check">
                     <input type="checkbox" id="ag-test-followup" />
-                    <span>分析完顺便发一份报告到我的手机渠道</span>
+                    <span>分析完顺便发一份到我的手机</span>
                   </label>
                   <button type="button" class="btn btn-primary" id="btn-run-agent-analyze">
-                    立即拉起 AI 诊断
+                    立即让 AI 帮我分析
                   </button>
                 </div>
 
@@ -762,12 +783,12 @@ Host: prod-order-api-02 | Upstream: RDS-MySQL-Primary:3306</textarea>
               <div class="card">
                 <div class="card-header">
                   <div>
-                    <h2 class="card-title">AI 工具调用与诊断流水</h2>
-                    <p class="card-desc">记录每一次唤醒 AI、调用查日志工具与输出结论的详细过程</p>
+                    <h2 class="card-title">AI 分析过程记录</h2>
+                    <p class="card-desc">展示 AI 每次查阅日志和思考的步骤</p>
                   </div>
-                  <button type="button" class="btn btn-sm" id="btn-refresh-agent-logs">刷新记录</button>
+                  <button type="button" class="btn btn-sm" id="btn-refresh-agent-logs">刷新</button>
                 </div>
-                <div class="event-stream-box" id="agent-logs-list" style="max-height:280px;min-height:140px;"></div>
+                <div class="event-stream-box" id="agent-logs-list" style="max-height:240px;min-height:120px;"></div>
               </div>
             </div>
           </div>
@@ -779,51 +800,61 @@ Host: prod-order-api-02 | Upstream: RDS-MySQL-Primary:3306</textarea>
             <div class="card">
               <div class="card-header">
                 <div>
-                  <h2 class="card-title">接入编程 AI 客户端（MCP 配置）</h2>
-                  <p class="card-desc">将下方 JSON 粘贴进你的 AI 编程工具配置中，即可让 AI 在完成任务时发通知，或遇到高危操作时发链接到手机请你拍板</p>
+                  <h2 class="card-title">连接 Cursor / Claude 等编程 AI</h2>
+                  <p class="card-desc">如果你用 AI 帮你写代码、跑长任务，把下面这段配置复制进你的 AI 软件里：它跑完代码就能主动发手机通知叫你，遇到删库/发版等危险操作还能发链接到手机等你点「批准」再继续跑</p>
                 </div>
               </div>
 
+              <div class="form-label" style="margin-bottom:6px;">第 1 步：点选你正在用的 AI 软件</div>
               <div class="code-toolbar">
                 <div class="segmented-tabs" id="mcp-client-tabs" style="flex-wrap:wrap;">
-                  <button type="button" class="seg-tab active" data-mcpclient="claude_desktop">Claude Desktop</button>
+                  <button type="button" class="seg-tab active" data-mcpclient="cursor">Cursor</button>
                   <button type="button" class="seg-tab" data-mcpclient="claude_code">Claude Code</button>
-                  <button type="button" class="seg-tab" data-mcpclient="cursor">Cursor</button>
+                  <button type="button" class="seg-tab" data-mcpclient="claude_desktop">Claude Desktop</button>
                   <button type="button" class="seg-tab" data-mcpclient="windsurf">Windsurf</button>
                   <button type="button" class="seg-tab" data-mcpclient="antigravity">Antigravity</button>
                 </div>
               </div>
 
-              <div class="code-toolbar">
-                <div class="segmented-tabs" id="mcp-transport-tabs">
-                  <button type="button" class="seg-tab active" data-mcptransport="stdio">本机 stdio 直连</button>
-                  <button type="button" class="seg-tab" data-mcptransport="remote">远程 HTTP / SSE 连接</button>
-                </div>
-                <button type="button" class="btn btn-sm btn-primary" id="btn-copy-mcp-snippet">复制配置 JSON</button>
+              <div class="guide-callout" id="mcp-where-to-paste" style="margin-bottom:12px;">
+                打开 Cursor 设置 → 点击左侧 MCP → 点击 Add new global MCP server，把下面复制的内容粘贴进去保存即可。
               </div>
 
-              <div class="code-box" style="margin-bottom:16px;">
+              <div class="code-toolbar">
+                <div class="segmented-tabs" id="mcp-transport-tabs">
+                  <button type="button" class="seg-tab active" data-mcptransport="stdio">AI 就在这台电脑上（推荐）</button>
+                  <button type="button" class="seg-tab" data-mcptransport="remote">AI 在另一台电脑/服务器上</button>
+                </div>
+                <button type="button" class="btn btn-sm btn-primary" id="btn-copy-mcp-snippet">一键复制配置</button>
+              </div>
+
+              <div class="code-box" style="margin-bottom:14px;">
                 <pre id="mcp-snippet-code"></pre>
               </div>
 
-              <div style="font-size:12.5px;font-weight:600;color:var(--text-secondary);margin-bottom:8px;">提供给外部 AI 调用的 6 个内置工具</div>
-              <div id="mcp-tools-cards" style="display:grid;gap:7px;"></div>
+              <details class="advanced-fold">
+                <summary>
+                  <span>查看配好后 AI 能调用的 6 个能力说明</span>
+                  <svg class="ico fold-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                </summary>
+                <div class="advanced-fold-body" id="mcp-tools-cards" style="display:grid;gap:7px;"></div>
+              </details>
             </div>
 
             <div class="card">
               <div class="card-header">
                 <div>
-                  <h2 class="card-title">远程人工审批台</h2>
-                  <p class="card-desc">外部 AI 调用 <code>ask_human_decision</code> 发起请求后将在此挂起等待；你可以在手机点推送链接批复，也可以直接在这里批复唤醒 AI</p>
+                  <h2 class="card-title">手机远程拍板审批列表</h2>
+                  <p class="card-desc">当外面的编程 AI 拿不准主意发来询问时，你不仅可以在手机推送链接里点「批准 / 拒绝」，也可以直接在这里点；想体验效果可以点右上角「发一条模拟审批试试」</p>
                 </div>
-                <button type="button" class="btn btn-primary" id="btn-new-approval">发起模拟审批</button>
+                <button type="button" class="btn btn-primary" id="btn-new-approval">发一条模拟审批试试</button>
               </div>
 
               <div class="filter-bar">
                 <div class="segmented-tabs" id="approval-status-tabs">
                   <button type="button" class="seg-tab active" data-aprstatus="">全部</button>
-                  <button type="button" class="seg-tab" data-aprstatus="pending">待批复</button>
-                  <button type="button" class="seg-tab" data-aprstatus="approved">已批准</button>
+                  <button type="button" class="seg-tab" data-aprstatus="pending">等我批复</button>
+                  <button type="button" class="seg-tab" data-aprstatus="approved">已同意</button>
                   <button type="button" class="seg-tab" data-aprstatus="rejected">已拒绝</button>
                   <button type="button" class="seg-tab" data-aprstatus="expired">已过期</button>
                 </div>
@@ -839,48 +870,48 @@ Host: prod-order-api-02 | Upstream: RDS-MySQL-Primary:3306</textarea>
           <div class="card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">推送历史记录审计</h2>
-                <p class="card-desc">点击任意一行可展开侧边详情面板，查看消息原文、每个渠道的返回状态码、耗时以及关联的 AI 诊断结论</p>
+                <h2 class="card-title">历史发送记录</h2>
+                <p class="card-desc">所有发过的消息都在这里留档，点任意一行能看消息全文和每个接收方式的详细回执</p>
               </div>
               <div style="font-size:12px;color:var(--text-tertiary);">
-                共 <strong id="history-total-count" style="color:var(--text-primary);">0</strong> 条记录
+                共 <strong id="history-total-count" style="color:var(--text-primary);">0</strong> 条
               </div>
             </div>
 
             <div class="filter-bar">
               <div class="search-box">
                 <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                <input type="text" class="input" id="hist-search" placeholder="搜索标题或正文关键词..." style="min-width:220px;" />
+                <input type="text" class="input" id="hist-search" placeholder="搜索标题或内容关键词..." style="min-width:220px;" />
               </div>
               <select class="select" id="hist-level">
-                <option value="">全部级别</option>
-                <option value="debug">debug</option>
-                <option value="info">info</option>
-                <option value="success">success</option>
-                <option value="warning">warning</option>
-                <option value="error">error</option>
-                <option value="critical">critical</option>
+                <option value="">全部重要程度</option>
+                <option value="info">普通通知</option>
+                <option value="success">成功提醒</option>
+                <option value="warning">警告提醒</option>
+                <option value="error">程序报错</option>
+                <option value="critical">紧急呼叫</option>
+                <option value="debug">调试记录</option>
               </select>
               <select class="select" id="hist-success">
-                <option value="">全部状态</option>
-                <option value="true">投递成功</option>
-                <option value="false">未成功</option>
+                <option value="">全部结果</option>
+                <option value="true">发送成功</option>
+                <option value="false">发送失败</option>
               </select>
-              <input type="text" class="input" id="hist-source" placeholder="按来源筛选 (如 rest_api)" style="min-width:170px;" />
-              <button type="button" class="btn btn-primary btn-sm" id="btn-hist-filter" style="height:32px;padding:0 14px;">筛选</button>
-              <button type="button" class="btn btn-sm" id="btn-hist-reset" style="height:32px;">重置</button>
+              <input type="text" class="input" id="hist-source" placeholder="来源筛选（选填）" style="min-width:150px;" />
+              <button type="button" class="btn btn-primary btn-sm" id="btn-hist-filter" style="height:32px;padding:0 14px;">查找</button>
+              <button type="button" class="btn btn-sm" id="btn-hist-reset" style="height:32px;">清空条件</button>
             </div>
 
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>发送时间</th>
-                    <th>级别</th>
-                    <th>消息标题</th>
-                    <th>来源与路由</th>
-                    <th>结果状态</th>
-                    <th>AI 诊断</th>
+                    <th>时间</th>
+                    <th>类型</th>
+                    <th>标题</th>
+                    <th>来源</th>
+                    <th>结果</th>
+                    <th>AI 分析</th>
                   </tr>
                 </thead>
                 <tbody id="history-table-body"></tbody>
@@ -899,35 +930,35 @@ Host: prod-order-api-02 | Upstream: RDS-MySQL-Primary:3306</textarea>
           <div class="card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">网关访问密码与外网域名设置</h2>
-                <p class="card-desc">管理远程调用时的访问密码（Token / API Key）、本机免密开关，以及生成手机远程审批链接所用的外网域名</p>
+                <h2 class="card-title">外网访问密码设置（只在自己电脑上用可不填）</h2>
+                <p class="card-desc">如果你只在自己这台电脑上运行脚本，保持默认即可；如果你把软件部署在云服务器上或开了内网穿透给外网用，请设一个访问密码防止别人乱发</p>
               </div>
             </div>
 
             <form id="form-security-settings">
               <div class="form-grid" style="margin-bottom:12px;">
                 <div class="form-group">
-                  <label class="form-label" for="sec-api-key">网关访问密码 (Token / API Key)</label>
+                  <label class="form-label" for="sec-api-key">远程访问密码 (Token)</label>
                   <div class="input-with-btn">
-                    <input type="password" class="input mono" id="sec-api-key" placeholder="留空表示不启用密码校验" autocomplete="off" />
+                    <input type="password" class="input mono" id="sec-api-key" placeholder="留空表示不设密码" autocomplete="off" />
                     <button type="button" class="btn btn-sm" id="btn-sec-toggle-key">显示</button>
-                    <button type="button" class="btn btn-sm" id="btn-sec-gen-key">生成随机密钥</button>
+                    <button type="button" class="btn btn-sm" id="btn-sec-gen-key">帮我随机生成一个</button>
                   </div>
-                  <span class="form-hint">保存新密码时会自动同步到当前浏览器会话中，不会导致当前界面掉线</span>
+                  <span class="form-hint">设好后，从别的机器调接口时加上 <code>token=这个密码</code> 即可通过验证</span>
                 </div>
 
                 <div class="form-group">
-                  <label class="form-label" for="sec-public-url">外网公网访问地址（选填）</label>
-                  <input type="url" class="input mono" id="sec-public-url" placeholder="https://push.your-domain.com" />
-                  <span class="form-hint">配置了内网穿透（如 Cloudflare Tunnel / frp / Tailscale）或公网域名时填写，方便手机在外面用流量也能点开审批链接</span>
+                  <label class="form-label" for="sec-public-url">外网公网网址 <span class="tag-optional">选填</span></label>
+                  <input type="url" class="input mono" id="sec-public-url" placeholder="例如 https://push.你的域名.com" />
+                  <span class="form-hint">只有在你配了内网穿透或公网域名、希望人在外面用手机流量也能点开「远程审批链接」时才需要填</span>
                 </div>
               </div>
 
               <div class="form-group">
                 <div class="switch-row">
                   <div>
-                    <strong>允许本机程序免密码直接调用</strong>
-                    <div class="form-hint">开启时，当前电脑本机（127.0.0.1 / localhost）发来的请求无需填密码即可放行；如果前面挂了反向代理暴露到公网，建议关闭此项</div>
+                    <strong>允许本机程序免输密码直接调用（推荐保持开启）</strong>
+                    <div class="form-hint">开启时，你自己这台电脑上的脚本调 127.0.0.1 不用输密码，省事方便</div>
                   </div>
                   <label class="switch">
                     <input type="checkbox" id="sec-allow-local" checked />
@@ -937,7 +968,7 @@ Host: prod-order-api-02 | Upstream: RDS-MySQL-Primary:3306</textarea>
               </div>
 
               <div style="display:flex;justify-content:flex-end;">
-                <button type="submit" class="btn btn-primary">保存安全设置</button>
+                <button type="submit" class="btn btn-primary">保存密码设置</button>
               </div>
             </form>
           </div>
@@ -964,7 +995,7 @@ Host: prod-order-api-02 | Upstream: RDS-MySQL-Primary:3306</textarea>
   <div class="drawer-backdrop" id="drawer-backdrop">
     <div class="drawer-panel">
       <div class="modal-header">
-        <h3 class="card-title" id="drawer-title">推送详情</h3>
+        <h3 class="card-title" id="drawer-title">通知详情</h3>
         <button type="button" class="btn btn-sm btn-ghost" id="btn-drawer-close">
           <svg class="ico" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
           <span>关闭</span>
@@ -976,10 +1007,10 @@ Host: prod-order-api-02 | Upstream: RDS-MySQL-Primary:3306</textarea>
 
   <!-- Command Palette (Ctrl + K) -->
   <div class="backdrop" id="cmdk-backdrop">
-    <div class="cmdk-panel" role="dialog" aria-modal="true" aria-label="快速指令面板">
+    <div class="cmdk-panel" role="dialog" aria-modal="true" aria-label="快速搜索功能">
       <div class="cmdk-input-wrap">
         <svg class="ico" style="color:var(--text-tertiary);" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input type="text" class="cmdk-input" id="cmdk-input" placeholder="输入页面名称或快捷操作（如：新建渠道、切换主题、汇总免打扰）..." autocomplete="off" />
+        <input type="text" class="cmdk-input" id="cmdk-input" placeholder="输入你想找的功能（如：添加飞书、开启本机弹窗、切换浅色）..." autocomplete="off" />
         <span class="kbd-hint">ESC</span>
       </div>
       <div class="cmdk-list" id="cmdk-list"></div>

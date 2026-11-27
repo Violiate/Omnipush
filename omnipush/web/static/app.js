@@ -1,86 +1,199 @@
-/* OmniPush Studio Desktop Console — Precision UI & Zero External Dependencies */
+/* OmniPush Studio Desktop Console — Beginner-Friendly UX & Progressive Disclosure */
 (function () {
   "use strict";
 
   const STORAGE_KEY_API = "omnipush_api_key";
   const STORAGE_KEY_THEME = "omnipush_theme";
+  const STORAGE_KEY_HIDE_GUIDE = "omnipush_hide_onboarding";
   const SECRET_MASK = "********";
 
   const SVGS = {
     moon: '<svg class="ico" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>',
     sun: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>',
-    check: '<svg class="ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>',
     close: '<svg class="ico" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
     plus: '<svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
-    edit: '<svg class="ico" viewBox="0 0 24 24"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>',
     trash: '<svg class="ico" viewBox="0 0 24 24"><path d="M3 6h18m-2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
-    play: '<svg class="ico" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></svg>',
-    eye: '<svg class="ico" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>',
     external: '<svg class="ico" style="width:12px;height:12px;" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></svg>',
     arrowRight: '<svg class="ico" style="width:13px;height:13px;" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>',
+    chevronDown: '<svg class="ico fold-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+  };
+
+  // Recommended channels shown first to beginners so they don't face 20 overwhelming cards
+  const RECOMMENDED_TYPES = [
+    "desktop_toast",
+    "bark",
+    "pushplus",
+    "feishu",
+    "dingtalk",
+    "wecom_webhook",
+    "smtp",
+  ];
+
+  // Plain-language descriptions & step-by-step setup guides for every channel
+  const CHANNEL_GUIDES = {
+    desktop_toast: {
+      short: "直接在当前电脑屏幕右下角弹出系统通知，免注册、免填任何密码，适合新手第一时间测试。",
+      steps: "无需填写任何密钥！直接点右下角「保存并添加」，你的电脑就能立刻弹出系统通知卡片。",
+    },
+    bark: {
+      short: "苹果 iPhone 用户首选，免费开源、推送秒到，还支持静音模式下强制响铃。",
+      steps: "1. 在苹果 App Store 搜索下载「Bark」打开；2. 首页会显示一串示例网址（形如 api.day.app/你的设备码/），把中间那串设备码复制粘贴到下方必填框即可。",
+    },
+    pushplus: {
+      short: "国内最省事的微信接收通知工具，微信扫一下码就能在公众号里收消息。",
+      steps: "1. 浏览器打开 pushplus.plus 并用微信扫码登录；2. 点「一对一推送」复制你的 Token 字符串，粘贴到下方必填框即可。",
+    },
+    feishu: {
+      short: "往飞书群里发漂亮的彩色卡片通知，团队协作和个人建单人群都很适合。",
+      steps: "1. 打开飞书群（可以自己建个一个人的群）→ 右上角设置 → 群机器人 → 添加「自定义机器人」；2. 直接把生成的 Webhook 网址复制粘贴到下方必填框即可（不勾选签名校验就不用填密钥）。",
+    },
+    dingtalk: {
+      short: "往钉钉群里发通知，支持文字与排版卡片。",
+      steps: "1. 打开钉钉群设置 → 智能群助手 → 添加「自定义机器人」；2. 安全设置推荐勾选「加签」，然后把 Webhook 地址和 SEC 开头的加签密钥填在下方即可。",
+      promoteKeys: ["secret"],
+    },
+    wecom_webhook: {
+      short: "往企业微信内部群发通知，配置极其简单。",
+      steps: "在企业微信群聊右上角选择「添加群机器人」，创建后把完整的 Webhook 地址直接粘贴到下方必填框即可。",
+    },
+    smtp: {
+      short: "往 QQ 邮箱、163 邮箱或公司邮箱发送排版精美的通知邮件。",
+      steps: "注意：「密码」框要填邮箱设置里生成的「客户端授权码」，不能填平时的邮箱登录密码！QQ 邮箱服务器填 smtp.qq.com（端口 465），163 邮箱填 smtp.163.com。",
+    },
+    serverchan_turbo: {
+      short: "老牌方糖微信推送服务，适合以前买过或配置过方糖账号的用户。",
+      steps: "登录 sct.ftqq.com，复制页面上 SCT 开头的 SendKey 粘贴到下方必填框即可。",
+    },
+    serverchan3: {
+      short: "新一代方糖手机 App 推送，不受微信公众号字数折叠限制。",
+      steps: "安装 Server酱³ 手机 App 并登录官网 sc3.ft07.com，复制 sctp 开头的 SendKey 填入下方即可。",
+    },
+    wxpusher: {
+      short: "支持多个人微信扫码订阅接收长图文通知。",
+      steps: "登录 wxpusher.zjiecode.com 创建应用拿到 AT_ 开头的 app_token，微信扫码关注后复制 UID_ 开头的用户编号填入下方。",
+      promoteKeys: ["uids"],
+    },
+    pushdeer: {
+      short: "轻量化开源手机推送方案，支持苹果轻应用与自建服务。",
+      steps: "打开 PushDeer 客户端生成一个 PDU 开头的 PushKey，粘贴到下方必填框即可。",
+    },
+    wecom_app: {
+      short: "企业微信自建应用推送，适合需要直接推到员工个人微信列表的场景。",
+      steps: "登录企业微信管理后台创建自建应用，依次复制企业 ID (corpid)、应用 Secret 和 AgentId 填入下方。",
+    },
+    onebot: {
+      short: "通过 NapCat / LLOneBot 等机器人框架往 QQ 好友私聊或 QQ 群发通知。",
+      steps: "开启 OneBot v11 的 HTTP 服务（例如 http://127.0.0.1:3000），填入服务地址以及你要接收消息的 QQ 号或群号即可。",
+      promoteKeys: ["user_id", "group_id"],
+    },
+    telegram: {
+      short: "发消息到电报机器人，支持单独填写本地代理端口解决国内连接问题。",
+      steps: "1. 在 Telegram 找 @BotFather 发送 /newbot 拿到 Bot Token；2. 找 @userinfobot 获取你的数字 Chat ID；国内网络可在下方选填项里填代理地址（如 http://127.0.0.1:7890）。",
+    },
+    discord: {
+      short: "往 Discord 服务器频道发送彩色侧边栏卡片通知。",
+      steps: "打开 Discord 频道设置 → 整合 (Integrations) → 创建 Webhook，复制 Webhook URL 粘贴到下方即可。",
+    },
+    slack: {
+      short: "往 Slack 工作区频道发送通知消息。",
+      steps: "在 Slack App 管理页启用 Incoming Webhooks，复制生成的 Webhook URL 粘贴到下方即可。",
+    },
+    ntfy: {
+      short: "极客最爱的极简开源推送，连注册都不用，随便起个暗号名字就能在手机订阅。",
+      steps: "在手机下载 ntfy App，随便起一个别人猜不到的专属主题名（比如 my-secret-alert-8899）订阅，然后把同一个名字填进下方必填框即可！",
+    },
+    gotify: {
+      short: "适合自己在服务器或 NAS 上用 Docker 搭建的私有安卓/网页推送服务。",
+      steps: "登录你自建的 Gotify 网页端，新建一个 Application 复制生成的 Token，与服务器网址一起填入下方。",
+    },
+    pushover: {
+      short: "国外老牌稳定的付费多端手机推送服务。",
+      steps: "登录 pushover.net 首页复制你的 User Key，并创建一个 Application 复制 API Token 填入下方。",
+    },
+    custom_webhook: {
+      short: "万能自定义接口：哪怕遇到上面没有的小众软件，填个网址也能把通知转过去。",
+      steps: "填入对方接收请求的 HTTP 网址即可；默认发送标准 JSON，如对方要求特殊字段格式可展开下方选填设置编写模板。",
+    },
+  };
+
+  const MCP_PASTE_GUIDES = {
+    cursor: "打开 Cursor 设置 (Settings) → 左侧点击 MCP → 点击 Add new global MCP server，把下方复制的内容粘贴进去保存即可。",
+    claude_code: "在你的项目根目录新建一个名为 .mcp.json 的文件，把下方复制的内容粘贴进去保存，重启 Claude Code 即可生效。",
+    claude_desktop: "打开 Claude 桌面端菜单 Settings → Developer → 点击 Edit Config 打开配置文件，把下方内容合并进去重启即可。",
+    windsurf: "打开 Windsurf 设置 → Cascade → 点击 Configure MCP，把下方复制的 JSON 内容粘贴进配置文件保存即可。",
+    antigravity: "打开左侧边栏 Skills & Customizations → MCP Servers，将下方复制的配置添加进去保存即可。",
+  };
+
+  const LEVEL_HUMAN_LABELS = {
+    info: "普通通知",
+    success: "成功提醒",
+    warning: "警告提醒",
+    error: "程序报错",
+    critical: "紧急呼叫",
+    debug: "调试记录",
   };
 
   const VIEW_META = {
     dashboard: {
-      title: "监控总览",
-      subtitle: "网关核心投递指标、免打扰暂存队列与实时消息流",
+      title: "首页与快速上手",
+      subtitle: "3 步配好你的手机或电脑通知，随时查看最新收发动态",
     },
     channels: {
-      title: "推送渠道中心",
-      subtitle: "支持 20 种国内外通知渠道，保存前可在线验证连通性并绑定失败兜底通道",
+      title: "接收方式（发到哪）",
+      subtitle: "添加或管理你的手机、微信、飞书、钉钉、邮箱等通知接收渠道",
     },
     routing: {
-      title: "路由组与免打扰",
-      subtitle: "编排多主多备自动切换策略、防刷屏去重窗口与跨零点免打扰时段",
+      title: "群发分组与免打扰",
+      subtitle: "设置夜间睡觉静音时段、防重复刷屏间隔，以及一键多发分组",
     },
     playground: {
-      title: "调试台与协议接入",
-      subtitle: "在线发送测试消息，一键复制多语言代码、Webhook 地址与老项目兼容替换链接",
+      title: "发消息与接入教程",
+      subtitle: "在网页直接发通知，或一键复制代码接到你的脚本、NAS 与现成软件里",
     },
     agent: {
-      title: "AI 排障中心",
-      subtitle: "收到异常报错自动唤醒大模型或本地 CLI 查日志定位原因",
+      title: "AI 自动帮看报错",
+      subtitle: "收到程序报错通知时，自动让 AI 帮你查原因并补发人话修复建议",
     },
     mcp: {
-      title: "MCP 与远程审批",
-      subtitle: "接入 Cursor / Claude Code 等编程智能体，支持高危操作发手机链接远程拍板",
+      title: "连接编程 AI 与远程审批",
+      subtitle: "让 Cursor / Claude 干完活通知你，遇到危险操作发手机链接等你点同意",
     },
     history: {
-      title: "历史审计与安全",
-      subtitle: "检索全量发送回执、单渠道耗时明细、网关访问密码与外网审批域名设置",
+      title: "发送记录与密码设置",
+      subtitle: "查看所有历史消息发送详情，管理外网远程调用的访问密码",
     },
   };
 
   const MCP_BUILTIN_TOOLS = [
     {
       name: "send_notification",
-      badge: "主动推送",
-      desc: "向配置好的手机或桌面渠道发送通知，支持指定级别、路由组与按需触发 AI 分析。",
+      badge: "发通知给你",
+      desc: "AI 跑完耗时任务或遇到报错时，主动往你的手机或电脑发消息汇报结果。",
     },
     {
       name: "ask_human_decision",
-      badge: "远程拍板",
-      desc: "往手机推送带一次性审批网页链接的通知并原地挂起等待，你点批准或拒绝后立即返回给 AI 继续执行。",
+      badge: "发链接请你拍板",
+      desc: "AI 遇到删文件、上线等大事不敢擅自做主时，发带按钮的链接到你手机并原地暂停，等你点同意后再继续。",
     },
     {
       name: "list_push_channels",
-      badge: "查询渠道",
-      desc: "列出当前可用的推送渠道（自动隐藏密码）与智能路由策略组。",
+      badge: "查看可用渠道",
+      desc: "让 AI 知道你当前配了哪些接收方式（密码会自动隐藏保护）。",
     },
     {
       name: "get_recent_notifications",
-      badge: "检索历史",
-      desc: "按严重级别或关键词查询近期收到的通知记录与关联的 AI 诊断结论。",
+      badge: "翻看近期通知",
+      desc: "你可以让 AI 帮你回顾今天收到了哪些报错通知并总结规律。",
     },
     {
       name: "flush_dnd_digest",
-      badge: "汇总免打扰",
-      desc: "立即排空免打扰队列里暂存的消息，合并成一条摘要发送出去。",
+      badge: "汇总免打扰消息",
+      desc: "让 AI 帮你把免打扰期间攒下的通知立即合并发出来。",
     },
     {
       name: "trigger_agent_diagnosis",
-      badge: "报错排障",
-      desc: "针对指定的历史记录或一段报错堆栈立即拉起 AI 排障并返回分析报告。",
+      badge: "排查指定报错",
+      desc: "让 AI 针对某条报错记录调用诊断引擎分析原因。",
     },
   ];
 
@@ -88,22 +201,22 @@
     deepseek: {
       base_url: "https://api.deepseek.com/v1",
       model: "deepseek-chat",
-      label: "DeepSeek 官方接口",
+      label: "DeepSeek",
     },
     openai: {
       base_url: "https://api.openai.com/v1",
       model: "gpt-4o-mini",
-      label: "OpenAI 官方接口",
+      label: "OpenAI",
     },
     gemini: {
       base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
       model: "gemini-2.5-flash",
-      label: "Google Gemini 兼容接口",
+      label: "Google Gemini",
     },
     ollama: {
       base_url: "http://127.0.0.1:11434/v1",
       model: "qwen2.5:7b",
-      label: "本地 Ollama（免密钥）",
+      label: "本地 Ollama",
     },
   };
 
@@ -112,15 +225,15 @@
       headers: { "X-GitHub-Event": "workflow_run" },
       body: {
         repository: {
-          full_name: "omnipush/core-gateway",
-          html_url: "https://github.com/omnipush/core-gateway",
+          full_name: "my-team/web-app",
+          html_url: "https://github.com/my-team/web-app",
         },
         workflow_run: {
-          name: "Production Release CI",
+          name: "自动打包测试",
           conclusion: "failure",
           head_branch: "main",
-          html_url: "https://github.com/omnipush/core-gateway/actions/runs/1024",
-          actor: { login: "devops-bot" },
+          html_url: "https://github.com/my-team/web-app/actions/runs/1024",
+          actor: { login: "developer" },
         },
       },
     },
@@ -129,28 +242,23 @@
       body: {
         object_kind: "pipeline",
         project: {
-          path_with_namespace: "infra/payment-service",
-          web_url: "https://gitlab.example.com/infra/payment-service",
+          path_with_namespace: "team/backend",
+          web_url: "https://gitlab.example.com/team/backend",
         },
-        object_attributes: {
-          id: 8842,
-          ref: "release/v2.0",
-          status: "failed",
-          duration: 94,
-        },
-        user: { name: "Release Runner" },
+        object_attributes: { id: 8842, ref: "main", status: "failed", duration: 94 },
+        user: { name: "Runner" },
       },
     },
     grafana: {
       headers: {},
       body: {
         status: "firing",
-        title: "[FIRING:1] HighCPUUsage prod-node-03",
+        title: "服务器 CPU 占用过高",
         alerts: [
           {
             status: "firing",
-            labels: { alertname: "HighCPUUsage", severity: "critical", instance: "10.0.2.15:9100" },
-            annotations: { summary: "节点 CPU 持续 5 分钟超过 95%", description: "当前负载 98.4%" },
+            labels: { alertname: "HighCPUUsage", severity: "critical", instance: "10.0.2.15" },
+            annotations: { summary: "CPU 持续 5 分钟超过 95%", description: "当前占用 98.4%" },
           },
         ],
       },
@@ -158,16 +266,16 @@
     "uptime-kuma": {
       headers: {},
       body: {
-        msg: "Connection timeout after 10000ms",
-        monitor: { name: "核心支付网关 HTTPS", url: "https://pay.example.com/health" },
+        msg: "网站连接超时 (10000ms)",
+        monitor: { name: "个人博客主页", url: "https://blog.example.com" },
         heartbeat: { status: 0, ping: null, time: new Date().toISOString() },
       },
     },
     qinglong: {
       headers: {},
       body: {
-        title: "每日定时备份与巡检任务",
-        content: "今日定时任务全部执行完毕：成功 12 项，耗时 4.2 秒。",
+        title: "每日自动签到脚本",
+        content: "今日全部定时任务执行完毕：成功 12 项，耗时 4.2 秒。",
         level: "success",
       },
     },
@@ -181,12 +289,13 @@
     settings: {},
     agentConfig: {},
     mcpSnippets: null,
-    selectedCategory: "all",
+    selectedCategory: "recommended",
     channelSearch: "",
-    pgCodeTab: "python",
+    pgSubView: "compose",
+    pgCodeTab: "bark",
     webhookProvider: "github",
     compatProtocol: "serverchan",
-    mcpClient: "claude_desktop",
+    mcpClient: "cursor",
     mcpTransport: "stdio",
     approvalStatusFilter: "",
     historyLimit: 15,
@@ -201,7 +310,7 @@
   };
 
   // -------------------------------------------------------------------------
-  // Core Utilities
+  // Utilities
   // -------------------------------------------------------------------------
   function $(id) {
     return document.getElementById(id);
@@ -235,14 +344,10 @@
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       if (/^@@CODEBLOCK_\d+@@$/.test(line.trim())) {
-        if (inList) {
-          htmlParts.push("</ul>");
-          inList = false;
-        }
+        if (inList) { htmlParts.push("</ul>"); inList = false; }
         htmlParts.push(line.trim());
         continue;
       }
-
       if (/^###\s+(.+)/.test(line)) {
         if (inList) { htmlParts.push("</ul>"); inList = false; }
         htmlParts.push("<h4>" + formatInlineMd(line.replace(/^###\s+/, "")) + "</h4>");
@@ -253,21 +358,12 @@
         if (inList) { htmlParts.push("</ul>"); inList = false; }
         htmlParts.push("<h2>" + formatInlineMd(line.replace(/^#\s+/, "")) + "</h2>");
       } else if (/^\s*[-*]\s+(.+)/.test(line)) {
-        if (!inList) {
-          htmlParts.push("<ul>");
-          inList = true;
-        }
+        if (!inList) { htmlParts.push("<ul>"); inList = true; }
         htmlParts.push("<li>" + formatInlineMd(line.replace(/^\s*[-*]\s+/, "")) + "</li>");
       } else if (line.trim() === "") {
-        if (inList) {
-          htmlParts.push("</ul>");
-          inList = false;
-        }
+        if (inList) { htmlParts.push("</ul>"); inList = false; }
       } else {
-        if (inList) {
-          htmlParts.push("</ul>");
-          inList = false;
-        }
+        if (inList) { htmlParts.push("</ul>"); inList = false; }
         htmlParts.push("<p>" + formatInlineMd(line) + "</p>");
       }
     }
@@ -300,7 +396,8 @@
 
   function levelBadge(level) {
     const lvl = String(level || "info").toLowerCase();
-    return '<span class="badge level-' + escapeHtml(lvl) + '">' + escapeHtml(lvl.toUpperCase()) + "</span>";
+    const text = LEVEL_HUMAN_LABELS[lvl] || lvl.toUpperCase();
+    return '<span class="badge level-' + escapeHtml(lvl) + '">' + escapeHtml(text) + "</span>";
   }
 
   function showToast(message, type) {
@@ -336,14 +433,14 @@
         document.execCommand("copy");
         ta.remove();
       }
-      showToast((label || "内容") + "已复制到剪贴板", "success");
+      showToast((label || "内容") + "已复制", "success");
     } catch (err) {
       showToast("复制失败: " + err.message, "error");
     }
   }
 
   // -------------------------------------------------------------------------
-  // Theme, Desktop Shell & Session API Key Management
+  // Theme, Desktop Shell & Session Key
   // -------------------------------------------------------------------------
   function initTheme() {
     const saved = localStorage.getItem(STORAGE_KEY_THEME) || "dark";
@@ -367,9 +464,6 @@
       const badge = $("electron-shell-badge");
       if (badge) {
         badge.style.display = "inline-flex";
-        if (window.omnipushDesktop.versions && window.omnipushDesktop.versions.electron) {
-          badge.title = "Electron v" + window.omnipushDesktop.versions.electron + " 独立桌面客户端";
-        }
       }
       document.addEventListener("click", function (ev) {
         const anchor = ev.target.closest("a[target='_blank']");
@@ -395,42 +489,42 @@
       localStorage.removeItem(STORAGE_KEY_API);
     }
     updateAuthButtonUI();
+    refreshQuickSampleUrl();
   }
 
   function updateAuthButtonUI() {
     const hasKey = Boolean(getSessionApiKey());
     const lbl = $("auth-session-label");
     const btn = $("btn-auth-session");
-    if (lbl) lbl.textContent = hasKey ? "已配密钥" : "本机免密";
+    if (lbl) lbl.textContent = hasKey ? "已填访问密码" : "本机免密码";
     if (btn) {
       btn.style.borderColor = hasKey ? "var(--brand-border)" : "";
-      btn.style.color = hasKey ? "var(--text-primary)" : "";
     }
   }
 
   function openAuthSessionModal(reasonText) {
     const currentKey = getSessionApiKey();
     openModal(
-      "配置当前浏览器访问密钥",
+      "输入访问密码",
       (reasonText
         ? '<div class="switch-row" style="margin-bottom:14px;border-color:var(--warning-border);color:var(--warning-text);font-size:12.5px;">' +
           escapeHtml(reasonText) +
           "</div>"
         : "") +
         '<div class="form-group">' +
-        '<label class="form-label" for="modal-session-key">网关访问密码 (Token / API Key)</label>' +
+        '<label class="form-label" for="modal-session-key">远程访问密码</label>' +
         '<div class="input-with-btn">' +
         '<input type="password" class="input mono" id="modal-session-key" value="' +
         escapeHtml(currentKey) +
-        '" placeholder="输入你在网关安全设置中配置的密码..." />' +
+        '" placeholder="输入你在密码设置里设定的访问密码..." />' +
         '<button type="button" class="btn btn-sm" id="modal-toggle-session-key">显示</button>' +
         "</div>" +
-        '<span class="form-hint">密钥仅保存在当前浏览器本地存储中，后续所有页面请求与实时事件流都会自动携带该密钥。</span>' +
+        '<span class="form-hint">如果你只是在自己电脑上用，一般不需要设密码；只有从外网访问设置了密码的服务时才需要填。</span>' +
         "</div>",
-      '<button type="button" class="btn btn-danger" id="btn-clear-session-key">清除已存密钥</button>' +
+      '<button type="button" class="btn btn-danger" id="btn-clear-session-key">清空已存密码</button>' +
         '<div style="display:flex;gap:8px;">' +
         '<button type="button" class="btn" id="btn-cancel-session-key">取消</button>' +
-        '<button type="button" class="btn btn-primary" id="btn-save-session-key">保存并重连</button>' +
+        '<button type="button" class="btn btn-primary" id="btn-save-session-key">确定</button>' +
         "</div>"
     );
 
@@ -446,21 +540,20 @@
       closeModal();
       connectSSE();
       refreshAllBootstrapData();
-      showToast("已清除本地保存的会话密钥", "info");
+      showToast("已清空保存的密码", "info");
     });
     $("btn-save-session-key").addEventListener("click", function () {
-      const val = $("modal-session-key").value;
-      setSessionApiKey(val);
+      setSessionApiKey($("modal-session-key").value);
       state.authModalPrompted = false;
       closeModal();
       connectSSE();
       refreshAllBootstrapData();
-      showToast("访问密钥已生效，正在同步数据", "success");
+      showToast("密码已保存，正在重新连接", "success");
     });
   }
 
   // -------------------------------------------------------------------------
-  // Unified API Fetch Client
+  // API Fetch Client
   // -------------------------------------------------------------------------
   async function apiFetch(path, options) {
     const opts = Object.assign({ method: "GET" }, options || {});
@@ -480,9 +573,9 @@
     if (resp.status === 401) {
       if (!state.authModalPrompted) {
         state.authModalPrompted = true;
-        openAuthSessionModal("当前网关已启用访问密码（远程访问或关闭了本机免密），请输入密钥解锁界面。");
+        openAuthSessionModal("当前服务开启了访问密码保护，请输入密码后再操作。");
       }
-      throw new Error("未授权 (401)：缺少或错误的访问密钥");
+      throw new Error("需要访问密码 (401)");
     }
 
     const text = await resp.text();
@@ -500,14 +593,14 @@
           ? typeof data.detail === "string"
             ? data.detail
             : JSON.stringify(data.detail)
-          : "HTTP " + resp.status;
+          : "请求失败 (" + resp.status + ")";
       throw new Error(detail);
     }
     return data;
   }
 
   // -------------------------------------------------------------------------
-  // Modal, Slide-Over Drawer & Command Palette (Ctrl + K)
+  // Modal, Drawer & Command Palette
   // -------------------------------------------------------------------------
   function openModal(title, bodyHtml, footerHtml) {
     $("modal-title").textContent = title;
@@ -532,51 +625,19 @@
 
   function getCommandPaletteItems() {
     return [
-      { label: "前往：监控总览", hint: "页面", run: function () { switchView("dashboard"); } },
-      { label: "前往：推送渠道中心", hint: "页面", run: function () { switchView("channels"); } },
-      { label: "前往：路由组与免打扰", hint: "页面", run: function () { switchView("routing"); } },
-      { label: "前往：调试台与协议接入", hint: "页面", run: function () { switchView("playground"); } },
-      { label: "前往：AI 排障中心", hint: "页面", run: function () { switchView("agent"); } },
-      { label: "前往：MCP 与远程审批", hint: "页面", run: function () { switchView("mcp"); } },
-      { label: "前往：历史审计与安全", hint: "页面", run: function () { switchView("history"); } },
-      {
-        label: "操作：新建推送渠道",
-        hint: "快捷动作",
-        run: function () {
-          switchView("channels");
-          openChannelModal(null, null);
-        },
-      },
-      {
-        label: "操作：新建智能路由策略组",
-        hint: "快捷动作",
-        run: function () {
-          switchView("routing");
-          openProfileModal(null);
-        },
-      },
-      {
-        label: "操作：立即汇总发送免打扰队列",
-        hint: "快捷动作",
-        run: function () {
-          flushDndQueueNow();
-        },
-      },
-      {
-        label: "操作：切换深色 / 浅色外观",
-        hint: "界面主题",
-        run: function () {
-          const curr = document.documentElement.getAttribute("data-theme") || "dark";
-          applyTheme(curr === "dark" ? "light" : "dark");
-        },
-      },
-      {
-        label: "操作：配置当前会话访问密钥",
-        hint: "安全",
-        run: function () {
-          openAuthSessionModal();
-        },
-      },
+      { label: "去首页与快速上手", hint: "页面", run: function () { switchView("dashboard"); } },
+      { label: "管理接收方式（添加飞书 / Bark / 微信 / 邮箱）", hint: "页面", run: function () { switchView("channels"); } },
+      { label: "发消息与查看接入代码", hint: "页面", run: function () { switchView("playground"); } },
+      { label: "设置睡觉免打扰与群发分组", hint: "页面", run: function () { switchView("routing"); } },
+      { label: "设置 AI 自动帮看报错", hint: "进阶", run: function () { switchView("agent"); } },
+      { label: "连接 Cursor / Claude 编程 AI", hint: "进阶", run: function () { switchView("mcp"); } },
+      { label: "查看历史发送记录与密码设置", hint: "设置", run: function () { switchView("history"); } },
+      { label: "快捷操作：一键开启本机右下角弹窗", hint: "零配置体验", run: function () { quickEnableDesktopToast(); } },
+      { label: "快捷操作：添加新的接收方式", hint: "动作", run: function () { switchView("channels"); openChannelModal(null, null); } },
+      { label: "快捷操作：切换深色 / 浅色界面", hint: "外观", run: function () {
+        const curr = document.documentElement.getAttribute("data-theme") || "dark";
+        applyTheme(curr === "dark" ? "light" : "dark");
+      } },
     ];
   }
 
@@ -588,9 +649,7 @@
     inp.value = "";
     state.cmdkIndex = 0;
     renderCmdkList("");
-    setTimeout(function () {
-      inp.focus();
-    }, 20);
+    setTimeout(function () { inp.focus(); }, 20);
   }
 
   function closeCmdk() {
@@ -604,17 +663,12 @@
     const kw = String(query || "").trim().toLowerCase();
     const all = getCommandPaletteItems();
     state.cmdkFiltered = kw
-      ? all.filter(function (it) {
-          return (it.label + " " + it.hint).toLowerCase().includes(kw);
-        })
+      ? all.filter(function (it) { return (it.label + " " + it.hint).toLowerCase().includes(kw); })
       : all;
-
-    if (state.cmdkIndex >= state.cmdkFiltered.length) {
-      state.cmdkIndex = 0;
-    }
+    if (state.cmdkIndex >= state.cmdkFiltered.length) state.cmdkIndex = 0;
 
     if (!state.cmdkFiltered.length) {
-      listEl.innerHTML = '<div class="empty-state" style="padding:18px;">未找到匹配的指令</div>';
+      listEl.innerHTML = '<div class="empty-state" style="padding:18px;">没有找到匹配的功能</div>';
       return;
     }
 
@@ -649,7 +703,7 @@
   }
 
   // -------------------------------------------------------------------------
-  // Navigation & Health Probe
+  // Navigation & Health
   // -------------------------------------------------------------------------
   function switchView(viewName) {
     if (!VIEW_META[viewName]) return;
@@ -668,22 +722,32 @@
     refreshActiveViewData(viewName);
   }
 
+  function switchPlaygroundSubView(subName) {
+    state.pgSubView = subName;
+    document.querySelectorAll("#playground-subtabs .subview-btn").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-pgview") === subName);
+    });
+    $("pg-pane-compose").style.display = subName === "compose" ? "block" : "none";
+    $("pg-pane-code").style.display = subName === "code" ? "block" : "none";
+    $("pg-pane-compat").style.display = subName === "compat" ? "flex" : "none";
+  }
+
   async function checkGatewayHealth() {
     try {
       const res = await fetch("/api/v1/health");
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
       $("gateway-status-dot").className = "status-dot online";
-      $("gateway-status-text").textContent = "网关在线 v" + (data.version || "2.0");
+      $("gateway-status-text").textContent = "服务运行中";
       $("sidebar-version").textContent = "v" + (data.version || "2.0");
     } catch (_) {
       $("gateway-status-dot").className = "status-dot offline";
-      $("gateway-status-text").textContent = "网关离线";
+      $("gateway-status-text").textContent = "服务未连接";
     }
   }
 
   // -------------------------------------------------------------------------
-  // Real-time SSE Event Stream (`/api/v1/events`)
+  // Real-time SSE Stream
   // -------------------------------------------------------------------------
   function connectSSE() {
     if (state.sseSource) {
@@ -697,26 +761,22 @@
 
     const apiKey = getSessionApiKey();
     let sseUrl = "/api/v1/events?heartbeat_seconds=20";
-    if (apiKey) {
-      sseUrl += "&api_key=" + encodeURIComponent(apiKey);
-    }
+    if (apiKey) sseUrl += "&api_key=" + encodeURIComponent(apiKey);
 
-    setSSEIndicator("reconnecting", "实时连接中");
     const es = new EventSource(sseUrl);
     state.sseSource = es;
 
     es.onopen = function () {
-      setSSEIndicator("online", "实时流在线");
+      setSSEIndicator("online", "实时同步中");
     };
-
     es.onerror = function () {
-      setSSEIndicator("reconnecting", "正在重连");
+      setSSEIndicator("reconnecting", "重连中");
       es.close();
       state.sseSource = null;
       state.sseReconnectTimer = setTimeout(connectSSE, 3500);
     };
 
-    const eventTypes = [
+    [
       "message.dispatched",
       "message.deduplicated",
       "message.dnd_queued",
@@ -724,15 +784,11 @@
       "approval.decided",
       "agent.completed",
       "agent.failed",
-    ];
-    eventTypes.forEach(function (evName) {
+    ].forEach(function (evName) {
       es.addEventListener(evName, function (ev) {
         try {
-          const payload = JSON.parse(ev.data);
-          handleLiveSSEEvent(evName, payload);
-        } catch (_) {
-          // ignore malformed frame
-        }
+          handleLiveSSEEvent(evName, JSON.parse(ev.data));
+        } catch (_) {}
       });
     });
   }
@@ -747,16 +803,9 @@
   function handleLiveSSEEvent(evName, payload) {
     appendSSECard(evName, payload, true);
     loadDashboardStats();
-
-    if (evName.startsWith("approval.") && state.activeView === "mcp") {
-      loadApprovals();
-    }
-    if (evName.startsWith("agent.") && state.activeView === "agent") {
-      loadAgentLogs();
-    }
-    if (evName.startsWith("message.") && state.activeView === "history") {
-      loadHistory();
-    }
+    if (evName.startsWith("approval.") && state.activeView === "mcp") loadApprovals();
+    if (evName.startsWith("agent.") && state.activeView === "agent") loadAgentLogs();
+    if (evName.startsWith("message.") && state.activeView === "history") loadHistory();
   }
 
   function appendSSECard(evName, payload, prepend) {
@@ -777,70 +826,55 @@
       const rep = payload.report || {};
       msgId = rep.message_id || msg.id;
       badgeHtml = levelBadge(msg.level || "info");
-      title = msg.title || rep.title || "新通知投递";
+      title = msg.title || rep.title || "新消息";
       const okCount = Object.values(rep.results || {}).filter(function (r) { return r.success; }).length;
       const totalCh = Object.keys(rep.results || {}).length;
       const statusText = rep.overall_success
-        ? "送达成功"
+        ? "已成功发出"
         : totalCh === 0
-        ? "未配置启用渠道"
-        : "送达失败";
-      summaryHtml =
-        "来源 <code>" +
-        escapeHtml(msg.source || "api") +
-        "</code> · 渠道回执 " +
-        okCount +
-        "/" +
-        totalCh +
-        " · " +
-        escapeHtml(statusText);
+        ? "还没添加接收方式（请先做上方第 1 步）"
+        : "发送失败，点此查看原因";
+      summaryHtml = "成功发往 " + okCount + "/" + totalCh + " 个接收方式 · " + escapeHtml(statusText);
     } else if (evName === "message.deduplicated") {
       const msg2 = payload.message || {};
       const rep2 = payload.report || {};
       msgId = rep2.message_id || msg2.id;
-      badgeHtml = '<span class="badge level-warning">去重合并</span>';
-      title = msg2.title || "重复消息拦截";
-      summaryHtml = "防刷屏窗口内累计第 " + Number(rep2.dedup_count || 2) + " 次命中，已静默合并";
+      badgeHtml = '<span class="badge level-warning">防刷屏拦下</span>';
+      title = msg2.title || "重复消息";
+      summaryHtml = "短时间内重复发了第 " + Number(rep2.dedup_count || 2) + " 次，已帮你自动静音";
     } else if (evName === "message.dnd_queued") {
       const msg3 = payload.message || {};
       msgId = (payload.report || {}).message_id || msg3.id;
       badgeHtml = '<span class="badge level-info">免打扰暂存</span>';
-      title = msg3.title || "已存入免打扰队列";
-      summaryHtml = "等待免打扰结束或手动点击汇总发送";
+      title = msg3.title || "暂存消息";
+      summaryHtml = "当前处于免打扰时段，已帮你先存起来";
     } else if (evName === "approval.created") {
       const apr = payload.approval || {};
-      badgeHtml = '<span class="badge status-pending">待人工审批</span>';
-      title = apr.title || "远程人工审批请求";
-      summaryHtml = "发起方 <code>" + escapeHtml(apr.requester || "system") + "</code> · 等待点击批复";
+      badgeHtml = '<span class="badge status-pending">等你点确认</span>';
+      title = apr.title || "远程审批请求";
+      summaryHtml = "来自 " + escapeHtml(apr.requester || "AI") + "，请在手机推送链接或审批页点同意/拒绝";
     } else if (evName === "approval.decided") {
       const apr2 = payload.approval || {};
-      badgeHtml =
-        '<span class="badge status-' +
-        escapeHtml(apr2.status || "approved") +
-        '">已完成审批</span>';
-      title = apr2.title || "审批已决断";
-      summaryHtml =
-        "结果 <code>" +
-        escapeHtml(apr2.decision || apr2.status) +
-        "</code>" +
-        (apr2.comment ? " · 备注：" + escapeHtml(apr2.comment) : "");
+      badgeHtml = '<span class="badge status-' + escapeHtml(apr2.status || "approved") + '">已拍板确认</span>';
+      title = apr2.title || "审批完成";
+      summaryHtml = "你的决定：" + escapeHtml(apr2.decision || apr2.status) + (apr2.comment ? "（备注：" + escapeHtml(apr2.comment) + "）" : "");
     } else if (evName === "agent.completed") {
       msgId = payload.message_id;
-      badgeHtml = '<span class="badge level-success">AI 诊断完成</span>';
-      title = "消息 " + (msgId || "") + " 排查结论已生成";
-      summaryHtml = escapeHtml(String(payload.diagnosis || "").slice(0, 110));
+      badgeHtml = '<span class="badge level-success">AI 看完报错了</span>';
+      title = "报错原因分析已完成";
+      summaryHtml = escapeHtml(String(payload.diagnosis || "").slice(0, 100));
     } else if (evName === "agent.failed") {
       msgId = payload.message_id;
-      badgeHtml = '<span class="badge level-error">AI 诊断异常</span>';
-      title = "AI 排障未完成";
-      summaryHtml = escapeHtml(payload.error || "未知错误");
+      badgeHtml = '<span class="badge level-error">AI 分析没跑通</span>';
+      title = "AI 报错分析出错";
+      summaryHtml = escapeHtml(payload.error || "请检查密钥设置");
     }
 
     const row = document.createElement("div");
     row.className = "event-item";
     if (msgId) {
       row.style.cursor = "pointer";
-      row.title = "点击查看详情 (" + msgId + ")";
+      row.title = "点击查看详情";
       row.addEventListener("click", function () {
         openHistoryDetailDrawer(msgId);
       });
@@ -851,12 +885,10 @@
       badgeHtml +
       '<span class="event-title">' +
       escapeHtml(title) +
-      "</span>" +
-      "</div>" +
+      "</span></div>" +
       '<div class="event-summary">' +
       summaryHtml +
-      "</div>" +
-      "</div>" +
+      "</div></div>" +
       '<div class="event-time">' +
       escapeHtml(formatTime(ts)) +
       "</div>";
@@ -866,15 +898,83 @@
     } else {
       box.appendChild(row);
     }
-
     while (box.children.length > 60) {
       box.removeChild(box.lastChild);
     }
   }
 
   // -------------------------------------------------------------------------
-  // 1. Dashboard Workbench
+  // 1. Home & 3-Step Onboarding
   // -------------------------------------------------------------------------
+  function refreshQuickSampleUrl() {
+    const inp = $("quick-sample-url");
+    if (!inp) return;
+    const key = getSessionApiKey();
+    inp.value =
+      window.location.origin +
+      "/push/任务完成/数据已经保存好了" +
+      (key ? "?token=" + encodeURIComponent(key) : "");
+  }
+
+  function syncOnboardingState(stats) {
+    const card = $("onboarding-card");
+    if (!card) return;
+    const hiddenByUser = localStorage.getItem(STORAGE_KEY_HIDE_GUIDE) === "1";
+    card.style.display = hiddenByUser ? "none" : "block";
+
+    const hasChannel = Number(stats.channels_enabled || 0) > 0;
+    const hasPush = Number(stats.total_pushes || 0) > 0;
+
+    const s1 = $("onboard-step-1");
+    const b1 = $("step1-badge");
+    if (s1 && b1) {
+      s1.classList.toggle("done", hasChannel);
+      b1.textContent = hasChannel
+        ? "第 1 步 · 已开启 " + stats.channels_enabled + " 个"
+        : "第 1 步 · 待完成";
+    }
+
+    const s2 = $("onboard-step-2");
+    const b2 = $("step2-badge");
+    if (s2 && b2) {
+      s2.classList.toggle("done", hasPush);
+      b2.textContent = hasPush ? "第 2 步 · 已跑通" : "第 2 步";
+    }
+  }
+
+  async function quickEnableDesktopToast() {
+    try {
+      const existing = state.channels.find(function (c) {
+        return c.channel_type === "desktop_toast";
+      });
+      if (existing) {
+        if (!existing.enabled) {
+          await apiFetch("/api/v1/channels/" + encodeURIComponent(existing.id), {
+            method: "PUT",
+            body: { enabled: true },
+          });
+        }
+        showToast("电脑右下角弹窗已开启！现在直接点右边「发给我试试」吧", "success");
+      } else {
+        await apiFetch("/api/v1/channels", {
+          method: "POST",
+          body: {
+            channel_type: "desktop_toast",
+            name: "本机右下角弹窗",
+            enabled: true,
+            max_retries: 0,
+            config: {},
+          },
+        });
+        showToast("已为你开启本机右下角弹窗！现在点第 2 步「发给我试试」即可看到效果", "success");
+      }
+      await loadChannelsAndSpecs();
+      await loadDashboardStats();
+    } catch (err) {
+      showToast("开启失败: " + err.message, "error");
+    }
+  }
+
   async function loadDashboardStats() {
     try {
       const stats = await apiFetch("/api/v1/stats");
@@ -906,22 +1006,21 @@
         aprBadge.style.display = "none";
       }
 
+      syncOnboardingState(stats);
       renderLevelBars(stats.by_level || {}, stats.total_pushes || 0);
-    } catch (_) {
-      // handled in apiFetch
-    }
+    } catch (_) {}
   }
 
   function renderLevelBars(byLevel, total) {
     const container = $("dashboard-level-bars");
     if (!container) return;
     const levels = [
-      { key: "info", color: "var(--info)", label: "INFO 普通" },
-      { key: "success", color: "var(--success)", label: "SUCCESS 成功" },
-      { key: "warning", color: "var(--warning)", label: "WARNING 警告" },
-      { key: "error", color: "var(--danger)", label: "ERROR 报错" },
-      { key: "critical", color: "var(--critical)", label: "CRITICAL 紧急" },
-      { key: "debug", color: "var(--text-tertiary)", label: "DEBUG 调试" },
+      { key: "info", color: "var(--info)", label: "普通通知" },
+      { key: "success", color: "var(--success)", label: "成功提醒" },
+      { key: "warning", color: "var(--warning)", label: "警告提醒" },
+      { key: "error", color: "var(--danger)", label: "程序报错" },
+      { key: "critical", color: "var(--critical)", label: "紧急呼叫" },
+      { key: "debug", color: "var(--text-tertiary)", label: "调试记录" },
     ];
     container.innerHTML = levels
       .map(function (lv) {
@@ -937,12 +1036,10 @@
           pct +
           "%;background:" +
           lv.color +
-          ';"></div>' +
-          "</div>" +
+          ';"></div></div>' +
           '<span class="mono" style="text-align:right;color:var(--text-tertiary);">' +
           cnt +
-          "</span>" +
-          "</div>"
+          "</span></div>"
         );
       })
       .join("");
@@ -965,12 +1062,7 @@
           evType,
           {
             timestamp: item.created_at,
-            message: {
-              id: item.message_id,
-              title: item.title,
-              level: item.level,
-              source: item.source,
-            },
+            message: { id: item.message_id, title: item.title, level: item.level, source: item.source },
             report: {
               message_id: item.message_id,
               title: item.title,
@@ -982,27 +1074,25 @@
           false
         );
       });
-    } catch (_) {
-      // ignore initial hydration error
-    }
+    } catch (_) {}
   }
 
   async function flushDndQueueNow() {
     try {
       const res = await apiFetch("/api/v1/dnd/flush", { method: "POST", body: {} });
       if (res && (res.flushed || res.message_id)) {
-        showToast("免打扰暂存消息已合并发送", "success");
+        showToast("暂存的消息已合并发出", "success");
       } else {
-        showToast("当前免打扰队列为空，无需发送", "info");
+        showToast("目前没有暂存的消息", "info");
       }
       await loadDashboardStats();
     } catch (err) {
-      showToast("汇总发送失败: " + err.message, "error");
+      showToast("操作失败: " + err.message, "error");
     }
   }
 
   // -------------------------------------------------------------------------
-  // 2. Channels Center (20+ Specs + CRUD + Draft Connectivity Test)
+  // 2. Channels Center (Beginner-Friendly Progressive Disclosure!)
   // -------------------------------------------------------------------------
   async function loadChannelsAndSpecs() {
     try {
@@ -1018,7 +1108,7 @@
       renderChannelSpecsCatalog();
       syncChannelDependentSelectors();
     } catch (err) {
-      showToast("加载渠道列表失败: " + err.message, "error");
+      showToast("加载接收方式失败: " + err.message, "error");
     }
   }
 
@@ -1035,7 +1125,7 @@
     $("configured-channels-count").textContent = state.channels.length;
     if (!state.channels.length) {
       grid.innerHTML =
-        '<div class="empty-state" style="grid-column:1/-1;">尚未添加任何推送渠道。点击右上角「新建渠道」或从下方 20 种渠道目录中选择添加。</div>';
+        '<div class="empty-state" style="grid-column:1/-1;">你还没有添加任何接收方式。直接从下方「新手推荐」里选一个点「去配置」吧！</div>';
       return;
     }
 
@@ -1068,42 +1158,33 @@
           '<span class="badge">' +
           escapeHtml(typeTitle) +
           "</span>" +
-          "<code>" +
-          escapeHtml(ch.id) +
-          "</code>" +
+          (ch.fallback_channel_id
+            ? '<span class="badge level-warning">失败自动换 → ' +
+              escapeHtml(fbChannel ? fbChannel.name : ch.fallback_channel_id) +
+              "</span>"
+            : "") +
           "</div></div>" +
-          '<label class="switch" title="启用或暂停该渠道">' +
+          '<label class="switch" title="开启或暂停接收">' +
           '<input type="checkbox" class="ch-toggle-enable" data-id="' +
           escapeHtml(ch.id) +
           '" ' +
           (ch.enabled ? "checked" : "") +
           " />" +
           '<span class="switch-slider"></span></label>' +
-          "</div>" +
-          '<div class="channel-meta" style="margin-top:10px;">' +
-          '<span class="badge">失败重试 ' +
-          Number(ch.max_retries || 0) +
-          " 次</span>" +
-          (ch.fallback_channel_id
-            ? '<span class="badge level-warning">兜底切换 → ' +
-              escapeHtml(fbChannel ? fbChannel.name : ch.fallback_channel_id) +
-              "</span>"
-            : '<span class="badge">未设兜底</span>') +
           "</div></div>" +
           '<div class="channel-actions">' +
           '<button type="button" class="btn btn-sm btn-primary ch-btn-test" data-id="' +
           escapeHtml(ch.id) +
-          '">发送测试</button>' +
+          '">发条测试</button>' +
           '<div style="display:flex;gap:6px;">' +
           '<button type="button" class="btn btn-sm ch-btn-edit" data-id="' +
           escapeHtml(ch.id) +
-          '">编辑</button>' +
-          '<button type="button" class="btn btn-sm btn-icon btn-danger ch-btn-del" title="删除渠道" data-id="' +
+          '">修改</button>' +
+          '<button type="button" class="btn btn-sm btn-icon btn-danger ch-btn-del" title="删除" data-id="' +
           escapeHtml(ch.id) +
           '">' +
           SVGS.trash +
-          "</button>" +
-          "</div></div></div>"
+          "</button></div></div></div>"
         );
       })
       .join("");
@@ -1116,12 +1197,12 @@
             method: "PUT",
             body: { enabled: chk.checked },
           });
-          showToast("渠道已" + (chk.checked ? "启用" : "停用"), "success");
+          showToast(chk.checked ? "已开启该接收方式" : "已暂停该接收方式", "success");
           await loadChannelsAndSpecs();
           await loadDashboardStats();
         } catch (err) {
           chk.checked = !chk.checked;
-          showToast("更新状态失败: " + err.message, "error");
+          showToast("操作失败: " + err.message, "error");
         }
       });
     });
@@ -1138,15 +1219,12 @@
             { method: "POST", body: {} }
           );
           if (res.success) {
-            showToast(
-              "测试消息发送成功（耗时 " + Math.round(res.latency_ms || 0) + " ms）",
-              "success"
-            );
+            showToast("测试消息已发出，请看你的手机或电脑弹窗！", "success");
           } else {
-            showToast("测试未通过: " + (res.error || "未知响应"), "error");
+            showToast("没发通，请检查参数: " + (res.error || "未知原因"), "error");
           }
         } catch (err) {
-          showToast("测试请求失败: " + err.message, "error");
+          showToast("测试失败: " + err.message, "error");
         } finally {
           btn.disabled = false;
           btn.textContent = orig;
@@ -1156,9 +1234,8 @@
 
     grid.querySelectorAll(".ch-btn-edit").forEach(function (btn) {
       btn.addEventListener("click", function () {
-        const id = btn.getAttribute("data-id");
         const ch = state.channels.find(function (c) {
-          return c.id === id;
+          return c.id === btn.getAttribute("data-id");
         });
         if (ch) openChannelModal(ch.channel_type, ch);
       });
@@ -1167,15 +1244,11 @@
     grid.querySelectorAll(".ch-btn-del").forEach(function (btn) {
       btn.addEventListener("click", async function () {
         const id = btn.getAttribute("data-id");
-        const ch = state.channels.find(function (c) {
-          return c.id === id;
-        });
-        if (!window.confirm("确定要删除渠道「" + (ch ? ch.name : id) + "」吗？")) return;
+        const ch = state.channels.find(function (c) { return c.id === id; });
+        if (!window.confirm("确定要删除「" + (ch ? ch.name : id) + "」吗？")) return;
         try {
-          await apiFetch("/api/v1/channels/" + encodeURIComponent(id), {
-            method: "DELETE",
-          });
-          showToast("已删除渠道 " + (ch ? ch.name : id), "success");
+          await apiFetch("/api/v1/channels/" + encodeURIComponent(id), { method: "DELETE" });
+          showToast("已删除", "success");
           await loadChannelsAndSpecs();
           await loadDashboardStats();
         } catch (err) {
@@ -1190,34 +1263,48 @@
     const cat = state.selectedCategory;
     const kw = state.channelSearch.trim().toLowerCase();
 
-    const filtered = state.channelSpecs.filter(function (sp) {
+    let filtered = state.channelSpecs.filter(function (sp) {
+      if (kw) {
+        const guideInfo = CHANNEL_GUIDES[sp.channel_type] || {};
+        const hay = [
+          sp.channel_type,
+          sp.display_name,
+          guideInfo.short || sp.description,
+          (sp.aliases || []).join(" "),
+        ]
+          .join(" ")
+          .toLowerCase();
+        return hay.includes(kw);
+      }
+      if (cat === "recommended") {
+        return RECOMMENDED_TYPES.indexOf(sp.channel_type) !== -1;
+      }
       if (cat !== "all" && sp.category !== cat) return false;
-      if (!kw) return true;
-      const hay = [
-        sp.channel_type,
-        sp.display_name,
-        sp.description,
-        (sp.aliases || []).join(" "),
-      ]
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(kw);
+      return true;
     });
+
+    if (cat === "recommended" && !kw) {
+      filtered.sort(function (a, b) {
+        return RECOMMENDED_TYPES.indexOf(a.channel_type) - RECOMMENDED_TYPES.indexOf(b.channel_type);
+      });
+    }
 
     if (!filtered.length) {
       grid.innerHTML =
-        '<div class="empty-state" style="grid-column:1/-1;">没有符合筛选条件的推送渠道</div>';
+        '<div class="empty-state" style="grid-column:1/-1;">没找到匹配的接收方式，可以切换到「全部 (20)」查看所有平台</div>';
       return;
     }
 
-    const catLabels = {
-      domestic: "国内常用",
-      international: "国际与自建",
-      system: "系统与自定义",
-    };
-
     grid.innerHTML = filtered
       .map(function (sp) {
+        const guide = CHANNEL_GUIDES[sp.channel_type] || {};
+        const isRec = RECOMMENDED_TYPES.indexOf(sp.channel_type) !== -1;
+        const reqCount = (sp.config_fields || []).filter(function (f) { return f.required; }).length;
+        const reqHint =
+          reqCount === 0
+            ? "免填密钥，点一下就能用"
+            : "只需填 " + reqCount + " 项必填内容";
+
         return (
           '<div class="channel-card">' +
           "<div>" +
@@ -1225,28 +1312,18 @@
           '<h3 class="channel-name">' +
           escapeHtml(sp.display_name) +
           "</h3>" +
-          '<span class="badge">' +
-          escapeHtml(catLabels[sp.category] || sp.category) +
-          "</span></div>" +
-          '<div class="channel-meta" style="margin:6px 0 8px;">' +
-          "<code>" +
-          escapeHtml(sp.channel_type) +
-          "</code>" +
-          (sp.supports_markdown ? '<span class="badge level-info">Markdown</span>' : "") +
-          (sp.supports_rich_card ? '<span class="badge level-success">交互卡片</span>' : "") +
+          (isRec ? '<span class="tag-recommend">推荐</span>' : "") +
           "</div>" +
-          '<div style="font-size:12px;color:var(--text-secondary);line-height:1.55;">' +
-          escapeHtml(sp.description || "") +
+          '<div style="font-size:12.5px;color:var(--text-secondary);line-height:1.55;margin-top:8px;">' +
+          escapeHtml(guide.short || sp.description || "") +
           "</div></div>" +
           '<div class="channel-actions">' +
-          '<span style="font-size:11.5px;color:var(--text-tertiary);">参数项 ' +
-          (sp.config_fields || []).length +
-          " 个</span>" +
-          '<button type="button" class="btn btn-sm spec-btn-add" data-type="' +
+          '<span style="font-size:11.5px;color:var(--text-tertiary);">' +
+          escapeHtml(reqHint) +
+          "</span>" +
+          '<button type="button" class="btn btn-sm btn-primary spec-btn-add" data-type="' +
           escapeHtml(sp.channel_type) +
-          '">' +
-          SVGS.plus +
-          "<span>添加配置</span></button>" +
+          '">去配置</button>' +
           "</div></div>"
         );
       })
@@ -1259,172 +1336,241 @@
     });
   }
 
-  function buildDynamicSpecFieldsHtml(spec, configValues) {
-    if (!spec || !spec.config_fields || !spec.config_fields.length) {
-      return '<div class="empty-state" style="grid-column:1/-1;padding:18px;">该渠道无需填写额外参数，直接保存即可使用</div>';
+  // Render a single config field cleanly without intimidating variable names
+  function renderSingleConfigField(field, configValues, forceBadgeText) {
+    const key = field.key;
+    const hasExisting = configValues && configValues[key] !== undefined && configValues[key] !== null;
+    const val = hasExisting
+      ? configValues[key]
+      : field.default !== null && field.default !== undefined
+      ? field.default
+      : "";
+
+    const badgeHtml = forceBadgeText
+      ? '<span class="tag-optional">' + escapeHtml(forceBadgeText) + "</span>"
+      : field.required
+      ? '<span class="tag-required">必填</span>'
+      : '<span class="tag-optional">可略过</span>';
+
+    const hint = field.description
+      ? '<span class="form-hint">' + escapeHtml(field.description) + "</span>"
+      : "";
+
+    if (field.field_type === "boolean") {
+      const checked = Boolean(val);
+      return (
+        '<div class="form-group full">' +
+        '<div class="switch-row">' +
+        "<div><strong>" +
+        escapeHtml(field.label) +
+        "</strong> " +
+        badgeHtml +
+        (field.description ? '<div class="form-hint">' + escapeHtml(field.description) + "</div>" : "") +
+        "</div>" +
+        '<label class="switch"><input type="checkbox" data-cfg-key="' +
+        escapeHtml(key) +
+        '" data-cfg-type="boolean" ' +
+        (checked ? "checked" : "") +
+        ' /><span class="switch-slider"></span></label>' +
+        "</div></div>"
+      );
     }
 
-    return spec.config_fields
-      .map(function (field) {
-        const key = field.key;
-        const hasExisting = configValues && configValues[key] !== undefined && configValues[key] !== null;
-        const val = hasExisting
-          ? configValues[key]
-          : field.default !== null && field.default !== undefined
-          ? field.default
-          : "";
-        const reqStar = field.required ? '<span class="req-star">*</span>' : "";
-        const hint = field.description
-          ? '<span class="form-hint">' + escapeHtml(field.description) + "</span>"
-          : "";
+    if (field.field_type === "select") {
+      const optsHtml = (field.options || [])
+        .map(function (o) {
+          const ov = String(o.value);
+          const selected = String(val) === ov ? "selected" : "";
+          return '<option value="' + escapeHtml(ov) + '" ' + selected + ">" + escapeHtml(o.label || ov) + "</option>";
+        })
+        .join("");
+      return (
+        '<div class="form-group">' +
+        '<label class="form-label"><span>' +
+        escapeHtml(field.label) +
+        badgeHtml +
+        "</span></label>" +
+        '<select class="select" data-cfg-key="' +
+        escapeHtml(key) +
+        '" data-cfg-type="select">' +
+        optsHtml +
+        "</select>" +
+        hint +
+        "</div>"
+      );
+    }
 
-        if (field.field_type === "boolean") {
-          const checked = Boolean(val);
-          return (
-            '<div class="form-group full">' +
-            '<div class="switch-row">' +
-            "<div><strong>" +
-            escapeHtml(field.label) +
-            "</strong> <code>" +
-            escapeHtml(key) +
-            "</code>" +
-            (field.description ? '<div class="form-hint">' + escapeHtml(field.description) + "</div>" : "") +
-            "</div>" +
-            '<label class="switch"><input type="checkbox" data-cfg-key="' +
-            escapeHtml(key) +
-            '" data-cfg-type="boolean" ' +
-            (checked ? "checked" : "") +
-            ' /><span class="switch-slider"></span></label>' +
-            "</div></div>"
-          );
-        }
+    if (field.field_type === "textarea") {
+      const strVal = typeof val === "object" && val !== null ? JSON.stringify(val, null, 2) : String(val);
+      return (
+        '<div class="form-group full">' +
+        '<label class="form-label"><span>' +
+        escapeHtml(field.label) +
+        badgeHtml +
+        "</span></label>" +
+        '<textarea class="textarea mono" rows="3" data-cfg-key="' +
+        escapeHtml(key) +
+        '" data-cfg-type="textarea" placeholder="' +
+        escapeHtml(field.placeholder || "") +
+        '">' +
+        escapeHtml(strVal) +
+        "</textarea>" +
+        hint +
+        "</div>"
+      );
+    }
 
-        if (field.field_type === "select") {
-          const optsHtml = (field.options || [])
-            .map(function (o) {
-              const ov = String(o.value);
-              const selected = String(val) === ov ? "selected" : "";
-              return (
-                '<option value="' +
-                escapeHtml(ov) +
-                '" ' +
-                selected +
-                ">" +
-                escapeHtml(o.label || ov) +
-                "</option>"
-              );
-            })
-            .join("");
-          return (
-            '<div class="form-group">' +
-            '<label class="form-label"><span>' +
-            escapeHtml(field.label) +
-            reqStar +
-            "</span><code>" +
-            escapeHtml(key) +
-            "</code></label>" +
-            '<select class="select" data-cfg-key="' +
-            escapeHtml(key) +
-            '" data-cfg-type="select">' +
-            optsHtml +
-            "</select>" +
-            hint +
-            "</div>"
-          );
-        }
+    if (field.field_type === "password") {
+      return (
+        '<div class="form-group full">' +
+        '<label class="form-label"><span>' +
+        escapeHtml(field.label) +
+        badgeHtml +
+        "</span></label>" +
+        '<div class="input-with-btn">' +
+        '<input type="password" class="input mono" data-cfg-key="' +
+        escapeHtml(key) +
+        '" data-cfg-type="password" value="' +
+        escapeHtml(String(val)) +
+        '" placeholder="' +
+        escapeHtml(field.placeholder || "") +
+        '" autocomplete="off" />' +
+        '<button type="button" class="btn btn-sm pwd-reveal-btn">显示</button>' +
+        "</div>" +
+        (String(val) === SECRET_MASK
+          ? '<span class="form-hint" style="color:var(--success-text);">已安全保存过密钥；如果不修改直接点保存或点测试，会自动沿用原来的密钥。</span>'
+          : hint) +
+        "</div>"
+      );
+    }
 
-        if (field.field_type === "textarea") {
-          const strVal =
-            typeof val === "object" && val !== null
-              ? JSON.stringify(val, null, 2)
-              : String(val);
-          return (
-            '<div class="form-group full">' +
-            '<label class="form-label"><span>' +
-            escapeHtml(field.label) +
-            reqStar +
-            "</span><code>" +
-            escapeHtml(key) +
-            "</code></label>" +
-            '<textarea class="textarea mono" rows="3" data-cfg-key="' +
-            escapeHtml(key) +
-            '" data-cfg-type="textarea" placeholder="' +
-            escapeHtml(field.placeholder || "") +
-            '">' +
-            escapeHtml(strVal) +
-            "</textarea>" +
-            hint +
-            "</div>"
-          );
-        }
+    if (field.field_type === "number") {
+      return (
+        '<div class="form-group">' +
+        '<label class="form-label"><span>' +
+        escapeHtml(field.label) +
+        badgeHtml +
+        "</span></label>" +
+        '<input type="number" class="input mono" data-cfg-key="' +
+        escapeHtml(key) +
+        '" data-cfg-type="number" value="' +
+        escapeHtml(val === "" || val === null ? "" : String(val)) +
+        '" placeholder="' +
+        escapeHtml(field.placeholder || "") +
+        '" />' +
+        hint +
+        "</div>"
+      );
+    }
 
-        if (field.field_type === "password") {
-          return (
-            '<div class="form-group full">' +
-            '<label class="form-label"><span>' +
-            escapeHtml(field.label) +
-            reqStar +
-            "</span><code>" +
-            escapeHtml(key) +
-            "</code></label>" +
-            '<div class="input-with-btn">' +
-            '<input type="password" class="input mono" data-cfg-key="' +
-            escapeHtml(key) +
-            '" data-cfg-type="password" value="' +
-            escapeHtml(String(val)) +
-            '" placeholder="' +
-            escapeHtml(field.placeholder || "") +
-            '" autocomplete="off" />' +
-            '<button type="button" class="btn btn-sm pwd-reveal-btn">显示</button>' +
-            "</div>" +
-            (String(val) === SECRET_MASK
-              ? '<span class="form-hint" style="color:var(--success-text);">已安全保存密钥；如果不修改直接保存或点测试连通性，会自动沿用原密钥。</span>'
-              : hint) +
-            "</div>"
-          );
-        }
+    return (
+      '<div class="form-group full">' +
+      '<label class="form-label"><span>' +
+      escapeHtml(field.label) +
+      badgeHtml +
+      "</span></label>" +
+      '<input type="text" class="input" data-cfg-key="' +
+      escapeHtml(key) +
+      '" data-cfg-type="text" value="' +
+      escapeHtml(String(val)) +
+      '" placeholder="' +
+      escapeHtml(field.placeholder || "") +
+      '" />' +
+      hint +
+      "</div>"
+    );
+  }
 
-        if (field.field_type === "number") {
-          return (
-            '<div class="form-group">' +
-            '<label class="form-label"><span>' +
-            escapeHtml(field.label) +
-            reqStar +
-            "</span><code>" +
-            escapeHtml(key) +
-            "</code></label>" +
-            '<input type="number" class="input mono" data-cfg-key="' +
-            escapeHtml(key) +
-            '" data-cfg-type="number" value="' +
-            escapeHtml(val === "" || val === null ? "" : String(val)) +
-            '" placeholder="' +
-            escapeHtml(field.placeholder || "") +
-            '" />' +
-            hint +
-            "</div>"
-          );
-        }
+  // Build channel modal body with Required fields upfront & Optional fields neatly folded!
+  function buildChannelModalSectionsHtml(spec, existingCh) {
+    const isEdit = Boolean(existingCh);
+    const configValues = isEdit ? existingCh.config : null;
+    const guide = CHANNEL_GUIDES[spec.channel_type] || {};
+    const promoteSet = new Set(guide.promoteKeys || []);
 
-        return (
-          '<div class="form-group">' +
-          '<label class="form-label"><span>' +
-          escapeHtml(field.label) +
-          reqStar +
-          "</span><code>" +
-          escapeHtml(key) +
-          "</code></label>" +
-          '<input type="text" class="input" data-cfg-key="' +
-          escapeHtml(key) +
-          '" data-cfg-type="text" value="' +
-          escapeHtml(String(val)) +
-          '" placeholder="' +
-          escapeHtml(field.placeholder || "") +
-          '" />' +
-          hint +
-          "</div>"
-        );
+    const allFields = spec.config_fields || [];
+    const primaryFields = [];
+    const optionalFields = [];
+
+    allFields.forEach(function (f) {
+      if (f.required || promoteSet.has(f.key)) {
+        primaryFields.push(f);
+      } else {
+        optionalFields.push(f);
+      }
+    });
+
+    const guideHtml =
+      '<div class="guide-callout">' +
+      '<div class="guide-callout-title">怎么获取配置参数？</div>' +
+      '<div class="guide-callout-steps">' +
+      escapeHtml(guide.steps || spec.description || "按下方提示填写参数即可。") +
+      "</div></div>";
+
+    const primaryHtml = primaryFields.length
+      ? '<div class="form-grid">' +
+        primaryFields
+          .map(function (f) {
+            const customTag = !f.required && promoteSet.has(f.key) ? "按需选填" : null;
+            return renderSingleConfigField(f, configValues, customTag);
+          })
+          .join("") +
+        "</div>"
+      : '<div class="switch-row" style="margin-bottom:12px;border-color:var(--success-border);color:var(--success-text);">这个方式不需要填任何密钥或账号，直接点下方「保存」就能马上用！</div>';
+
+    const fallbackOptions =
+      '<option value="">不设置备用方式</option>' +
+      state.channels
+        .filter(function (c) { return !isEdit || c.id !== existingCh.id; })
+        .map(function (c) {
+          const sel = isEdit && existingCh.fallback_channel_id === c.id ? "selected" : "";
+          return '<option value="' + escapeHtml(c.id) + '" ' + sel + ">" + escapeHtml(c.name) + "</option>";
+        })
+        .join("");
+
+    const optionalFieldsHtml = optionalFields
+      .map(function (f) {
+        return renderSingleConfigField(f, configValues, null);
       })
       .join("");
+
+    const totalOptionalCount = optionalFields.length + 3;
+
+    const foldHtml =
+      '<details class="advanced-fold">' +
+      "<summary><span>展开更多选填设置（共 " +
+      totalOptionalCount +
+      " 项，保持默认即可，可略过不填）</span>" +
+      SVGS.chevronDown +
+      "</summary>" +
+      '<div class="advanced-fold-body">' +
+      '<div class="form-grid">' +
+      optionalFieldsHtml +
+      '<div class="form-group">' +
+      '<label class="form-label"><span>给它起个好记的名字 <span class="tag-optional">选填</span></span></label>' +
+      '<input type="text" class="input" id="modal-ch-name" value="' +
+      escapeHtml(isEdit ? existingCh.name : spec.display_name) +
+      '" required /></div>' +
+      '<div class="form-group">' +
+      '<label class="form-label"><span>万一没发通，自动改用哪个备用方式？ <span class="tag-optional">选填</span></span></label>' +
+      '<select class="select" id="modal-ch-fallback">' +
+      fallbackOptions +
+      "</select></div>" +
+      '<div class="form-group">' +
+      '<label class="form-label"><span>网络抖动时自动重试几次 <span class="tag-optional">默认 2 次</span></span></label>' +
+      '<input type="number" min="0" max="10" class="input mono" id="modal-ch-retries" value="' +
+      escapeHtml(isEdit ? existingCh.max_retries : 2) +
+      '" /></div>' +
+      '<div class="form-group">' +
+      '<label class="form-label"><span>保存后立即开启接收</span></label>' +
+      '<div class="switch-row" style="height:35px;padding:0 12px;">' +
+      "<span>启用状态</span>" +
+      '<label class="switch"><input type="checkbox" id="modal-ch-enabled" ' +
+      (!isEdit || existingCh.enabled ? "checked" : "") +
+      ' /><span class="switch-slider"></span></label></div></div>' +
+      "</div></div></details>";
+
+    return guideHtml + primaryHtml + foldHtml;
   }
 
   function collectModalChannelConfig(container) {
@@ -1446,97 +1592,62 @@
 
   function openChannelModal(initialType, existingCh) {
     if (!state.channelSpecs.length) {
-      showToast("渠道目录正在加载中，请稍候", "warning");
+      showToast("正在加载列表，请稍等一秒再点", "warning");
       return;
     }
     const isEdit = Boolean(existingCh);
-    const activeType = initialType || state.channelSpecs[0].channel_type;
+    const activeType = initialType || "bark";
     const spec = findSpec(activeType) || state.channelSpecs[0];
 
-    const typeOptions = state.channelSpecs
+    const sortedSpecs = state.channelSpecs.slice().sort(function (a, b) {
+      const ia = RECOMMENDED_TYPES.indexOf(a.channel_type);
+      const ib = RECOMMENDED_TYPES.indexOf(b.channel_type);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return 0;
+    });
+
+    const typeOptions = sortedSpecs
       .map(function (s) {
+        const recMark = RECOMMENDED_TYPES.indexOf(s.channel_type) !== -1 ? "（常用推荐）" : "";
         return (
           '<option value="' +
           escapeHtml(s.channel_type) +
           '" ' +
           (s.channel_type === spec.channel_type ? "selected" : "") +
           ">" +
-          escapeHtml(s.display_name + " (" + s.channel_type + ")") +
+          escapeHtml(s.display_name + recMark) +
           "</option>"
         );
       })
       .join("");
 
-    const fallbackOptions =
-      '<option value="">不设置备用渠道</option>' +
-      state.channels
-        .filter(function (c) {
-          return !isEdit || c.id !== existingCh.id;
-        })
-        .map(function (c) {
-          const sel =
-            isEdit && existingCh.fallback_channel_id === c.id ? "selected" : "";
-          return (
-            '<option value="' +
-            escapeHtml(c.id) +
-            '" ' +
-            sel +
-            ">" +
-            escapeHtml(c.name + " [" + c.channel_type + "]") +
-            "</option>"
-          );
-        })
-        .join("");
-
     const bodyHtml =
-      '<div class="form-grid" style="margin-bottom:10px;">' +
-      '<div class="form-group">' +
-      '<label class="form-label">渠道类型</label>' +
+      '<div class="form-group" ' +
+      (isEdit ? 'style="display:none;"' : "") +
+      ">" +
+      '<label class="form-label" for="modal-ch-type">选择你要添加的平台</label>' +
       '<select class="select" id="modal-ch-type" ' +
       (isEdit ? "disabled" : "") +
       ">" +
       typeOptions +
       "</select></div>" +
-      '<div class="form-group">' +
-      '<label class="form-label">显示名称</label>' +
-      '<input type="text" class="input" id="modal-ch-name" value="' +
-      escapeHtml(isEdit ? existingCh.name : spec.display_name) +
-      '" required /></div>' +
-      '<div class="form-group">' +
-      '<label class="form-label">失败自动重试次数</label>' +
-      '<input type="number" min="0" max="10" class="input mono" id="modal-ch-retries" value="' +
-      escapeHtml(isEdit ? existingCh.max_retries : 2) +
-      '" /></div>' +
-      '<div class="form-group">' +
-      '<label class="form-label">失败兜底备用渠道</label>' +
-      '<select class="select" id="modal-ch-fallback">' +
-      fallbackOptions +
-      "</select></div>" +
+      '<div id="modal-ch-dynamic-fields">' +
+      buildChannelModalSectionsHtml(spec, existingCh) +
       "</div>" +
-      '<div class="form-group">' +
-      '<div class="switch-row">' +
-      "<span>立即启用该渠道</span>" +
-      '<label class="switch"><input type="checkbox" id="modal-ch-enabled" ' +
-      (!isEdit || existingCh.enabled ? "checked" : "") +
-      ' /><span class="switch-slider"></span></label>' +
-      "</div></div>" +
-      '<div class="section-divider">' +
-      '<div style="font-size:12.5px;font-weight:600;margin-bottom:10px;color:var(--text-secondary);">渠道认证与连接参数</div>' +
-      '<div class="form-grid" id="modal-ch-dynamic-fields">' +
-      buildDynamicSpecFieldsHtml(spec, isEdit ? existingCh.config : null) +
-      "</div></div>" +
       '<div id="modal-draft-test-banner" style="display:none;margin-top:12px;"></div>';
 
     const footerHtml =
-      '<button type="button" class="btn" id="btn-modal-test-draft">测试草稿连通性</button>' +
+      '<button type="button" class="btn" id="btn-modal-test-draft">先发一条测试看看</button>' +
       '<div style="display:flex;gap:8px;">' +
       '<button type="button" class="btn" id="btn-modal-cancel-ch">取消</button>' +
       '<button type="button" class="btn btn-primary" id="btn-modal-save-ch">' +
-      (isEdit ? "保存修改" : "保存并添加") +
+      (isEdit ? "保存修改" : "保存并启用") +
       "</button></div>";
 
     openModal(
-      isEdit ? "编辑推送渠道 · " + existingCh.name : "新建推送渠道",
+      isEdit ? "修改接收方式 · " + existingCh.name : "添加接收方式 · " + spec.display_name,
       bodyHtml,
       footerHtml
     );
@@ -1557,9 +1668,10 @@
     $("modal-ch-type").addEventListener("change", function (ev) {
       const nextSpec = findSpec(ev.target.value);
       if (nextSpec) {
-        $("modal-ch-name").value = nextSpec.display_name;
-        dynBox.innerHTML = buildDynamicSpecFieldsHtml(nextSpec, null);
+        $("modal-title").textContent = "添加接收方式 · " + nextSpec.display_name;
+        dynBox.innerHTML = buildChannelModalSectionsHtml(nextSpec, null);
         bindPasswordToggles();
+        $("modal-draft-test-banner").style.display = "none";
       }
     });
 
@@ -1569,7 +1681,7 @@
       const btn = $("btn-modal-test-draft");
       const banner = $("modal-draft-test-banner");
       btn.disabled = true;
-      btn.textContent = "正在发送测试...";
+      btn.textContent = "正在试发...";
       banner.style.display = "none";
       try {
         const res = await apiFetch("/api/v1/channels/test-draft", {
@@ -1584,37 +1696,39 @@
         if (res.success) {
           banner.innerHTML =
             '<div class="switch-row" style="border-color:var(--success-border);color:var(--success-text);font-size:12.5px;">' +
-            "连通性验证通过（HTTP " +
-            (res.status_code || 200) +
-            "，耗时 " +
-            Math.round(res.latency_ms || 0) +
-            " ms）</div>";
+            "测试消息发送成功！请看一眼你的手机或电脑屏幕，确认收到后点右下角「保存并启用」即可。</div>";
         } else {
           banner.innerHTML =
             '<div class="switch-row" style="border-color:var(--danger-border);color:var(--danger-text);font-size:12.5px;">' +
-            "验证未通过：" +
-            escapeHtml(res.error || "未知错误") +
+            "没发通，请核对上方必填项是否填对：" +
+            escapeHtml(res.error || "连接失败") +
             "</div>";
         }
       } catch (err) {
         banner.style.display = "block";
         banner.innerHTML =
-          '<div class="switch-row" style="border-color:var(--danger-border);color:var(--danger-text);font-size:12.5px;">请求异常：' +
+          '<div class="switch-row" style="border-color:var(--danger-border);color:var(--danger-text);font-size:12.5px;">测试出错：' +
           escapeHtml(err.message) +
           "</div>";
       } finally {
         btn.disabled = false;
-        btn.textContent = "测试草稿连通性";
+        btn.textContent = "先发一条测试看看";
       }
     });
 
     $("btn-modal-save-ch").addEventListener("click", async function () {
+      const currSpec = findSpec($("modal-ch-type").value);
+      const nameEl = $("modal-ch-name");
+      const enabledEl = $("modal-ch-enabled");
+      const retriesEl = $("modal-ch-retries");
+      const fallbackEl = $("modal-ch-fallback");
+
       const payload = {
         channel_type: $("modal-ch-type").value,
-        name: $("modal-ch-name").value.trim(),
-        enabled: $("modal-ch-enabled").checked,
-        max_retries: Number($("modal-ch-retries").value || 0),
-        fallback_channel_id: $("modal-ch-fallback").value || null,
+        name: (nameEl ? nameEl.value.trim() : "") || (currSpec ? currSpec.display_name : "新接收方式"),
+        enabled: enabledEl ? enabledEl.checked : true,
+        max_retries: retriesEl ? Number(retriesEl.value || 0) : 2,
+        fallback_channel_id: fallbackEl && fallbackEl.value ? fallbackEl.value : null,
         config: collectModalChannelConfig(dynBox),
       };
       try {
@@ -1623,25 +1737,25 @@
             method: "PUT",
             body: payload,
           });
-          showToast("渠道配置已更新", "success");
+          showToast("修改已保存", "success");
         } else {
           await apiFetch("/api/v1/channels", {
             method: "POST",
             body: payload,
           });
-          showToast("新渠道已添加", "success");
+          showToast("添加成功！现在可以发消息试试了", "success");
         }
         closeModal();
         await loadChannelsAndSpecs();
         await loadDashboardStats();
       } catch (err) {
-        showToast("保存渠道失败: " + err.message, "error");
+        showToast("保存失败: " + err.message, "error");
       }
     });
   }
 
   // -------------------------------------------------------------------------
-  // 3. Routing Profiles & Global DND Workbench
+  // 3. Groups (Routing Profiles) & Sleep Do-Not-Disturb
   // -------------------------------------------------------------------------
   async function loadRoutingAndSettings() {
     try {
@@ -1662,8 +1776,9 @@
       populateSecurityFormFromSettings();
       renderProfilesList();
       syncChannelDependentSelectors();
+      refreshQuickSampleUrl();
     } catch (err) {
-      showToast("加载路由与设置失败: " + err.message, "error");
+      showToast("加载设置失败: " + err.message, "error");
     }
   }
 
@@ -1671,31 +1786,20 @@
     const box = $("profiles-list-container");
     if (!state.profiles.length) {
       box.innerHTML =
-        '<div class="empty-state">尚未创建路由策略组。点击右上角「新建路由组」即可组合多个主力渠道与失败兜底渠道。</div>';
+        '<div class="empty-state">目前还没有建分组（不建分组也完全不影响正常使用，默认会发给你开启的所有方式）。</div>';
       return;
     }
 
     const chMap = {};
-    state.channels.forEach(function (c) {
-      chMap[c.id] = c.name;
-    });
+    state.channels.forEach(function (c) { chMap[c.id] = c.name; });
 
     box.innerHTML = state.profiles
       .map(function (prof) {
         const primaries = (prof.channel_ids || [])
-          .map(function (id) {
-            return '<span class="badge level-info">' + escapeHtml(chMap[id] || id) + "</span>";
-          })
+          .map(function (id) { return '<span class="badge level-info">' + escapeHtml(chMap[id] || id) + "</span>"; })
           .join(" ");
         const failovers = (prof.failover_channel_ids || [])
-          .map(function (id) {
-            return '<span class="badge level-warning">' + escapeHtml(chMap[id] || id) + "</span>";
-          })
-          .join(" ");
-        const aiLevels = (prof.trigger_agent_on_levels || [])
-          .map(function (lv) {
-            return levelBadge(lv);
-          })
+          .map(function (id) { return '<span class="badge level-warning">' + escapeHtml(chMap[id] || id) + "</span>"; })
           .join(" ");
 
         return (
@@ -1706,44 +1810,32 @@
           escapeHtml(prof.name) +
           "</code></h3>" +
           '<div style="font-size:12px;color:var(--text-tertiary);margin-top:3px;">' +
-          escapeHtml(prof.description || "未填写备注") +
+          escapeHtml(prof.description || "无备注") +
           "</div></div>" +
           '<div style="display:flex;gap:6px;">' +
           '<button type="button" class="btn btn-sm prof-btn-edit" data-name="' +
           escapeHtml(prof.name) +
-          '">编辑</button>' +
-          '<button type="button" class="btn btn-sm btn-icon btn-danger prof-btn-del" title="删除路由组" data-name="' +
+          '">修改</button>' +
+          '<button type="button" class="btn btn-sm btn-icon btn-danger prof-btn-del" title="删除分组" data-name="' +
           escapeHtml(prof.name) +
           '">' +
           SVGS.trash +
-          "</button>" +
-          "</div></div>" +
+          "</button></div></div>" +
           '<div style="display:grid;gap:6px;font-size:12px;margin-top:4px;">' +
-          "<div><span style='color:var(--text-tertiary);'>主力渠道：</span> " +
-          (primaries || '<span style="color:var(--text-tertiary)">未绑定</span>') +
+          "<div><span style='color:var(--text-tertiary);'>同时发给：</span> " +
+          (primaries || '<span style="color:var(--text-tertiary)">未选择</span>') +
           "</div>" +
-          "<div><span style='color:var(--text-tertiary);'>兜底渠道：</span> " +
-          (failovers || '<span style="color:var(--text-tertiary)">无</span>') +
-          "</div>" +
-          '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding-top:4px;">' +
-          '<span class="badge">去重 ' +
-          Number(prof.dedup_window_seconds || 0) +
-          " 秒</span>" +
-          '<span class="badge">' +
-          (prof.respect_dnd ? "遵守免打扰" : "忽略免打扰") +
-          "</span>" +
-          "<span style='color:var(--text-tertiary);'>自动排障：</span>" +
-          (aiLevels || '<span style="color:var(--text-tertiary)">关闭</span>') +
-          "</div></div></div>"
+          (failovers
+            ? "<div><span style='color:var(--text-tertiary);'>万一失败自动改发：</span> " + failovers + "</div>"
+            : "") +
+          "</div></div>"
         );
       })
       .join("");
 
     box.querySelectorAll(".prof-btn-edit").forEach(function (b) {
       b.addEventListener("click", function () {
-        const prof = state.profiles.find(function (p) {
-          return p.name === b.getAttribute("data-name");
-        });
+        const prof = state.profiles.find(function (p) { return p.name === b.getAttribute("data-name"); });
         if (prof) openProfileModal(prof);
       });
     });
@@ -1751,16 +1843,14 @@
     box.querySelectorAll(".prof-btn-del").forEach(function (b) {
       b.addEventListener("click", async function () {
         const name = b.getAttribute("data-name");
-        if (!window.confirm("确定要删除路由策略组「" + name + "」吗？")) return;
+        if (!window.confirm("确定要删除分组「" + name + "」吗？")) return;
         try {
-          await apiFetch("/api/v1/profiles/" + encodeURIComponent(name), {
-            method: "DELETE",
-          });
-          showToast("已删除路由组 " + name, "success");
+          await apiFetch("/api/v1/profiles/" + encodeURIComponent(name), { method: "DELETE" });
+          showToast("已删除分组 " + name, "success");
           await loadRoutingAndSettings();
           await loadDashboardStats();
         } catch (err) {
-          showToast("删除路由组失败: " + err.message, "error");
+          showToast("删除失败: " + err.message, "error");
         }
       });
     });
@@ -1770,13 +1860,11 @@
     const isEdit = Boolean(existingProf);
     const primSet = new Set(isEdit ? existingProf.channel_ids || [] : []);
     const failSet = new Set(isEdit ? existingProf.failover_channel_ids || [] : []);
-    const lvlSet = new Set(
-      isEdit ? existingProf.trigger_agent_on_levels || [] : ["error", "critical"]
-    );
+    const lvlSet = new Set(isEdit ? existingProf.trigger_agent_on_levels || [] : ["error", "critical"]);
 
     function renderChPills(cls, selectedSet) {
       if (!state.channels.length) {
-        return '<span style="color:var(--text-tertiary);font-size:12px;">请先在「推送渠道中心」添加至少一个渠道</span>';
+        return '<span style="color:var(--text-tertiary);font-size:12px;">请先去「接收方式」页面添加至少一种方式</span>';
       }
       return state.channels
         .map(function (c) {
@@ -1795,105 +1883,97 @@
         .join("");
     }
 
-    const allLevels = ["debug", "info", "success", "warning", "error", "critical"];
+    const allLevels = [
+      { k: "error", l: "程序报错" },
+      { k: "critical", l: "紧急呼叫" },
+      { k: "warning", l: "警告提醒" },
+    ];
     const lvlPills = allLevels
       .map(function (lv) {
         return (
           '<label class="pill-check"><input type="checkbox" class="prof-lvl-chk" value="' +
-          lv +
+          lv.k +
           '" ' +
-          (lvlSet.has(lv) ? "checked" : "") +
+          (lvlSet.has(lv.k) ? "checked" : "") +
           " /><span>" +
-          lv.toUpperCase() +
+          lv.l +
           "</span></label>"
         );
       })
       .join("");
 
     openModal(
-      isEdit ? "编辑路由策略组 · " + existingProf.name : "新建智能路由策略组",
-      '<div class="form-grid" style="margin-bottom:10px;">' +
-        '<div class="form-group">' +
-        '<label class="form-label">路由组标识名（英文或短名）</label>' +
+      isEdit ? "修改群发分组 · " + existingProf.name : "新建群发分组",
+      '<div class="form-group">' +
+        '<label class="form-label"><span>分组代号 <span class="tag-required">必填</span></span></label>' +
         '<input type="text" class="input mono" id="modal-prof-name" value="' +
         escapeHtml(isEdit ? existingProf.name : "") +
-        '" placeholder="ops-critical" ' +
+        '" placeholder="例如：work 或 urgent（发消息时指定这个名字即可）" ' +
         (isEdit ? "disabled" : "") +
         " required /></div>" +
         '<div class="form-group">' +
-        '<label class="form-label">防刷屏去重窗口（秒）</label>' +
-        '<input type="number" min="0" class="input mono" id="modal-prof-dedup" value="' +
-        escapeHtml(isEdit ? existingProf.dedup_window_seconds : 60) +
-        '" /></div></div>' +
-        '<div class="form-group">' +
-        '<label class="form-label">用途说明</label>' +
-        '<input type="text" class="input" id="modal-prof-desc" value="' +
-        escapeHtml(isEdit ? existingProf.description : "") +
-        '" placeholder="例如：核心生产故障同时推飞书和 Bark，失败自动改发邮件" /></div>' +
-        '<div class="form-group">' +
-        '<label class="form-label">主力发送渠道（可多选并发）</label>' +
+        '<label class="form-label"><span>勾选这个分组要发往哪些地方 <span class="tag-required">至少勾 1 个</span></span></label>' +
         '<div class="pill-selector">' +
         renderChPills("prof-prim-chk", primSet) +
         "</div></div>" +
+        '<details class="advanced-fold">' +
+        "<summary><span>展开更多选填项（备注说明、失败备用方式、防刷屏秒数，可略过）</span>" +
+        SVGS.chevronDown +
+        "</summary>" +
+        '<div class="advanced-fold-body">' +
         '<div class="form-group">' +
-        '<label class="form-label">失败兜底渠道（当主力渠道出错时自动启用）</label>' +
+        '<label class="form-label">一句话备注说明 <span class="tag-optional">选填</span></label>' +
+        '<input type="text" class="input" id="modal-prof-desc" value="' +
+        escapeHtml(isEdit ? existingProf.description : "") +
+        '" placeholder="例如：重要报警同时发手机和邮箱" /></div>' +
+        '<div class="form-group">' +
+        '<label class="form-label">万一上面没发通，自动改发给谁？ <span class="tag-optional">选填</span></label>' +
         '<div class="pill-selector">' +
         renderChPills("prof-fail-chk", failSet) +
         "</div></div>" +
         '<div class="form-group">' +
-        '<label class="form-label">自动拉起 AI 排障的消息等级</label>' +
+        '<label class="form-label">防重复刷屏间隔（秒）</label>' +
+        '<input type="number" min="0" class="input mono" id="modal-prof-dedup" value="' +
+        escapeHtml(isEdit ? existingProf.dedup_window_seconds : 60) +
+        '" /></div>' +
+        '<div class="form-group">' +
+        '<label class="form-label">收到哪种消息自动让 AI 看报错？</label>' +
         '<div class="pill-selector">' +
         lvlPills +
         "</div></div>" +
-        '<div class="form-group" style="margin-bottom:0;">' +
-        '<div class="switch-row"><span>遵守夜间免打扰时段</span>' +
+        '<div class="switch-row"><span>夜间睡觉免打扰时段自动静音暂存</span>' +
         '<label class="switch"><input type="checkbox" id="modal-prof-dnd" ' +
         (!isEdit || existingProf.respect_dnd ? "checked" : "") +
-        ' /><span class="switch-slider"></span></label></div></div>',
+        ' /><span class="switch-slider"></span></label></div>' +
+        "</div></details>",
       '<button type="button" class="btn" id="btn-prof-cancel">取消</button>' +
-        '<button type="button" class="btn btn-primary" id="btn-prof-save">保存路由组</button>'
+        '<button type="button" class="btn btn-primary" id="btn-prof-save">保存分组</button>'
     );
 
     $("btn-prof-cancel").addEventListener("click", closeModal);
     $("btn-prof-save").addEventListener("click", async function () {
       const name = $("modal-prof-name").value.trim();
       if (!name) {
-        showToast("请输入路由策略组名称", "warning");
+        showToast("请先填一个分组代号", "warning");
         return;
       }
-      const primIds = Array.from(document.querySelectorAll(".prof-prim-chk:checked")).map(
-        function (el) { return el.value; }
-      );
-      const failIds = Array.from(document.querySelectorAll(".prof-fail-chk:checked")).map(
-        function (el) { return el.value; }
-      );
-      const trigLvls = Array.from(document.querySelectorAll(".prof-lvl-chk:checked")).map(
-        function (el) { return el.value; }
-      );
-
       const payload = {
         name: name,
         description: $("modal-prof-desc").value.trim(),
-        channel_ids: primIds,
-        failover_channel_ids: failIds,
+        channel_ids: Array.from(document.querySelectorAll(".prof-prim-chk:checked")).map(function (el) { return el.value; }),
+        failover_channel_ids: Array.from(document.querySelectorAll(".prof-fail-chk:checked")).map(function (el) { return el.value; }),
         dedup_window_seconds: Number($("modal-prof-dedup").value || 0),
         respect_dnd: $("modal-prof-dnd").checked,
-        trigger_agent_on_levels: trigLvls,
+        trigger_agent_on_levels: Array.from(document.querySelectorAll(".prof-lvl-chk:checked")).map(function (el) { return el.value; }),
       };
 
       try {
         if (isEdit) {
-          await apiFetch("/api/v1/profiles/" + encodeURIComponent(name), {
-            method: "PUT",
-            body: payload,
-          });
-          showToast("路由策略组已更新", "success");
+          await apiFetch("/api/v1/profiles/" + encodeURIComponent(name), { method: "PUT", body: payload });
+          showToast("分组已更新", "success");
         } else {
-          await apiFetch("/api/v1/profiles", {
-            method: "POST",
-            body: payload,
-          });
-          showToast("路由策略组已创建", "success");
+          await apiFetch("/api/v1/profiles", { method: "POST", body: payload });
+          showToast("新分组已创建", "success");
         }
         closeModal();
         await loadRoutingAndSettings();
@@ -1905,14 +1985,14 @@
   }
 
   // -------------------------------------------------------------------------
-  // 4. Playground, Webhooks & Legacy Protocol Compatibility Workbench
+  // 4. Send Message, Code Generator & Legacy Compatibility
   // -------------------------------------------------------------------------
   function syncChannelDependentSelectors() {
     const profSelect = $("pg-profile");
     if (profSelect) {
       const prev = profSelect.value;
       profSelect.innerHTML =
-        '<option value="">默认（发往所选或全部已启用渠道）</option>' +
+        '<option value="">不选分组（直接按上方所选方式发送）</option>' +
         state.profiles
           .map(function (p) {
             return (
@@ -1930,13 +2010,11 @@
     const pillsBox = $("pg-channels-pills");
     if (pillsBox) {
       const checkedPrev = new Set(
-        Array.from(pillsBox.querySelectorAll("input:checked")).map(function (i) {
-          return i.value;
-        })
+        Array.from(pillsBox.querySelectorAll("input:checked")).map(function (i) { return i.value; })
       );
       if (!state.channels.length) {
         pillsBox.innerHTML =
-          '<span style="font-size:12px;color:var(--text-tertiary);">暂未添加渠道（可前往「推送渠道中心」开启桌面弹窗或添加飞书/Bark）</span>';
+          '<span style="font-size:12px;color:var(--text-tertiary);">你还没添加接收方式，请先去左侧「接收方式」开启本机弹窗或添加手机通知</span>';
       } else {
         pillsBox.innerHTML = state.channels
           .map(function (c) {
@@ -1947,7 +2025,7 @@
               (checkedPrev.has(c.id) ? "checked" : "") +
               " /><span>" +
               escapeHtml(c.name) +
-              (c.enabled ? "" : " (已停用)") +
+              (c.enabled ? "" : " (已暂停)") +
               "</span></label>"
             );
           })
@@ -1966,19 +2044,14 @@
   function collectPlaygroundPayload() {
     const selectedChannels = Array.from(
       document.querySelectorAll("#pg-channels-pills input:checked")
-    ).map(function (el) {
-      return el.value;
-    });
+    ).map(function (el) { return el.value; });
     const tagsRaw = $("pg-tags").value.trim();
     const tags = tagsRaw
-      ? tagsRaw
-          .split(",")
-          .map(function (s) { return s.trim(); })
-          .filter(Boolean)
+      ? tagsRaw.split(",").map(function (s) { return s.trim(); }).filter(Boolean)
       : [];
 
     const payload = {
-      title: $("pg-title").value.trim() || "OmniPush 测试通知",
+      title: $("pg-title").value.trim() || "测试通知",
       content: $("pg-content").value,
       level: $("pg-level").value,
       format: $("pg-format").value,
@@ -2000,26 +2073,18 @@
     const origin = window.location.origin;
     const apiKey = getSessionApiKey();
     const hasConfiguredKey = Boolean(state.settings && state.settings.api_key);
-    const bodyToken = apiKey || (hasConfiguredKey ? "你的访问密钥" : "");
+    const bodyToken = apiKey || (hasConfiguredKey ? "你的访问密码" : "");
     const payloadWithToken = bodyToken ? Object.assign({ token: bodyToken }, p) : p;
 
     if (state.pgCodeTab === "python") {
-      const pyContent = JSON.stringify(p.content);
-      const pyTitle = JSON.stringify(p.title);
       codeEl.textContent =
-        "# 方式一：本地导入 push.py 单函数调用（100% 兼容旧代码）\n" +
-        "from push import send_push\n\n" +
-        "send_push(\n" +
-        "    message=" + pyContent + ",\n" +
-        "    title=" + pyTitle + ",\n" +
-        '    level="' + p.level + '",\n' +
-        "    desktop_toast_enabled=True,  # 或传 feishu_token / bark_token 等\n" +
-        ")\n\n" +
-        "# 方式二：通过 HTTP 请求调用网关（无需拼 Header，直接在 JSON 传 token 即可）\n" +
-        "import httpx\n\n" +
-        'resp = httpx.post(\n    "' + origin + '/api/v1/push",\n' +
-        "    json=" + JSON.stringify(payloadWithToken, null, 4) + "\n)\n" +
-        "print(resp.json())";
+        "# 方法 A：请求当前运行中的推送软件（推荐，会自动发往你在界面配好的所有设备）\n" +
+        "import requests\n\n" +
+        'requests.post(\n    "' + origin + '/api/v1/push",\n' +
+        "    json=" + JSON.stringify(payloadWithToken, null, 4) + "\n)\n\n" +
+        "# 方法 B：不启动桌面端，直接把根目录 push.py 导入你的脚本使用（兼容旧写法）\n" +
+        "from push import send_push\n" +
+        "send_push(" + JSON.stringify(p.content) + ", title=" + JSON.stringify(p.title) + ")";
       return;
     }
 
@@ -2027,7 +2092,7 @@
       const bodyStr = JSON.stringify(payloadWithToken, null, 2).replace(/'/g, "'\\''");
       const hintLine = bodyToken
         ? ""
-        : '# 若开启了远程网关密码，直接在下方 JSON 里加一行 "token": "你的密钥" 即可\n';
+        : '# 如果以后设了外网访问密码，直接在下面 JSON 里加一行 "token": "你的密码" 即可，不用改请求头\n';
       codeEl.textContent =
         hintLine +
         'curl -X POST "' +
@@ -2042,11 +2107,7 @@
 
     const qs = new URLSearchParams();
     if (p.level !== "info") qs.set("level", p.level);
-    if (p.format !== "markdown") qs.set("format", p.format);
     if (p.profile) qs.set("profile", p.profile);
-    if (p.channels && p.channels.length) qs.set("channels", p.channels.join(","));
-    if (p.url) qs.set("url", p.url);
-    if (p.analyze) qs.set("analyze", "true");
     if (bodyToken) qs.set("token", bodyToken);
     const queryStr = qs.toString() ? "?" + qs.toString() : "";
     const barkUrl =
@@ -2058,12 +2119,11 @@
       queryStr;
 
     codeEl.textContent =
-      "# 浏览器地址栏或任意脚本一行网址直发：\n" +
+      "# 最省事的方法：直接用浏览器打开、或者任何语言请求下面这行网址就能发通知！\n" +
+      "# （把网址最后两段换成你自己的「标题」和「内容」即可）\n\n" +
       barkUrl +
-      "\n\n# 终端 curl 调用：\n" +
-      'curl -G "' +
-      barkUrl +
-      '"';
+      "\n\n# 如果在命令行或脚本里用 curl 调用：\n" +
+      'curl "' + barkUrl + '"';
   }
 
   function updateWebhookGuide() {
@@ -2083,29 +2143,14 @@
     }
 
     const guides = {
-      github:
-        "# GitHub 仓库 -> Settings -> Webhooks -> Add webhook\n" +
-        "# Content type 选择 application/json\n" +
-        "Payload URL: " + fullUrl,
-      gitlab:
-        "# GitLab 项目 -> Settings -> Webhooks\n" +
-        "URL: " + fullUrl,
-      grafana:
-        "# Grafana / Prometheus Alertmanager -> Contact points -> Webhook\n" +
-        "HTTP POST URL: " + fullUrl,
-      "uptime-kuma":
-        "# Uptime Kuma -> 设置 -> 通知 -> Webhook (application/json)\n" +
-        "Post URL: " + fullUrl,
-      qinglong:
-        "# 青龙面板 -> 系统设置 -> 通知设置 -> 自定义 Webhook\n" +
-        "Webhook URL: " + fullUrl,
+      github: "步骤：打开你的 GitHub 仓库 → Settings → Webhooks → Add webhook，把上方地址填进 Payload URL，Content type 选 application/json 保存即可。",
+      gitlab: "步骤：打开 GitLab 项目 → Settings → Webhooks，把上方地址粘贴进去保存即可。",
+      grafana: "步骤：打开 Grafana 告警设置 → Contact points → 新增 Webhook，把上方地址粘贴进去即可。",
+      "uptime-kuma": "步骤：打开 Uptime Kuma 设置 → 通知 → 通知类型选 Webhook，把上方地址粘贴进 Post URL 保存即可。",
+      qinglong: "步骤：打开青龙面板 → 系统设置 → 通知设置 → 自定义 Webhook，请求方式选 POST，填入上方地址即可。",
     };
 
-    const sample = SAMPLE_WEBHOOK_PAYLOADS[provider] || SAMPLE_WEBHOOK_PAYLOADS.qinglong;
-    $("webhook-guide-code").textContent =
-      guides[provider] +
-      "\n\n# 模拟回调 JSON 示例：\n" +
-      JSON.stringify(sample.body, null, 2);
+    $("webhook-guide-code").textContent = guides[provider] || guides.qinglong;
   }
 
   function getCompatSpec(proto) {
@@ -2115,106 +2160,64 @@
         : "") || window.location.origin;
     const rawKey =
       getSessionApiKey() ||
-      (state.settings && state.settings.api_key ? "你的密钥" : "local");
+      (state.settings && state.settings.api_key ? "你的访问密码" : "local");
     const prof = $("pg-profile") ? $("pg-profile").value : "";
     const tokenExpr = prof ? rawKey + "@" + prof : rawKey;
     const tipSuffix =
-      "\n\n# 定向分流技巧：把密钥写成 密钥@路由组名 或 密钥@渠道名（本机免密可直接写 @feishu 或 local@ops），\n" +
-      "# 即使老软件没有选渠道的下拉框，也能精准指定走哪条路线。";
+      "\n\n小技巧：如果老软件没地方选分组，你可以在填密码的位置写成「密码@分组名」（本机免密码可直接写 local@feishu），就能指定发给谁！";
 
     const specs = {
       serverchan: {
         copyUrl: baseUrl + "/" + tokenExpr + ".send",
         simPath: "/" + encodeURIComponent(tokenExpr) + ".send",
-        simBody: { title: "方糖兼容接管测试", desp: "老项目无需改代码，换个域名直接推全渠道。", tags: "compat|serverchan" },
+        simBody: { title: "方糖兼容测试", desp: "老项目不用改代码，换个网址直接发通了！" },
         guide:
-          "# 方糖 Server酱 (Turbo / 经典版 / SC³) 替换说明\n" +
-          "# 原官方地址: https://sctapi.ftqq.com/SCTxxx.send\n" +
-          "# 替换为本软件: " + baseUrl + "/" + tokenExpr + ".send  (SC³ 也支持 " + baseUrl + "/send/" + tokenExpr + ".send)\n" +
-          "# 原样返回状态码: {\"code\": 0, \"message\": \"success\", ...}\n\n" +
-          'curl -X POST "' + baseUrl + "/" + tokenExpr + '.send" \\\n' +
-          '  -d "title=NAS备份完成&desp=今日快照已同步完成"' +
-          tipSuffix,
+          "怎么换：把老软件里原本的 https://sctapi.ftqq.com/SCTxxx.send 直接换成上方这行网址即可（如果是 Server酱³ 则换成 " +
+          baseUrl + "/send/" + tokenExpr + ".send）。" + tipSuffix,
       },
       pushplus: {
         copyUrl: baseUrl + "/send",
         simPath: "/send",
-        simBody: { token: tokenExpr, title: "PushPlus 兼容接管测试", content: "<b>HTML 与 Markdown</b> 自动识别转发成功。", template: "html" },
+        simBody: { token: tokenExpr, title: "PushPlus 兼容测试", content: "换个网址直接接管成功！", template: "markdown" },
         guide:
-          "# PushPlus (推送加) 替换说明\n" +
-          "# 原官方地址: http://www.pushplus.plus/send\n" +
-          "# 替换为本软件: " + baseUrl + "/send\n" +
-          "# 老软件 token 框填写: " + tokenExpr + "\n" +
-          "# 原样返回状态码: {\"code\": 200, \"msg\": \"请求成功\", ...}\n\n" +
-          'curl -X POST "' + baseUrl + '/send" -H "Content-Type: application/json" \\\n' +
-          "  -d '" + JSON.stringify({ token: tokenExpr, title: "定时签到完成", content: "全部任务执行成功", template: "markdown" }) + "'" +
-          tipSuffix,
+          "怎么换：把老软件里原本的 http://www.pushplus.plus/send 换成上方地址，Token 框填 " + tokenExpr + "（本机免密时保留原值也能通）。" + tipSuffix,
       },
       bark: {
         copyUrl: baseUrl + "/bark/" + tokenExpr,
         simPath: "/bark/push",
-        simBody: { device_key: tokenExpr, title: "Bark 服务端兼容测试", body: "支持路径调用与 JSON 协议自动接管。", level: "timeSensitive" },
+        simBody: { device_key: tokenExpr, title: "Bark 兼容测试", body: "自建 Bark 服务器地址接管成功！" },
         guide:
-          "# Bark 自建服务器替换说明\n" +
-          "# 1) 分开填「服务器地址」和「Key」的软件：地址填 " + baseUrl + "/bark （或 " + baseUrl + "），Key 填 " + tokenExpr + "\n" +
-          "# 2) 填完整前缀链接的软件：直接填 " + baseUrl + "/bark/" + tokenExpr + "\n" +
-          "# 原样返回状态码: {\"code\": 200, \"message\": \"success\", ...}\n\n" +
-          'curl "' + baseUrl + "/bark/" + tokenExpr + '/编译已完成/所有单元测试通过?level=timeSensitive"' +
-          tipSuffix,
+          "怎么换：\n1) 如果老软件让你分开填「Bark 服务器」和「Key」：服务器填 " + baseUrl + "/bark ，Key 填 " + tokenExpr + "\n2) 如果让你填完整前缀网址：直接复制上方输入框里的地址粘贴过去即可。" + tipSuffix,
       },
       dingtalk: {
         copyUrl: baseUrl + "/robot/send?access_token=" + tokenExpr,
         simPath: "/robot/send?access_token=" + encodeURIComponent(tokenExpr),
-        simBody: { msgtype: "markdown", markdown: { title: "钉钉兼容接管测试", text: "### 告警恢复\n- 节点负载已回落正常范围" } },
-        guide:
-          "# 钉钉群机器人 Webhook 替换说明\n" +
-          "# 原官方地址: https://oapi.dingtalk.com/robot/send?access_token=xxx\n" +
-          "# 替换为本软件: " + baseUrl + "/robot/send?access_token=" + tokenExpr + "\n" +
-          "# 无需计算加签，自动提取文本与卡片并原样返回 {\"errcode\": 0, \"errmsg\": \"ok\"}" +
-          tipSuffix,
+        simBody: { msgtype: "markdown", markdown: { title: "钉钉兼容测试", text: "无需算加签直接转发成功！" } },
+        guide: "怎么换：把老软件里的钉钉机器人 Webhook 网址直接换成上方地址即可（不用开加签）。" + tipSuffix,
       },
       wecom: {
         copyUrl: baseUrl + "/cgi-bin/webhook/send?key=" + tokenExpr,
         simPath: "/cgi-bin/webhook/send?key=" + encodeURIComponent(tokenExpr),
-        simBody: { msgtype: "markdown", markdown: { content: "### 企微兼容接管测试\n- 磁盘空间巡检正常" } },
-        guide:
-          "# 企业微信群机器人 Webhook 替换说明\n" +
-          "# 原官方地址: https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx\n" +
-          "# 替换为本软件: " + baseUrl + "/cgi-bin/webhook/send?key=" + tokenExpr + "\n" +
-          "# 原样返回状态码: {\"errcode\": 0, \"errmsg\": \"ok\"}" +
-          tipSuffix,
+        simBody: { msgtype: "text", text: { content: "企业微信机器人兼容转发成功！" } },
+        guide: "怎么换：把老软件里的企业微信群机器人 Webhook 地址直接换成上方地址即可。" + tipSuffix,
       },
       feishu: {
         copyUrl: baseUrl + "/open-apis/bot/v2/hook/" + tokenExpr,
         simPath: "/open-apis/bot/v2/hook/" + encodeURIComponent(tokenExpr),
-        simBody: { msg_type: "text", content: { text: "飞书机器人兼容接管测试成功。" } },
-        guide:
-          "# 飞书群机器人 Webhook 替换说明\n" +
-          "# 原官方地址: https://open.feishu.cn/open-apis/bot/v2/hook/xxx\n" +
-          "# 替换为本软件: " + baseUrl + "/open-apis/bot/v2/hook/" + tokenExpr + "\n" +
-          "# 原样返回状态码: {\"code\": 0, \"msg\": \"success\"}" +
-          tipSuffix,
+        simBody: { msg_type: "text", content: { text: "飞书机器人兼容转发成功！" } },
+        guide: "怎么换：把老软件里的飞书机器人 Webhook 地址直接换成上方地址即可。" + tipSuffix,
       },
       telegram: {
         copyUrl: baseUrl + "/bot" + tokenExpr + "/sendMessage",
         simPath: "/bot" + encodeURIComponent(tokenExpr) + "/sendMessage",
-        simBody: { chat_id: 10001, text: "Telegram 反代接管测试成功，已自动转发至国内渠道。" },
-        guide:
-          "# Telegram Bot API 反代接管说明\n" +
-          "# 自定义 Telegram API 地址填: " + baseUrl + "\n" +
-          "# Bot Token 填: " + tokenExpr + " （若软件强制要求数字前缀也可填 123456:" + tokenExpr + "）\n" +
-          "# 原样返回状态码: {\"ok\": true, \"result\": {...}}" +
-          tipSuffix,
+        simBody: { chat_id: 10001, text: "Telegram 反代接管成功，国外软件通知已转回国内手机！" },
+        guide: "怎么换：很多国外软件只支持发 Telegram 且国内连不上，把它的 Telegram API 地址改成 " + baseUrl + " ，Bot Token 填 " + tokenExpr + " 即可转回你的国内微信/飞书/Bark！" + tipSuffix,
       },
       gotify: {
         copyUrl: baseUrl + "/message?token=" + tokenExpr,
         simPath: "/message?token=" + encodeURIComponent(tokenExpr),
-        simBody: { title: "Gotify 兼容接管测试", message: "高优先级消息自动映射紧急级别。", priority: 6 },
-        guide:
-          "# Gotify 服务端替换说明\n" +
-          "# Server URL 填: " + baseUrl + " ，App Token 填: " + tokenExpr + "\n" +
-          "# 同时支持 ?token= 与 X-Gotify-Key 请求头，priority >= 8 自动升级为最高紧急级别" +
-          tipSuffix,
+        simBody: { title: "Gotify 兼容测试", message: "Gotify 通知接管成功！", priority: 6 },
+        guide: "怎么换：把 Gotify 服务器地址填成 " + baseUrl + " ，Token 填 " + tokenExpr + " 即可。" + tipSuffix,
       },
     };
     return specs[proto] || specs.serverchan;
@@ -2233,12 +2236,12 @@
     const entries = Object.values(rep.results || {});
 
     const statusLine = rep.suppressed_by_dedup
-      ? '<span class="badge level-warning">命中去重拦截 (第 ' + rep.dedup_count + " 次)</span>"
+      ? '<span class="badge level-warning">防刷屏拦下 (重复第 ' + rep.dedup_count + " 次)</span>"
       : rep.queued_by_dnd
-      ? '<span class="badge level-info">已存入免打扰队列</span>'
+      ? '<span class="badge level-info">免打扰时段，已帮你暂存</span>'
       : rep.overall_success
-      ? '<span class="badge level-success">投递成功</span>'
-      : '<span class="badge level-error">未送达或渠道报错</span>';
+      ? '<span class="badge level-success">发送成功</span>'
+      : '<span class="badge level-error">没有发出去</span>';
 
     const rowsHtml = entries.length
       ? entries
@@ -2252,33 +2255,26 @@
               '">' +
               (r.success ? "成功" : "失败") +
               "</span>" +
-              "<code>" +
+              "<strong>" +
               escapeHtml(r.channel_id) +
-              "</code>" +
-              '<span style="font-size:12px;color:var(--text-tertiary);">(' +
-              escapeHtml(r.channel_type) +
-              ")</span>" +
-              (r.used_fallback ? '<span class="badge level-warning">备用兜底生效</span>' : "") +
+              "</strong>" +
+              (r.used_fallback ? '<span class="badge level-warning">已自动走备用通道</span>' : "") +
               "</div>" +
               (r.error
-                ? '<div class="event-summary" style="color:var(--danger-text);">原因：' +
-                  escapeHtml(r.error) +
-                  "</div>"
+                ? '<div class="event-summary" style="color:var(--danger-text);">原因：' + escapeHtml(r.error) + "</div>"
                 : "") +
               "</div>" +
               '<div class="event-time">' +
               Math.round(r.latency_ms || 0) +
-              " ms · " +
-              (r.attempts || 1) +
-              " 次</div></div>"
+              " ms</div></div>"
             );
           })
           .join("")
-      : '<div class="form-hint" style="margin-top:8px;">当前未匹配到已启用的推送渠道，请先前往「推送渠道中心」添加并启用至少一个渠道。</div>';
+      : '<div class="form-hint" style="margin-top:8px;">你还没有开启任何接收方式，请先去左侧「接收方式」添加并开启至少一个！</div>';
 
     const aiBlock = rep.agent_analysis
       ? '<div style="margin-top:10px;padding:12px;border-radius:8px;background:var(--bg-surface);border:1px solid var(--brand-border);">' +
-        '<div style="font-size:12px;font-weight:600;color:var(--brand);margin-bottom:6px;">附带 AI 诊断报告</div>' +
+        '<div style="font-size:12px;font-weight:600;color:var(--brand);margin-bottom:6px;">AI 报错分析报告</div>' +
         renderSafeMarkdown(rep.agent_analysis) +
         "</div>"
       : "";
@@ -2286,9 +2282,7 @@
     box.innerHTML =
       '<div style="padding:13px 14px;border-radius:9px;border:1px solid var(--border-default);background:var(--bg-surface-2);">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
-      '<div style="font-size:12.5px;"><span style="color:var(--text-tertiary);">消息编号：</span><code>' +
-      escapeHtml(rep.message_id) +
-      "</code></div>" +
+      '<div style="font-size:12.5px;font-weight:560;">发送结果</div>' +
       statusLine +
       "</div>" +
       rowsHtml +
@@ -2297,20 +2291,30 @@
   }
 
   // -------------------------------------------------------------------------
-  // 5. AI Agent Configuration & Diagnostic Arena
+  // 5. AI Error Helper (Visual Mode Cards hiding irrelevant inputs!)
   // -------------------------------------------------------------------------
+  function applyAgentModeVisual(modeValue) {
+    const effectiveCard = modeValue === "cli" ? "cli" : "llm_api";
+    $("ag-mode").value = modeValue;
+    document.querySelectorAll("#ag-mode-cards .mode-card").forEach(function (card) {
+      card.classList.toggle("active", card.getAttribute("data-agcard") === effectiveCard);
+    });
+    $("ag-panel-llm").style.display = effectiveCard === "llm_api" ? "block" : "none";
+    $("ag-panel-cli").style.display = effectiveCard === "cli" ? "block" : "none";
+  }
+
   async function loadAgentWorkspace() {
     try {
       const results = await Promise.all([
         apiFetch("/api/v1/agent/config"),
-        apiFetch("/api/v1/agent-logs?limit=40"),
+        apiFetch("/api/v1/agent-logs?limit=30"),
         apiFetch("/api/v1/history?limit=15"),
       ]);
       const cfg = results[0] || {};
       state.agentConfig = cfg;
 
       $("ag-enabled").checked = Boolean(cfg.agent_enabled);
-      $("ag-mode").value = cfg.agent_mode || "auto";
+      applyAgentModeVisual(cfg.agent_mode || "auto");
       $("ag-strategy").value = cfg.agent_dispatch_strategy || "async_followup";
       $("ag-base-url").value = cfg.agent_base_url || "";
       $("ag-model").value = cfg.agent_model || "";
@@ -2330,24 +2334,22 @@
       renderAgentLogsList(results[1] || []);
       populateAgentHistoryPicker((results[2] || {}).items || []);
     } catch (err) {
-      showToast("加载 AI 排障设置失败: " + err.message, "error");
+      showToast("加载 AI 设置失败: " + err.message, "error");
     }
   }
 
   async function loadAgentLogs() {
     try {
-      const logs = await apiFetch("/api/v1/agent-logs?limit=40");
+      const logs = await apiFetch("/api/v1/agent-logs?limit=30");
       renderAgentLogsList(logs || []);
-    } catch (_) {
-      // ignore
-    }
+    } catch (_) {}
   }
 
   function populateAgentHistoryPicker(items) {
     const sel = $("ag-pick-history");
     if (!sel) return;
     sel.innerHTML =
-      '<option value="">手动输入报错内容</option>' +
+      '<option value="">使用下方文本框里的内容</option>' +
       items
         .map(function (it) {
           return (
@@ -2357,13 +2359,9 @@
             escapeHtml(it.title) +
             '" data-content="' +
             escapeHtml(it.content) +
-            '">[' +
-            escapeHtml(String(it.level).toUpperCase()) +
-            "] " +
+            '">' +
             escapeHtml(it.title) +
-            " (" +
-            escapeHtml(it.message_id) +
-            ")</option>"
+            "</option>"
           );
         })
         .join("");
@@ -2372,8 +2370,7 @@
   function renderAgentLogsList(logs) {
     const box = $("agent-logs-list");
     if (!logs.length) {
-      box.innerHTML =
-        '<div class="empty-state">暂无诊断流水记录，点击上方「立即拉起 AI 诊断」即可查看推理与查日志过程。</div>';
+      box.innerHTML = '<div class="empty-state">目前还没有分析记录，点上方「立即让 AI 帮我分析」即可体验。</div>';
       return;
     }
     box.innerHTML = logs
@@ -2383,33 +2380,18 @@
             ? "level-success"
             : lg.event_type === "agent.failed"
             ? "level-error"
-            : lg.event_type === "tool.call"
-            ? "level-warning"
             : "level-info";
-        const detailStr =
-          lg.detail && Object.keys(lg.detail).length
-            ? JSON.stringify(lg.detail)
-            : "";
         return (
           '<div class="event-item">' +
           '<div class="event-main">' +
-          '<div class="event-title-row">' +
-          '<span class="badge ' +
+          '<div class="event-title-row"><span class="badge ' +
           cls +
           '">' +
           escapeHtml(lg.event_type) +
-          "</span>" +
-          (lg.message_id ? "<code>" + escapeHtml(lg.message_id) + "</code>" : "") +
-          "</div>" +
+          "</span></div>" +
           '<div class="event-summary">' +
           escapeHtml(lg.summary) +
-          "</div>" +
-          (detailStr
-            ? '<div class="mono" style="font-size:11px;color:var(--text-tertiary);margin-top:4px;word-break:break-all;">' +
-              escapeHtml(detailStr.slice(0, 260)) +
-              "</div>"
-            : "") +
-          "</div>" +
+          "</div></div>" +
           '<div class="event-time">' +
           escapeHtml(formatTime(lg.created_at)) +
           "</div></div>"
@@ -2419,25 +2401,31 @@
   }
 
   // -------------------------------------------------------------------------
-  // 6. Bidirectional MCP & Human Approvals Workbench
+  // 6. Connect Coding AI (MCP) & Mobile Approvals
   // -------------------------------------------------------------------------
   async function loadMcpAndApprovals() {
     renderMcpToolsCards();
+    updateMcpPasteGuide();
     try {
       const results = await Promise.all([
         apiFetch("/api/v1/mcp/config-snippets"),
         apiFetch(
           "/api/v1/approvals" +
-            (state.approvalStatusFilter
-              ? "?status=" + encodeURIComponent(state.approvalStatusFilter)
-              : "")
+            (state.approvalStatusFilter ? "?status=" + encodeURIComponent(state.approvalStatusFilter) : "")
         ),
       ]);
       state.mcpSnippets = results[0];
       renderMcpSnippetCode();
       renderApprovalsList(results[1] || []);
     } catch (err) {
-      showToast("加载 MCP 与审批列表失败: " + err.message, "error");
+      showToast("加载配置失败: " + err.message, "error");
+    }
+  }
+
+  function updateMcpPasteGuide() {
+    const el = $("mcp-where-to-paste");
+    if (el) {
+      el.textContent = MCP_PASTE_GUIDES[state.mcpClient] || MCP_PASTE_GUIDES.cursor;
     }
   }
 
@@ -2445,14 +2433,10 @@
     try {
       const list = await apiFetch(
         "/api/v1/approvals" +
-          (state.approvalStatusFilter
-            ? "?status=" + encodeURIComponent(state.approvalStatusFilter)
-            : "")
+          (state.approvalStatusFilter ? "?status=" + encodeURIComponent(state.approvalStatusFilter) : "")
       );
       renderApprovalsList(list || []);
-    } catch (_) {
-      // ignore
-    }
+    } catch (_) {}
   }
 
   function renderMcpToolsCards() {
@@ -2477,27 +2461,20 @@
   function renderMcpSnippetCode() {
     const pre = $("mcp-snippet-code");
     if (!pre || !state.mcpSnippets) return;
-    const clientData =
-      (state.mcpSnippets.clients || {})[state.mcpClient] || {};
+    const clientData = (state.mcpSnippets.clients || {})[state.mcpClient] || {};
 
     if (state.mcpClient === "claude_desktop") {
-      if (state.mcpTransport === "stdio") {
-        pre.textContent = clientData.json || state.mcpSnippets.stdio.json;
-      } else {
-        pre.textContent =
-          "// Claude Desktop 推荐使用本机 stdio 直连；远程 HTTP 配置如下：\n" +
-          state.mcpSnippets.http.json;
-      }
+      pre.textContent =
+        state.mcpTransport === "stdio"
+          ? clientData.json || state.mcpSnippets.stdio.json
+          : state.mcpSnippets.http.json;
       return;
     }
 
     if (state.mcpTransport === "stdio") {
       pre.textContent = clientData.stdio_json || state.mcpSnippets.stdio.json;
     } else {
-      pre.textContent =
-        clientData.http_json ||
-        clientData.sse_json ||
-        state.mcpSnippets.http.json;
+      pre.textContent = clientData.http_json || clientData.sse_json || state.mcpSnippets.http.json;
     }
   }
 
@@ -2505,13 +2482,13 @@
     const box = $("approvals-list-container");
     if (!records.length) {
       box.innerHTML =
-        '<div class="empty-state">当前没有符合筛选条件的审批记录。点击右上角「发起模拟审批」可当场体验手机卡片与点击唤醒流程。</div>';
+        '<div class="empty-state">目前没有待你确认的请求。想看看手机点按钮确认是什么样子，可以点右上角「发一条模拟审批试试」！</div>';
       return;
     }
 
     const statusTextMap = {
-      pending: "待批复",
-      approved: "已批准",
+      pending: "等你批复",
+      approved: "已同意",
       rejected: "已拒绝",
       expired: "已过期",
     };
@@ -2523,17 +2500,15 @@
           ? '<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:8px;">' +
             '<input type="text" class="input apr-comment-input" data-id="' +
             escapeHtml(rec.id) +
-            '" placeholder="填写批复备注（例如：同意执行，请先备份旧表）..." />' +
+            '" placeholder="顺手写句交代（选填，例如：同意，记得先备份一下）..." />' +
             '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
             (rec.options || ["approve", "reject"])
               .map(function (opt) {
                 const lower = String(opt).toLowerCase();
-                const btnCls =
-                  lower === "approve" || lower === "批准" || lower === "yes"
-                    ? "btn-success"
-                    : lower === "reject" || lower === "拒绝" || lower === "deny"
-                    ? "btn-danger"
-                    : "btn-primary";
+                const isApprove = lower === "approve" || lower === "批准" || lower === "yes";
+                const isReject = lower === "reject" || lower === "拒绝" || lower === "deny";
+                const btnCls = isApprove ? "btn-success" : isReject ? "btn-danger" : "btn-primary";
+                const btnLabel = isApprove ? "同意执行" : isReject ? "拒绝" : opt;
                 return (
                   '<button type="button" class="btn btn-sm ' +
                   btnCls +
@@ -2541,18 +2516,18 @@
                   escapeHtml(rec.id) +
                   '" data-decision="' +
                   escapeHtml(opt) +
-                  '">确认：' +
-                  escapeHtml(opt) +
+                  '">' +
+                  escapeHtml(btnLabel) +
                   "</button>"
                 );
               })
               .join("") +
             "</div></div>"
           : '<div style="margin-top:8px;font-size:12px;color:var(--text-secondary);">' +
-            "最终决定：<code>" +
+            "处理结果：<strong>" +
             escapeHtml(rec.decision || rec.status) +
-            "</code>" +
-            (rec.comment ? " · 备注：<strong>" + escapeHtml(rec.comment) + "</strong>" : "") +
+            "</strong>" +
+            (rec.comment ? " · 备注：" + escapeHtml(rec.comment) : "") +
             "</div>";
 
         return (
@@ -2563,9 +2538,7 @@
           escapeHtml(rec.title) +
           "</h3>" +
           '<div class="channel-meta">' +
-          "<code>" +
-          escapeHtml(rec.id) +
-          "</code> · 发起方 <strong>" +
+          "发起人 <strong>" +
           escapeHtml(rec.requester) +
           "</strong> · " +
           escapeHtml(formatTime(rec.created_at)) +
@@ -2579,7 +2552,7 @@
           '<div style="font-size:12px;"><a href="/approve/' +
           encodeURIComponent(rec.token) +
           '" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:4px;color:var(--info);text-decoration:none;">' +
-          "<span>打开手机端独立审批页预览</span>" +
+          "<span>点此预览你在手机上点开链接看到的卡片页面</span>" +
           SVGS.external +
           "</a></div>" +
           actionHtml +
@@ -2592,20 +2565,18 @@
       btn.addEventListener("click", async function () {
         const id = btn.getAttribute("data-id");
         const decision = btn.getAttribute("data-decision");
-        const commentInp = box.querySelector(
-          '.apr-comment-input[data-id="' + id + '"]'
-        );
+        const commentInp = box.querySelector('.apr-comment-input[data-id="' + id + '"]');
         const comment = commentInp ? commentInp.value.trim() : "";
         try {
           await apiFetch("/api/v1/approvals/" + encodeURIComponent(id) + "/decide", {
             method: "POST",
             body: { decision: decision, comment: comment || null },
           });
-          showToast("已完成批复：" + decision, "success");
+          showToast("已提交你的决定", "success");
           await loadApprovals();
           await loadDashboardStats();
         } catch (err) {
-          showToast("提交批复失败: " + err.message, "error");
+          showToast("提交失败: " + err.message, "error");
         }
       });
     });
@@ -2613,22 +2584,28 @@
 
   function openCreateApprovalModal() {
     openModal(
-      "发起模拟远程人工审批",
-      '<div class="form-group">' +
-        '<label class="form-label">审批事项标题</label>' +
-        '<input type="text" class="input" id="modal-apr-title" value="准备执行线上数据库迁移，是否批准？" /></div>' +
+      "发一条模拟审批体验一下",
+      '<div class="guide-callout">' +
+        "点下方发送后，你的手机/电脑会收到一条带审批链接的通知；点开链接就能体验在手机上点「同意 / 拒绝」的效果。" +
+        "</div>" +
         '<div class="form-group">' +
-        '<label class="form-label">详细说明（支持 Markdown）</label>' +
-        '<textarea class="textarea mono" id="modal-apr-desc" rows="4">- **目标实例**: `prod-mysql-01`\n- **变更内容**: 新增订单追踪索引字段\n- **预计影响**: 在线执行不锁表，耗时约 8 秒。</textarea></div>' +
-        '<div class="form-grid">' +
+        '<label class="form-label">询问标题</label>' +
+        '<input type="text" class="input" id="modal-apr-title" value="代码测试已通过，是否现在部署上线？" /></div>' +
         '<div class="form-group">' +
-        '<label class="form-label">可选按钮（逗号分隔）</label>' +
+        '<label class="form-label">具体内容说明</label>' +
+        '<textarea class="textarea" id="modal-apr-desc" rows="3">本次共更新 3 个文件，自动化测试全部通过，预计重启耗时 5 秒。</textarea></div>' +
+        '<details class="advanced-fold">' +
+        "<summary><span>更多选填设置（自定义按钮文字、有效时间）</span>" +
+        SVGS.chevronDown +
+        "</summary>" +
+        '<div class="advanced-fold-body"><div class="form-grid">' +
+        '<div class="form-group"><label class="form-label">按钮选项（逗号隔开）</label>' +
         '<input type="text" class="input" id="modal-apr-opts" value="approve, reject" /></div>' +
-        '<div class="form-group">' +
-        '<label class="form-label">有效时间（秒）</label>' +
-        '<input type="number" min="30" class="input mono" id="modal-apr-exp" value="1800" /></div></div>',
+        '<div class="form-group"><label class="form-label">有效时间（秒）</label>' +
+        '<input type="number" min="30" class="input mono" id="modal-apr-exp" value="1800" /></div>' +
+        "</div></div></details>",
       '<button type="button" class="btn" id="btn-cancel-new-apr">取消</button>' +
-        '<button type="button" class="btn btn-primary" id="btn-submit-new-apr">发送推送并创建审批单</button>'
+        '<button type="button" class="btn btn-primary" id="btn-submit-new-apr">立即发送模拟审批</button>'
     );
 
     $("btn-cancel-new-apr").addEventListener("click", closeModal);
@@ -2638,29 +2615,29 @@
         .map(function (s) { return s.trim(); })
         .filter(Boolean);
       try {
-        const res = await apiFetch("/api/v1/approvals", {
+        await apiFetch("/api/v1/approvals", {
           method: "POST",
           body: {
-            title: $("modal-apr-title").value.trim() || "人工审批请求",
+            title: $("modal-apr-title").value.trim() || "请求确认",
             description: $("modal-apr-desc").value,
             options: opts.length ? opts : ["approve", "reject"],
-            requester: "web-console",
+            requester: "模拟演练",
             expires_in_seconds: Number($("modal-apr-exp").value || 1800),
             wait: false,
           },
         });
         closeModal();
-        showToast("已创建审批单 " + res.id + " 并向渠道发出通知", "success");
+        showToast("模拟审批已发出，可以在右侧列表点预览链接体验！", "success");
         await loadApprovals();
         await loadDashboardStats();
       } catch (err) {
-        showToast("发起审批失败: " + err.message, "error");
+        showToast("发送失败: " + err.message, "error");
       }
     });
   }
 
   // -------------------------------------------------------------------------
-  // 7. History Audit & Gateway Security Settings
+  // 7. History & Security Settings
   // -------------------------------------------------------------------------
   async function loadHistory() {
     const qs = new URLSearchParams();
@@ -2685,21 +2662,20 @@
       const items = data.items || [];
       const tbody = $("history-table-body");
       if (!items.length) {
-        tbody.innerHTML =
-          '<tr><td colspan="6" class="empty-state" style="border:none;">暂无符合筛选条件的推送历史记录</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="empty-state" style="border:none;">没有找到符合条件的发送记录</td></tr>';
       } else {
         tbody.innerHTML = items
           .map(function (it) {
             const stBadge = it.suppressed_by_dedup
-              ? '<span class="badge level-warning">去重拦截 (' + it.dedup_count + ")</span>"
+              ? '<span class="badge level-warning">防刷屏拦下 (' + it.dedup_count + ")</span>"
               : it.queued_by_dnd
               ? '<span class="badge level-info">免打扰暂存</span>'
               : it.overall_success
-              ? '<span class="badge level-success">送达成功</span>'
-              : '<span class="badge level-error">未送达</span>';
+              ? '<span class="badge level-success">发送成功</span>'
+              : '<span class="badge level-error">没发出去</span>';
 
             const aiBadge = it.agent_analysis
-              ? '<span class="badge level-info">含诊断报告</span>'
+              ? '<span class="badge level-info">有分析报告</span>'
               : '<span style="color:var(--text-tertiary);font-size:12px;">—</span>';
 
             return (
@@ -2741,10 +2717,9 @@
       const totalPages = Math.max(1, Math.ceil(state.historyTotal / state.historyLimit));
       $("history-page-info").textContent = "第 " + page + " / " + totalPages + " 页";
       $("btn-hist-prev").disabled = state.historyOffset <= 0;
-      $("btn-hist-next").disabled =
-        state.historyOffset + state.historyLimit >= state.historyTotal;
+      $("btn-hist-next").disabled = state.historyOffset + state.historyLimit >= state.historyTotal;
     } catch (err) {
-      showToast("查询历史记录失败: " + err.message, "error");
+      showToast("加载历史记录失败: " + err.message, "error");
     }
   }
 
@@ -2762,38 +2737,29 @@
                 '<span class="badge ' +
                 (r.success ? "level-success" : "level-error") +
                 '">' +
-                (r.success ? "HTTP " + (r.status_code || 200) : "失败") +
+                (r.success ? "发送成功" : "发送失败") +
                 "</span>" +
-                "<code>" +
+                "<strong>" +
                 escapeHtml(r.channel_id) +
-                "</code> <span style='font-size:12px;color:var(--text-tertiary);'>(" +
-                escapeHtml(r.channel_type) +
-                ")</span>" +
-                (r.used_fallback ? '<span class="badge level-warning">备用兜底</span>' : "") +
+                "</strong>" +
+                (r.used_fallback ? '<span class="badge level-warning">备用通道发出</span>' : "") +
                 "</div>" +
                 (r.error
-                  ? '<div class="event-summary" style="color:var(--danger-text);">' +
-                    escapeHtml(r.error) +
-                    "</div>"
+                  ? '<div class="event-summary" style="color:var(--danger-text);">' + escapeHtml(r.error) + "</div>"
                   : "") +
                 "</div>" +
                 '<div class="event-time">' +
                 Math.round(r.latency_ms || 0) +
-                " ms · " +
-                (r.attempts || 1) +
-                " 次</div></div>"
+                " ms</div></div>"
               );
             })
             .join("")
-        : '<div class="empty-state" style="padding:14px;">无单渠道发送明细（可能命中去重拦截、暂存进免打扰队列或当时未启用渠道）</div>';
+        : '<div class="empty-state" style="padding:14px;">没有发送回执（可能被防刷屏拦下、暂存在免打扰里，或当时还未添加接收方式）</div>';
 
       const bodyHtml =
         '<div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">' +
         levelBadge(item.level) +
-        "<code>" +
-        escapeHtml(item.message_id) +
-        "</code>" +
-        '<span class="badge">来源 ' +
+        '<span class="badge">来源：' +
         escapeHtml(item.source) +
         "</span>" +
         '<span class="mono" style="font-size:11.5px;color:var(--text-tertiary);">' +
@@ -2803,36 +2769,34 @@
         escapeHtml(item.title) +
         "</h2>" +
         (item.url
-          ? '<div style="margin-bottom:12px;font-size:12px;">附带链接：<a href="' +
+          ? '<div style="margin-bottom:12px;font-size:12px;">跳转链接：<a href="' +
             escapeHtml(item.url) +
             '" target="_blank" rel="noopener" style="color:var(--info);">' +
             escapeHtml(item.url) +
             "</a></div>"
           : "") +
         '<div class="card" style="padding:14px;background:var(--bg-surface-2);">' +
-        '<div style="font-size:11.5px;font-weight:600;color:var(--text-tertiary);margin-bottom:8px;">消息正文 · <code>' +
-        escapeHtml(item.format) +
-        "</code></div>" +
+        '<div style="font-size:11.5px;font-weight:600;color:var(--text-tertiary);margin-bottom:8px;">消息内容</div>' +
         renderSafeMarkdown(item.content) +
         "</div>" +
-        '<div style="font-size:12.5px;font-weight:600;color:var(--text-secondary);margin:16px 0 8px;">各渠道发送回执</div>' +
+        '<div style="font-size:12.5px;font-weight:600;color:var(--text-secondary);margin:16px 0 8px;">各接收方式发送情况</div>' +
         resultsHtml +
         '<div style="display:flex;align-items:center;justify-content:space-between;margin:16px 0 8px;">' +
-        '<div style="font-size:12.5px;font-weight:600;color:var(--text-secondary);">AI 排障诊断报告</div>' +
-        '<button type="button" class="btn btn-sm btn-primary" id="btn-drawer-run-ai">对此记录运行 AI 诊断</button>' +
+        '<div style="font-size:12.5px;font-weight:600;color:var(--text-secondary);">AI 报错分析</div>' +
+        '<button type="button" class="btn btn-sm btn-primary" id="btn-drawer-run-ai">让 AI 分析这条消息</button>' +
         "</div>" +
         '<div id="drawer-ai-box" class="card" style="padding:14px;background:var(--bg-surface-2);">' +
         (item.agent_analysis
           ? renderSafeMarkdown(item.agent_analysis)
-          : '<div style="color:var(--text-tertiary);font-size:12px;">该记录尚未关联 AI 诊断结论，可点击右上角按钮立即排查。</div>') +
+          : '<div style="color:var(--text-tertiary);font-size:12px;">还没有运行过 AI 分析，需要排查原因可点右上角按钮。</div>') +
         "</div>";
 
-      openDrawer("记录详情 · " + item.message_id, bodyHtml);
+      openDrawer("消息详情", bodyHtml);
 
       $("btn-drawer-run-ai").addEventListener("click", async function () {
         const btn = $("btn-drawer-run-ai");
         btn.disabled = true;
-        btn.textContent = "正在分析...";
+        btn.textContent = "分析中...";
         try {
           const res = await apiFetch("/api/v1/agent/analyze", {
             method: "POST",
@@ -2840,16 +2804,16 @@
           });
           if (res.success) {
             $("drawer-ai-box").innerHTML = renderSafeMarkdown(res.analysis);
-            showToast("AI 诊断已完成并保存至该记录", "success");
+            showToast("AI 分析完成", "success");
             if (state.activeView === "history") loadHistory();
           } else {
-            showToast("AI 诊断未执行: " + (res.error || "请先配置 AI 接口或 CLI"), "warning");
+            showToast("无法分析: " + (res.error || "请先去「AI 自动帮看报错」页面填好密钥"), "warning");
           }
         } catch (err) {
-          showToast("触发诊断失败: " + err.message, "error");
+          showToast("分析失败: " + err.message, "error");
         } finally {
           btn.disabled = false;
-          btn.textContent = "对此记录运行 AI 诊断";
+          btn.textContent = "让 AI 分析这条消息";
         }
       });
     } catch (err) {
@@ -2869,7 +2833,7 @@
 
   function generateStrongRandomKey() {
     const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-    const bytes = new Uint8Array(28);
+    const bytes = new Uint8Array(24);
     window.crypto.getRandomValues(bytes);
     let out = "opk_";
     for (let i = 0; i < bytes.length; i++) {
@@ -2903,10 +2867,11 @@
   }
 
   async function refreshAllBootstrapData() {
+    refreshQuickSampleUrl();
     await checkGatewayHealth();
+    await Promise.all([loadChannelsAndSpecs(), loadRoutingAndSettings()]);
     await loadDashboardStats();
     await hydrateRecentEventsToStream();
-    await Promise.all([loadChannelsAndSpecs(), loadRoutingAndSettings()]);
   }
 
   function bindGlobalEvents() {
@@ -2917,14 +2882,70 @@
       });
     });
 
-    // Quick jump buttons
     document.querySelectorAll("[data-jump]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         switchView(btn.getAttribute("data-jump"));
       });
     });
 
-    // Command Palette (Ctrl+K / Cmd+K)
+    // Onboarding Guide Events
+    if ($("btn-hide-onboarding")) {
+      $("btn-hide-onboarding").addEventListener("click", function () {
+        localStorage.setItem(STORAGE_KEY_HIDE_GUIDE, "1");
+        $("onboarding-card").style.display = "none";
+      });
+    }
+    if ($("btn-reopen-guide")) {
+      $("btn-reopen-guide").addEventListener("click", function () {
+        localStorage.removeItem(STORAGE_KEY_HIDE_GUIDE);
+        switchView("dashboard");
+        $("onboarding-card").style.display = "block";
+      });
+    }
+    if ($("btn-quick-enable-toast")) {
+      $("btn-quick-enable-toast").addEventListener("click", quickEnableDesktopToast);
+    }
+    document.querySelectorAll("[data-quick-spec]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        openChannelModal(btn.getAttribute("data-quick-spec"), null);
+      });
+    });
+    if ($("btn-quick-send-test")) {
+      $("btn-quick-send-test").addEventListener("click", async function () {
+        const btn = $("btn-quick-send-test");
+        const content = ($("quick-test-msg").value || "").trim() || "你好！这是我的第一条测试通知";
+        if (!state.channels.some(function (c) { return c.enabled; })) {
+          showToast("请先点左边第 1 步添加一种接收方式（或点「开启本机弹窗」）！", "warning");
+          return;
+        }
+        btn.disabled = true;
+        btn.textContent = "发送中...";
+        try {
+          const rep = await apiFetch("/api/v1/push", {
+            method: "POST",
+            body: { title: "上手测试通知", content: content, level: "success" },
+          });
+          if (rep.overall_success) {
+            showToast("发送成功！快看你的设备通知和下方实时动态", "success");
+          } else {
+            showToast("已提交，但接收方式返回错误，请点下方动态查看原因", "warning");
+          }
+          await loadDashboardStats();
+        } catch (err) {
+          showToast("发送失败: " + err.message, "error");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "发给我试试";
+        }
+      });
+    }
+    if ($("btn-copy-quick-url")) {
+      $("btn-copy-quick-url").addEventListener("click", function () {
+        copyText($("quick-sample-url").value, "一行调用网址");
+      });
+    }
+
+    // Command Palette (Ctrl + K)
     if ($("btn-open-cmdk")) {
       $("btn-open-cmdk").addEventListener("click", openCmdk);
     }
@@ -2942,60 +2963,39 @@
     document.addEventListener("keydown", function (ev) {
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
         ev.preventDefault();
-        if ($("cmdk-backdrop").classList.contains("open")) {
-          closeCmdk();
-        } else {
-          openCmdk();
-        }
+        if ($("cmdk-backdrop").classList.contains("open")) closeCmdk();
+        else openCmdk();
         return;
       }
       if (ev.key === "Escape") {
-        if ($("cmdk-backdrop") && $("cmdk-backdrop").classList.contains("open")) {
-          closeCmdk();
-          return;
-        }
-        if ($("modal-backdrop").classList.contains("open")) {
-          closeModal();
-          return;
-        }
-        if ($("drawer-backdrop").classList.contains("open")) {
-          closeDrawer();
-        }
+        if ($("cmdk-backdrop") && $("cmdk-backdrop").classList.contains("open")) { closeCmdk(); return; }
+        if ($("modal-backdrop").classList.contains("open")) { closeModal(); return; }
+        if ($("drawer-backdrop").classList.contains("open")) { closeDrawer(); }
         return;
       }
       if ($("cmdk-backdrop") && $("cmdk-backdrop").classList.contains("open")) {
-        if (ev.key === "ArrowDown") {
+        if (ev.key === "ArrowDown" && state.cmdkFiltered.length) {
           ev.preventDefault();
-          if (state.cmdkFiltered.length) {
-            state.cmdkIndex = (state.cmdkIndex + 1) % state.cmdkFiltered.length;
-            renderCmdkList($("cmdk-input").value);
-          }
-        } else if (ev.key === "ArrowUp") {
+          state.cmdkIndex = (state.cmdkIndex + 1) % state.cmdkFiltered.length;
+          renderCmdkList($("cmdk-input").value);
+        } else if (ev.key === "ArrowUp" && state.cmdkFiltered.length) {
           ev.preventDefault();
-          if (state.cmdkFiltered.length) {
-            state.cmdkIndex =
-              (state.cmdkIndex - 1 + state.cmdkFiltered.length) % state.cmdkFiltered.length;
-            renderCmdkList($("cmdk-input").value);
-          }
+          state.cmdkIndex = (state.cmdkIndex - 1 + state.cmdkFiltered.length) % state.cmdkFiltered.length;
+          renderCmdkList($("cmdk-input").value);
         } else if (ev.key === "Enter") {
           ev.preventDefault();
           const item = state.cmdkFiltered[state.cmdkIndex];
-          if (item) {
-            closeCmdk();
-            item.run();
-          }
+          if (item) { closeCmdk(); item.run(); }
         }
       }
     });
 
     // Topbar buttons
-    $("btn-auth-session").addEventListener("click", function () {
-      openAuthSessionModal();
-    });
+    $("btn-auth-session").addEventListener("click", function () { openAuthSessionModal(); });
     $("btn-global-refresh").addEventListener("click", function () {
       checkGatewayHealth();
       refreshActiveViewData();
-      showToast("页面数据已刷新", "info");
+      showToast("数据已刷新", "info");
     });
 
     // Modal & Drawer close
@@ -3012,11 +3012,10 @@
     $("btn-dashboard-flush-dnd").addEventListener("click", flushDndQueueNow);
     $("btn-sse-pause").addEventListener("click", function () {
       state.ssePaused = !state.ssePaused;
-      $("btn-sse-pause").textContent = state.ssePaused ? "恢复滚动" : "暂停滚动";
+      $("btn-sse-pause").textContent = state.ssePaused ? "恢复刷新" : "暂停刷新";
     });
     $("btn-sse-clear").addEventListener("click", function () {
-      $("sse-event-list").innerHTML =
-        '<div class="empty-state">面板已清空，继续实时监听新进来的事件...</div>';
+      $("sse-event-list").innerHTML = '<div class="empty-state">列表已清空，新发出的通知会继续实时显示在这里。</div>';
     });
 
     // Channels controls
@@ -3054,15 +3053,19 @@
         showToast("免打扰与防刷屏设置已保存", "success");
         await loadRoutingAndSettings();
       } catch (err) {
-        showToast("保存设置失败: " + err.message, "error");
+        showToast("保存失败: " + err.message, "error");
       }
     });
     $("btn-routing-flush-dnd").addEventListener("click", flushDndQueueNow);
-    $("btn-new-profile").addEventListener("click", function () {
-      openProfileModal(null);
+    $("btn-new-profile").addEventListener("click", function () { openProfileModal(null); });
+
+    // Playground sub-tabs & controls
+    document.querySelectorAll("#playground-subtabs .subview-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        switchPlaygroundSubView(btn.getAttribute("data-pgview"));
+      });
     });
 
-    // Playground & Webhooks controls
     ["pg-title", "pg-content", "pg-level", "pg-format", "pg-url", "pg-profile", "pg-tags", "pg-analyze"].forEach(
       function (id) {
         const el = $(id);
@@ -3085,22 +3088,19 @@
       btn.addEventListener("click", function () {
         const kind = btn.getAttribute("data-pg-preset");
         if (kind === "info") {
-          $("pg-title").value = "[OmniPush] 服务状态巡检通知";
+          $("pg-title").value = "每日自动备份已完成";
           $("pg-level").value = "info";
-          $("pg-content").value =
-            "### 节点健康检查通过\n- **网关节点**: `hk-edge-01`\n- **平均延迟**: `18.4 ms`\n- **状态说明**: 所有上游连接池工作正常。";
+          $("pg-content").value = "数据库与照片文件夹已同步完成，共备份 128 个文件，耗时 18 秒。";
           $("pg-analyze").checked = false;
         } else if (kind === "error") {
-          $("pg-title").value = "[CRITICAL] 支付服务 Redis 连接超时";
+          $("pg-title").value = "订单服务连接数据库超时";
           $("pg-level").value = "error";
-          $("pg-content").value =
-            "```text\nredis.exceptions.TimeoutError: Timeout connecting to 10.20.4.88:6379\n  at OrderCheckoutHandler.lockInventory (checkout.py:142)\n```\n- **受影响接口**: `POST /api/orders/checkout`\n- **近 1 分钟报错次数**: **128 次**";
+          $("pg-content").value = "连接 10.20.4.88:3306 超时失败，近 1 分钟已连续报错 15 次，请检查数据库是否宕机。";
           $("pg-analyze").checked = true;
         } else if (kind === "release") {
-          $("pg-title").value = "OmniPush v2.0 生产环境发布完成";
+          $("pg-title").value = "网站新版本部署成功";
           $("pg-level").value = "success";
-          $("pg-content").value =
-            "- **发布版本**: `v2.0.0`\n- **变更说明**: 上线多协议兼容层与远程人工审批\n- **自动化测试**: `62/62 全部通过`";
+          $("pg-content").value = "v2.0 新版本已顺利上线，各项检查全部正常。";
           $("pg-analyze").checked = false;
         }
         updatePlaygroundSnippets();
@@ -3112,14 +3112,14 @@
       const btn = $("btn-pg-submit");
       btn.disabled = true;
       const origHtml = btn.innerHTML;
-      btn.textContent = "正在并发发送...";
+      btn.textContent = "正在发送...";
       try {
         const rep = await apiFetch("/api/v1/push", {
           method: "POST",
           body: collectPlaygroundPayload(),
         });
         renderDispatchReportCard(rep);
-        showToast("通知已提交发送 (" + rep.message_id + ")", "success");
+        showToast("已发送", "success");
         await loadDashboardStats();
       } catch (err) {
         showToast("发送失败: " + err.message, "error");
@@ -3140,7 +3140,7 @@
       });
     });
     $("btn-copy-pg-code").addEventListener("click", function () {
-      copyText($("pg-generated-code").textContent, "调用代码");
+      copyText($("pg-generated-code").textContent, "代码");
     });
 
     document.querySelectorAll("#webhook-provider-tabs .seg-tab").forEach(function (tab) {
@@ -3154,31 +3154,23 @@
       });
     });
     $("btn-copy-webhook-url").addEventListener("click", function () {
-      copyText($("webhook-url-display").value, "Webhook 地址");
+      copyText($("webhook-url-display").value, "回调地址");
     });
     $("btn-sim-webhook").addEventListener("click", async function () {
       const provider = state.webhookProvider;
       const sample = SAMPLE_WEBHOOK_PAYLOADS[provider] || SAMPLE_WEBHOOK_PAYLOADS.qinglong;
       const prof = $("pg-profile").value;
-      const url =
-        "/api/v1/webhooks/" +
-        encodeURIComponent(provider) +
-        (prof ? "?profile=" + encodeURIComponent(prof) : "");
+      const url = "/api/v1/webhooks/" + encodeURIComponent(provider) + (prof ? "?profile=" + encodeURIComponent(prof) : "");
       try {
-        const res = await apiFetch(url, {
-          method: "POST",
-          headers: sample.headers || {},
-          body: sample.body,
-        });
-        renderDispatchReportCard(res);
-        showToast("已模拟发送 " + provider + " 回调消息", "success");
+        await apiFetch(url, { method: "POST", headers: sample.headers || {}, body: sample.body });
+        showToast("已模拟发出一封 " + provider + " 报警通知", "success");
         await loadDashboardStats();
       } catch (err) {
-        showToast("模拟发送失败: " + err.message, "error");
+        showToast("模拟失败: " + err.message, "error");
       }
     });
 
-    // Legacy Protocol Compatibility controls
+    // Legacy Compat tabs
     document.querySelectorAll("#compat-protocol-tabs .seg-tab").forEach(function (tab) {
       tab.addEventListener("click", function () {
         document.querySelectorAll("#compat-protocol-tabs .seg-tab").forEach(function (t) {
@@ -3189,31 +3181,26 @@
         updateCompatGuide();
       });
     });
-    if ($("btn-copy-compat-url")) {
-      $("btn-copy-compat-url").addEventListener("click", function () {
-        copyText($("compat-url-display").value, "兼容替换地址");
-      });
-    }
-    if ($("btn-sim-compat")) {
-      $("btn-sim-compat").addEventListener("click", async function () {
-        const spec = getCompatSpec(state.compatProtocol);
-        try {
-          const res = await apiFetch(spec.simPath, {
-            method: "POST",
-            body: spec.simBody,
-          });
-          showToast(
-            "兼容协议测试通过，返回官方格式回执: " + JSON.stringify(res).slice(0, 80),
-            "success"
-          );
-          await loadDashboardStats();
-        } catch (err) {
-          showToast("兼容协议测试失败: " + err.message, "error");
-        }
-      });
-    }
+    $("btn-copy-compat-url").addEventListener("click", function () {
+      copyText($("compat-url-display").value, "兼容替换网址");
+    });
+    $("btn-sim-compat").addEventListener("click", async function () {
+      const spec = getCompatSpec(state.compatProtocol);
+      try {
+        await apiFetch(spec.simPath, { method: "POST", body: spec.simBody });
+        showToast("模拟发送成功！老项目换成这个地址就能直接通", "success");
+        await loadDashboardStats();
+      } catch (err) {
+        showToast("模拟失败: " + err.message, "error");
+      }
+    });
 
-    // AI Agent controls
+    // AI Agent mode cards & presets
+    document.querySelectorAll("#ag-mode-cards .mode-card").forEach(function (card) {
+      card.addEventListener("click", function () {
+        applyAgentModeVisual(card.getAttribute("data-agcard"));
+      });
+    });
     document.querySelectorAll("[data-llm-preset]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         const p = LLM_PRESETS[btn.getAttribute("data-llm-preset")];
@@ -3223,15 +3210,14 @@
         if (btn.getAttribute("data-llm-preset") === "ollama") {
           $("ag-api-key").value = "";
         }
-        showToast("已填入 " + p.label + " 默认地址与模型名", "info");
+        showToast("已为你自动填好 " + p.label + " 的接口网址和模型名", "info");
       });
     });
     document.querySelectorAll("[data-cli-preset]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         const k = btn.getAttribute("data-cli-preset");
-        $("ag-cli-cmd").value =
-          k === "claude" ? 'claude -p "{prompt}"' : 'codex exec "{prompt}"';
-        showToast("已填入 " + k.toUpperCase() + " 命令行模板", "info");
+        $("ag-cli-cmd").value = k === "claude" ? 'claude -p "{prompt}"' : 'codex exec "{prompt}"';
+        showToast("已填入命令模板", "info");
       });
     });
     $("btn-toggle-ag-key").addEventListener("click", function () {
@@ -3246,7 +3232,6 @@
         .value.split(/\r?\n/)
         .map(function (s) { return s.trim(); })
         .filter(Boolean);
-
       try {
         await apiFetch("/api/v1/agent/config", {
           method: "PUT",
@@ -3266,10 +3251,10 @@
             agent_system_prompt: $("ag-sys-prompt").value,
           },
         });
-        showToast("AI 排障引擎设置已保存", "success");
+        showToast("AI 设置已保存", "success");
         await loadAgentWorkspace();
       } catch (err) {
-        showToast("保存 AI 设置失败: " + err.message, "error");
+        showToast("保存失败: " + err.message, "error");
       }
     });
 
@@ -3282,63 +3267,52 @@
     });
     $("btn-fill-sample-crash").addEventListener("click", function () {
       $("ag-pick-history").value = "";
-      $("ag-test-title").value = "[CRITICAL] API 网关进程空指针崩溃重启";
+      $("ag-test-title").value = "磁盘空间不足导致写入失败";
       $("ag-test-content").value =
-        "panic: runtime error: invalid memory address or nil pointer dereference\n[signal SIGSEGV: segmentation violation code=0x1 addr=0x0 pc=0x8f412a]\ngoroutine 42 [running]:\nmain.ProxyUpstream(0xc0001a4000)\n\t/app/cmd/gateway/proxy.go:189 +0x22a\nLast Exit Code: 139 | Restarts: 7 in 5m";
+        "OSError: [Errno 28] No space left on device: '/var/lib/mysql/ibdata1'\nFile 'backup_job.py', line 84, in write_snapshot";
     });
     $("btn-run-agent-analyze").addEventListener("click", async function () {
       const btn = $("btn-run-agent-analyze");
       const out = $("ag-analyze-output");
       btn.disabled = true;
-      btn.textContent = "AI 正在排查中...";
+      btn.textContent = "AI 正在思考分析...";
       out.style.display = "none";
       const pickedMsgId = $("ag-pick-history").value;
       const body = pickedMsgId
-        ? {
-            message_id: pickedMsgId,
-            push_followup: $("ag-test-followup").checked,
-          }
+        ? { message_id: pickedMsgId, push_followup: $("ag-test-followup").checked }
         : {
-            title: $("ag-test-title").value.trim() || "手动排障演练",
+            title: $("ag-test-title").value.trim() || "报错测试",
             content: $("ag-test-content").value,
             level: "error",
             push_followup: $("ag-test-followup").checked,
           };
 
       try {
-        const res = await apiFetch("/api/v1/agent/analyze", {
-          method: "POST",
-          body: body,
-        });
+        const res = await apiFetch("/api/v1/agent/analyze", { method: "POST", body: body });
         out.style.display = "block";
         if (res.success) {
           out.innerHTML =
             '<div style="padding:14px;border-radius:9px;border:1px solid var(--border-default);background:var(--bg-surface-2);">' +
             '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;">' +
-            '<span class="badge level-success">诊断完成 · ' +
-            escapeHtml(res.engine) +
-            (res.model ? " (" + escapeHtml(res.model) + ")" : "") +
-            "</span>" +
+            '<span class="badge level-success">分析完成</span>' +
             '<span class="mono" style="font-size:11.5px;color:var(--text-tertiary);">耗时 ' +
             Math.round(res.latency_ms || 0) +
-            " ms · 调用工具 " +
-            (res.tool_calls || []).length +
-            " 次</span></div>" +
+            " ms</span></div>" +
             renderSafeMarkdown(res.analysis) +
             "</div>";
-          showToast("AI 排障报告已生成", "success");
+          showToast("AI 分析完成", "success");
         } else {
           out.innerHTML =
             '<div class="switch-row" style="border-color:var(--warning-border);color:var(--warning-text);font-size:12.5px;">' +
-            escapeHtml(res.error || "诊断未执行，请先在左侧配置大模型 API 或 CLI 命令") +
+            escapeHtml(res.error || "请先在左边填入大模型密钥并点保存") +
             "</div>";
         }
         await loadAgentLogs();
       } catch (err) {
-        showToast("拉起 AI 诊断失败: " + err.message, "error");
+        showToast("分析失败: " + err.message, "error");
       } finally {
         btn.disabled = false;
-        btn.textContent = "立即拉起 AI 诊断";
+        btn.textContent = "立即让 AI 帮我分析";
       }
     });
     $("btn-refresh-agent-logs").addEventListener("click", loadAgentLogs);
@@ -3351,6 +3325,7 @@
         });
         tab.classList.add("active");
         state.mcpClient = tab.getAttribute("data-mcpclient");
+        updateMcpPasteGuide();
         renderMcpSnippetCode();
       });
     });
@@ -3365,7 +3340,7 @@
       });
     });
     $("btn-copy-mcp-snippet").addEventListener("click", function () {
-      copyText($("mcp-snippet-code").textContent, "MCP 配置");
+      copyText($("mcp-snippet-code").textContent, "接入配置");
     });
     document.querySelectorAll("#approval-status-tabs .seg-tab").forEach(function (tab) {
       tab.addEventListener("click", function () {
@@ -3413,7 +3388,7 @@
       inp.type = "text";
       inp.value = newKey;
       $("btn-sec-toggle-key").textContent = "隐藏";
-      copyText(newKey, "新生成的访问密钥");
+      copyText(newKey, "随机生成的密码");
     });
     $("form-security-settings").addEventListener("submit", async function (ev) {
       ev.preventDefault();
@@ -3429,16 +3404,13 @@
             allow_local_no_auth: allowLocal,
           },
         });
-        if (rawKey && rawKey !== SECRET_MASK) {
-          setSessionApiKey(rawKey);
-        } else if (!rawKey) {
-          setSessionApiKey("");
-        }
+        if (rawKey && rawKey !== SECRET_MASK) setSessionApiKey(rawKey);
+        else if (!rawKey) setSessionApiKey("");
         connectSSE();
-        showToast("网关安全设置已保存", "success");
+        showToast("密码设置已保存", "success");
         await loadRoutingAndSettings();
       } catch (err) {
-        showToast("保存安全设置失败: " + err.message, "error");
+        showToast("保存失败: " + err.message, "error");
       }
     });
   }
@@ -3453,7 +3425,7 @@
     updateAuthButtonUI();
     bindGlobalEvents();
     if (urlParams.get("nosse") === "1") {
-      setSSEIndicator("online", "实时流在线");
+      setSSEIndicator("online", "实时同步中");
     } else {
       connectSSE();
     }
@@ -3461,6 +3433,10 @@
       const targetView = urlParams.get("view");
       if (targetView && VIEW_META[targetView]) {
         switchView(targetView);
+      }
+      const openModalSpec = urlParams.get("open_spec");
+      if (openModalSpec) {
+        openChannelModal(openModalSpec, null);
       }
     });
   });

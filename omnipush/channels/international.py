@@ -46,7 +46,13 @@ class BarkChannel(BaseChannel):
         supports_markdown=False,
         supports_rich_card=False,
         config_fields=[
-            ConfigFieldSpec(key="token", label="Device Key (Token)", field_type="password", required=True),
+            ConfigFieldSpec(
+                key="token",
+                label="Bark 设备码 (Device Key)",
+                field_type="password",
+                required=True,
+                placeholder="打开手机 Bark App 首页，复制网址中间那串设备密钥",
+            ),
             ConfigFieldSpec(key="server", label="Bark 服务端", field_type="text", default="https://api.day.app"),
             ConfigFieldSpec(key="group", label="通知分组", field_type="text", default="OmniPush"),
             ConfigFieldSpec(key="icon", label="自定义图标 URL", field_type="text", required=False),
@@ -445,7 +451,13 @@ class NtfyChannel(BaseChannel):
         supports_markdown=True,
         supports_rich_card=False,
         config_fields=[
-            ConfigFieldSpec(key="topic", label="订阅主题 (Topic)", field_type="text", required=True),
+            ConfigFieldSpec(
+                key="topic",
+                label="订阅主题暗号 (Topic)",
+                field_type="text",
+                required=True,
+                placeholder="随便起个别人猜不到的英文数字组合，如 my-alert-8899",
+            ),
             ConfigFieldSpec(key="server", label="ntfy 服务端", field_type="text", default="https://ntfy.sh"),
             ConfigFieldSpec(key="token", label="Bearer Access Token", field_type="password", required=False, placeholder="tk_xxx（可选）"),
             ConfigFieldSpec(key="username", label="Basic Auth 用户名", field_type="text", required=False),

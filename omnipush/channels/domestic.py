@@ -42,17 +42,17 @@ class DingTalkChannel(BaseChannel):
         config_fields=[
             ConfigFieldSpec(
                 key="token",
-                label="Access Token / Webhook URL",
+                label="钉钉机器人 Webhook 网址（或 Token）",
                 field_type="password",
                 required=True,
-                placeholder="填入 access_token 或完整钉钉 Webhook 地址",
+                placeholder="直接粘贴 https://oapi.dingtalk.com/robot/send?access_token=... 完整网址即可",
             ),
             ConfigFieldSpec(
                 key="secret",
-                label="加签密钥 (Secret)",
+                label="加签密钥（没开加签就留空）",
                 field_type="password",
                 required=False,
-                placeholder="SEC 开头的加签密钥（未开启加签可留空）",
+                placeholder="SEC 开头的加签密钥（群机器人未勾选加签可不填）",
             ),
             ConfigFieldSpec(
                 key="msg_type",
@@ -200,17 +200,17 @@ class FeishuChannel(BaseChannel):
         config_fields=[
             ConfigFieldSpec(
                 key="token",
-                label="Bot Token / Webhook URL",
+                label="飞书机器人 Webhook 网址（或 Token）",
                 field_type="password",
                 required=True,
-                placeholder="hook 后的 UUID 或完整飞书 Webhook 地址",
+                placeholder="直接粘贴 https://open.feishu.cn/open-apis/bot/v2/hook/... 完整网址即可",
             ),
             ConfigFieldSpec(
                 key="secret",
-                label="签名校验密钥 (Secret)",
+                label="签名校验密钥（没开签名就留空）",
                 field_type="password",
                 required=False,
-                placeholder="开启签名校验时填写的密钥",
+                placeholder="开启签名校验时才需要填的密钥",
             ),
             ConfigFieldSpec(
                 key="msg_type",
@@ -330,10 +330,10 @@ class WeComWebhookChannel(BaseChannel):
         config_fields=[
             ConfigFieldSpec(
                 key="token",
-                label="Webhook Key / 完整 URL",
+                label="企业微信群机器人 Webhook 网址（或 Key）",
                 field_type="password",
                 required=True,
-                placeholder="key= 后面的密钥或完整 Webhook URL",
+                placeholder="直接粘贴 https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=... 完整网址即可",
             ),
             ConfigFieldSpec(
                 key="msg_type",
@@ -626,7 +626,13 @@ class PushPlusChannel(BaseChannel):
         supports_markdown=True,
         supports_rich_card=True,
         config_fields=[
-            ConfigFieldSpec(key="token", label="PushPlus Token", field_type="password", required=True),
+            ConfigFieldSpec(
+                key="token",
+                label="PushPlus 个人密钥 (Token)",
+                field_type="password",
+                required=True,
+                placeholder="在 pushplus.plus 微信扫码登录后复制的那串密钥",
+            ),
             ConfigFieldSpec(key="topic", label="群组编码 (Topic)", field_type="text", required=False, placeholder="一对多推送时填入群组编码"),
             ConfigFieldSpec(
                 key="template",

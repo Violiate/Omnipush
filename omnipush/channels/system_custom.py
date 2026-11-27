@@ -41,13 +41,13 @@ class SmtpChannel(BaseChannel):
         supports_markdown=True,
         supports_rich_card=True,
         config_fields=[
-            ConfigFieldSpec(key="host", label="SMTP 服务器", field_type="text", required=True, placeholder="如 smtp.qq.com / smtp.aliyun.com"),
-            ConfigFieldSpec(key="port", label="SMTP 端口", field_type="number", default=465),
-            ConfigFieldSpec(key="use_ssl", label="启用 SSL 直连", field_type="boolean", default=True),
-            ConfigFieldSpec(key="user", label="登录账号", field_type="text", required=True),
-            ConfigFieldSpec(key="password", label="授权码 / 密码", field_type="password", required=True),
-            ConfigFieldSpec(key="sender", label="发件人邮箱", field_type="text", required=False, placeholder="留空默认与登录账号一致"),
-            ConfigFieldSpec(key="receivers", label="收件人列表", field_type="textarea", required=True, placeholder="多个邮箱地址用英文逗号分隔"),
+            ConfigFieldSpec(key="host", label="发件邮箱服务器 (SMTP)", field_type="text", required=True, placeholder="QQ邮箱填 smtp.qq.com，163邮箱填 smtp.163.com"),
+            ConfigFieldSpec(key="port", label="服务器端口", field_type="number", default=465),
+            ConfigFieldSpec(key="use_ssl", label="启用 SSL 加密连接", field_type="boolean", default=True),
+            ConfigFieldSpec(key="user", label="发件邮箱账号", field_type="text", required=True, placeholder="例如 123456@qq.com"),
+            ConfigFieldSpec(key="password", label="邮箱客户端授权码（不是登录密码）", field_type="password", required=True, placeholder="在邮箱网页端「设置 → 账户」里生成的客户端授权码"),
+            ConfigFieldSpec(key="sender", label="自定义发件人显示邮箱", field_type="text", required=False, placeholder="留空默认与发件邮箱账号一致"),
+            ConfigFieldSpec(key="receivers", label="接收通知的邮箱地址", field_type="textarea", required=True, placeholder="填收信邮箱，多个邮箱之间用英文逗号分隔"),
         ],
     )
 
