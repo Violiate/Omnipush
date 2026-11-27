@@ -219,14 +219,20 @@ npm start
 npm run dist
 ```
 
-#### 3. 部署在 Linux 云服务器 / NAS / 树莓派上 24 小时运行
-不需要弹窗和托盘，直接启动纯服务端网关（监听 `0.0.0.0` 允许远程访问）：
+#### 3. 用 Docker 部署在群晖 / 飞牛 fnOS / 1Panel / Linux 服务器上（推荐长期挂机）
+项目根目录自带 `Dockerfile` 与 `docker-compose.yml`，在服务器或 NAS 上只需一行命令即可后台启动，数据自动持久化保存在 `./data` 目录：
+
+```bash
+docker compose up -d --build
+```
+
+也可以不用 Docker，直接在 Python 环境里启动纯服务端：
 
 ```bash
 python -m omnipush serve --host 0.0.0.0 --port 8765
 ```
-启动后，在任何设备的浏览器里打开 `http://你的服务器IP:8765` 就能进入一模一样的管理控制台！
-> **重要安全提醒**：如果开放在公网或局域网（`0.0.0.0`），进去后第一件事请点左侧菜单 **「历史审计 & 安全设置」**，点“随机生成密钥”设一个 **网关 API Key** 并保存，防止陌生人扫到你的端口乱发推送。
+启动后，在任何设备的浏览器里打开 `http://你的服务器或NAS局域网IP:8765` 就能进入管理界面！
+> **重要安全提醒**：如果开放在公网或局域网（`0.0.0.0`），进去后第一件事请点左侧菜单 **「发送记录与密码设置」**，点“随机生成”设一个远程访问密码并保存，防止陌生人扫到端口乱发推送。
 
 ### 第三步：在界面里添加你的第一个推送渠道
 
@@ -285,9 +291,18 @@ curl -X POST "http://127.0.0.1:8765/api/v1/push" \
 - `url`：可选，附带的跳转链接（飞书卡片、钉钉、Bark 等点开通知可直接跳过去）。
 - `analyze`：可选（`true` / `false`），本次是否强制拉起 AI 进行排障分析。
 
-### 方式 3：在终端命令行直接发（适合写进 `.bat` 或 `.sh` 运维脚本）
+### 方式 3：零改代码监控任意耗时命令（`omnipush run` 包装器）
+
+平时跑模型训练、编译打包、爬虫或备份时，**完全不用去改原来的脚本源码**！直接在你平时敲的命令前面加上 `python -m omnipush run --`：
 
 ```bash
+# 命令照常在终端实时打印输出；跑完自动通知你耗时多久，中途崩溃自动把最后 35 行报错堆栈（及 AI 诊断结果）发到你手机！
+python -m omnipush run -- python train.py --epochs 50
+
+# 如果只想在命令报错崩溃时才打扰你（正常跑完不发通知），加上 --only-on-failure：
+python -m omnipush run --only-on-failure -- npm run build
+
+# 也可以单独发一条固定文字：
 python -m omnipush send --title "备份完成" --content "数据库已备份至 D 盘" --level success
 ```
 
@@ -449,31 +464,53 @@ requests.post("http://127.0.0.1:8765/api/v1/push", json={
 
 ---
 
+## 八（附）、进阶实用百宝箱（全部内置在图形界面中）
+
+1. **家里/宿舍没公网 IP，出门在外怎么用手机点远程审批？**
+   在 **「连接编程 AI 与审批」** 页面内置了两种免折腾方案：
+   - **一键开启免费临时外网链接**：自动调用本机免注册的 `cloudflared` 生成 `https://xxx.trycloudflare.com` 公网地址写入审批链接，手机用 5G 流量也能直接点开网页批复；
+   - **Telegram 机器人聊天框内按钮批复（完全不需要公网 IP）**：电脑主动往外连接电报服务器轮询，手机直接在聊天框点「同意 / 拒绝」按钮（或回复 `/approve 单号 备注`），严格绑定你本人的数字 Chat ID 防陌生人误触。
+2. **防失联看门狗（专治死机、断电、定时任务没启动）**
+   在 **「防失联看门狗」** 页面创建一个任务，会生成专属报到网址（如 `http://.../ping/daily-backup`）。在你的定时备份脚本末尾加一行 `curl` 访问它；一旦超时没收到报到信号，软件会主动发出最高级别失联警报，恢复报到后还会自动发恢复提醒。
+3. **关键词屏蔽与危险词强制响铃规则**
+   在 **「群发分组与免打扰」** 页面可配置过滤规则：包含 `测试 / 广告` 的废话消息直接静默拦下；包含 `磁盘已满 / Out of memory / 欠费` 的通知自动提级为「紧急呼叫」，无视夜间免打扰直接响铃叫醒你。
+4. **一键备份换机恢复 + 历史失败一键重发**
+   在 **「发送记录与密码设置」** 页面，支持一键导出全套 JSON 备份（可选包含真实密钥或自动脱敏隐藏成 `********`），重装系统或迁移到 Docker 时一键导入恢复；历史记录每一行都带 **「重发」** 按钮，随时补发漏掉的通知。
+
+---
+
 ## 九、代码目录结构说明（方便二次开发）
 
 如果你想自己改代码、加新渠道或者运行测试，整个项目的结构非常清晰：
 
 ```text
 OmniPush/
+├── Dockerfile                    # 轻量容器镜像构建文件（内置标准库健康检查）
+├── docker-compose.yml            # 面向群晖 / 飞牛 fnOS / 1Panel / Linux 的一键部署配置
 ├── start_desktop.bat             # Windows 双击一键启动“套 Chrome/Edge”桌面端与系统托盘
 ├── requirements.txt              # Python 依赖列表
 ├── README.md                     # 本说明文档
 ├── data/                         # 运行后自动生成，存放本地 SQLite 数据库 (omnipush.db) 和桌面窗口配置缓存（已加入 .gitignore）
 ├── omnipush/                     # 核心 Python 源码包
-│   ├── __main__.py               # 命令行总入口 (支持 desktop / serve / mcp / send 四个子命令)
+│   ├── __main__.py               # 命令行总入口 (支持 desktop / serve / mcp / send / run 五个子命令)
+│   ├── cli_runner.py             # 零改代码命令包装器 (omnipush run -- 实时流式输出 + 崩溃堆栈截取 + 离线直发降级)
 │   ├── models.py                 # 所有数据结构定义（消息、渠道、路由组、审批单）
 │   ├── storage.py                # 本地 SQLite 数据库增删改查封装
 │   ├── formatter.py              # 格式转换器（Markdown 转网页邮件、飞书卡片、Discord 卡片、纯文本及防注入过滤）
-│   ├── engine.py                 # 推送总调度器（选路、防刷屏去重、免打扰暂存、并发发送、失败重试、主备切换）
+│   ├── engine.py                 # 推送总调度器（过滤规则、选路、防刷屏去重、免打扰暂存、并发发送、失败重试、主备切换）
+│   ├── rules.py                  # 消息关键词静默屏蔽与危险词紧急升级引擎
+│   ├── watchdog.py               # 防失联心跳看门狗（超时失联主动告警与恢复通知）
+│   ├── backup.py                 # 一键配置导入/导出（支持密钥脱敏保护）与历史消息一键重发
 │   ├── channels/                 # 20 种推送渠道的具体实现
 │   │   ├── base.py               # 渠道公共基类与注册表
 │   │   ├── domestic.py           # 10 种国内渠道实现（钉钉、飞书、企微、Server酱、PushPlus、QQ等）
 │   │   ├── international.py      # 7 种国际与开源自建渠道实现（Bark、Telegram、ntfy、Gotify等）
 │   │   └── system_custom.py      # 3 种系统与自定义渠道实现（SMTP 邮件、Windows 原生弹窗、自定义模板 Webhook）
 │   ├── server/                   # 本地/远程 HTTP 网关服务 (FastAPI)
-│   │   ├── app.py                # 所有网页管理接口与推送接口路由
+│   │   ├── app.py                # 所有网页管理接口、看门狗 /ping 接口与推送接口路由
 │   │   ├── auth.py               # 免 Header 多位置密钥提取、密钥@路由组解析、本机免密与界面密码脱敏保护
 │   │   ├── compat.py             # 老项目零改代码多协议伪装兼容层（方糖/PushPlus/Bark/钉钉/企微/飞书/TG/Gotify）
+│   │   ├── remote_bridge.py      # 免公网远程审批桥（Telegram 主动轮询按钮审批 + cloudflared 一键临时外网隧道）
 │   │   ├── webhooks.py           # GitHub / GitLab / Grafana / Uptime Kuma / 青龙面板 数据自动转换器
 │   │   └── approvals.py          # 远程人工审批等待唤醒管理器 + 手机端审批网页生成 + SSE 实时消息流
 │   ├── agent/                    # 可选拉起 AI 排障分析模块
@@ -484,7 +521,7 @@ OmniPush/
 │   │   ├── protocol.py           # MCP 标准协议处理与 6 个工具实现（含 ask_human_decision 远程审批）
 │   │   ├── stdio_server.py       # 本地进程通信 (stdio) 启动入口
 │   │   └── http_transport.py     # 网络通信 (/mcp 与 /mcp/sse) 挂载入口
-│   ├── web/                      # 桌面控制台前端界面（纯原生 HTML/CSS/JS，无外部 CDN 依赖）
+│   ├── web/                      # 桌面控制台前端界面（默认明亮浅色模式，内置新手向导，零外部 CDN 依赖）
 │   │   └── static/               # index.html, styles.css, app.js, icon.svg, manifest.json
 │   └── desktop/                  # 轻量桌面模式启动器
 │       ├── browser_finder.py     # 自动寻找本机安装的 Chrome / Edge 并组装独立无边框窗口参数
@@ -492,12 +529,12 @@ OmniPush/
 │       └── launcher.py           # 单实例检测 + 后台启动网关 + 弹出桌面窗口总控
 ├── desktop/
 │   └── electron/                 # 标准 Electron 独立客户端壳工程（支持 npm start 运行与 npm run dist 打包 .exe）
-└── tests/                        # 62 项完整自动化测试（不发真实外网请求、不弹真窗口，验证所有核心逻辑）
+└── tests/                        # 80+ 项完整自动化测试（不发真实外网请求、不弹真窗口，验证所有核心逻辑）
 ```
 
 ### 如何运行自动化测试？
 
-在项目根目录下执行下面这行命令即可跑完全部 62 项测试：
+在项目根目录下执行下面这行命令即可跑完全部自动化测试：
 
 ```bash
 python -m unittest discover -s tests -v

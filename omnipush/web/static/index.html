@@ -72,6 +72,16 @@
           <span class="nav-badge" id="nav-badge-dnd" style="display:none;">0</span>
         </button>
 
+        <button type="button" class="nav-item" data-view="watchdog">
+          <span class="nav-item-left">
+            <span class="nav-icon">
+              <svg class="ico" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            </span>
+            <span class="nav-label">防失联看门狗</span>
+          </span>
+          <span class="nav-badge warn" id="nav-badge-watchdog" style="display:none;">0</span>
+        </button>
+
         <div class="nav-section-label">AI 进阶功能（选配）</div>
         <button type="button" class="nav-item" data-view="agent">
           <span class="nav-item-left">
@@ -388,6 +398,41 @@
               <div id="profiles-list-container" style="display:flex;flex-direction:column;gap:10px;"></div>
             </div>
           </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">关键词屏蔽与紧急升级规则</h2>
+                <p class="card-desc">专治第三方软件废话多：包含「测试 / 广告」的通知可直接静默拦下；包含「磁盘已满 / 宕机 / 欠费」的通知可自动升级为「紧急呼叫」，半夜也能穿透免打扰响铃叫醒你</p>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm" id="btn-rule-preset-drop">+ 快捷模板：屏蔽测试废话</button>
+                <button type="button" class="btn btn-sm" id="btn-rule-preset-critical">+ 快捷模板：危险词强制响铃</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-new-rule">添加规则</button>
+              </div>
+            </div>
+            <div id="rules-list-container" style="display:flex;flex-direction:column;gap:10px;"></div>
+          </div>
+        </section>
+
+        <!-- ==================== 3B. HEARTBEAT WATCHDOG VIEW ==================== -->
+        <section class="view-pane" id="view-watchdog">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">防失联看门狗（定时任务断电 / 卡死主动报警）</h2>
+                <p class="card-desc">普通通知只有在脚本还活着时才能发报错。万一电脑死机、NAS 断电、或者每天凌晨的备份任务根本没启动，看门狗发现它超时没访问「报到网址」，就会主动发紧急警报提醒你！</p>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm" id="btn-wd-preset-daily">+ 快捷创建：每日备份检查</button>
+                <button type="button" class="btn btn-primary" id="btn-new-watchdog">
+                  <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                  <span>添加看门狗任务</span>
+                </button>
+              </div>
+            </div>
+            <div class="three-col-grid" id="watchdogs-list-container"></div>
+          </div>
         </section>
 
         <!-- ==================== 4. SEND & INTEGRATION VIEW ==================== -->
@@ -509,10 +554,12 @@
               </div>
             </div>
             <div class="code-toolbar">
-              <div class="segmented-tabs" id="pg-code-tabs">
-                <button type="button" class="seg-tab active" data-codetab="bark">最简单：一行网址直发（免写代码）</button>
+              <div class="segmented-tabs" id="pg-code-tabs" style="flex-wrap:wrap;">
+                <button type="button" class="seg-tab active" data-codetab="bark">最简单：一行网址直发</button>
+                <button type="button" class="seg-tab" data-codetab="run">免改代码监控任意命令 (推荐)</button>
                 <button type="button" class="seg-tab" data-codetab="python">Python 脚本调用</button>
-                <button type="button" class="seg-tab" data-codetab="curl">通用 POST 请求（其他语言）</button>
+                <button type="button" class="seg-tab" data-codetab="curl">通用 POST 请求</button>
+                <button type="button" class="seg-tab" data-codetab="docker">NAS / Docker 部署</button>
               </div>
               <button type="button" class="btn btn-primary btn-sm" id="btn-copy-pg-code">一键复制</button>
             </div>
@@ -841,26 +888,96 @@ Host: prod-order-api-02 | Upstream: MySQL:3306</textarea>
               </details>
             </div>
 
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <h2 class="card-title">手机远程拍板审批列表</h2>
-                  <p class="card-desc">当外面的编程 AI 拿不准主意发来询问时，你不仅可以在手机推送链接里点「批准 / 拒绝」，也可以直接在这里点；想体验效果可以点右上角「发一条模拟审批试试」</p>
+            <div class="stack-col">
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">家里/宿舍电脑没公网 IP，人在外面怎么点审批？</h2>
+                    <p class="card-desc">如果你人在外面用手机 5G 流量，是打不开本机 127.0.0.1 的。任选下面任意一种免折腾方式，就能在手机上远程拍板：</p>
+                  </div>
                 </div>
-                <button type="button" class="btn btn-primary" id="btn-new-approval">发一条模拟审批试试</button>
+
+                <!-- Option A: 1-Click Free Cloudflare Tunnel -->
+                <div class="switch-row" style="align-items:flex-start;flex-direction:column;gap:10px;margin-bottom:10px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;width:100%;gap:10px;flex-wrap:wrap;">
+                    <div>
+                      <strong>方案一：一键开启免费临时外网审批链接</strong>
+                      <span class="tag-recommend" id="tunnel-status-badge">未开启</span>
+                      <div class="form-hint" id="tunnel-hint-text">基于免注册的 Cloudflare 临时隧道，开启后手机用流量也能直接点开审批网页</div>
+                    </div>
+                    <div style="display:flex;gap:6px;">
+                      <button type="button" class="btn btn-sm btn-primary" id="btn-tunnel-start">一键开启外网链接</button>
+                      <button type="button" class="btn btn-sm" id="btn-tunnel-stop" style="display:none;">关闭外网链接</button>
+                    </div>
+                  </div>
+                  <div class="input-with-btn" id="tunnel-url-row" style="display:none;width:100%;">
+                    <input type="text" class="input mono" id="tunnel-url-display" readonly />
+                    <button type="button" class="btn btn-sm" id="btn-copy-tunnel-url">复制公网地址</button>
+                  </div>
+                </div>
+
+                <!-- Option B: Outbound Telegram Bot Polling -->
+                <details class="advanced-fold" style="margin-top:0;">
+                  <summary>
+                    <span>方案二：用 Telegram 机器人聊天框直接点按钮审批（完全不需要公网 IP）</span>
+                    <svg class="ico fold-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                  </summary>
+                  <div class="advanced-fold-body">
+                    <div class="form-hint" style="margin-bottom:10px;">电脑主动往外连接电报服务器拉取你的点击结果，校园网、宿舍宽带、家里路由器 100% 直接可用。</div>
+                    <form id="form-tg-bridge">
+                      <div class="form-group">
+                        <div class="switch-row">
+                          <span>启用 Telegram 聊天内按钮审批</span>
+                          <label class="switch">
+                            <input type="checkbox" id="tgb-enabled" />
+                            <span class="switch-slider"></span>
+                          </label>
+                        </div>
+                      </div>
+                      <div class="form-grid" style="margin-bottom:10px;">
+                        <div class="form-group">
+                          <label class="form-label" for="tgb-bot-token">机器人 Bot Token <span class="tag-required">必填</span></label>
+                          <input type="password" class="input mono" id="tgb-bot-token" placeholder="找 @BotFather 创建机器人获取" autocomplete="off" />
+                        </div>
+                        <div class="form-group">
+                          <label class="form-label" for="tgb-chat-ids">允许点审批的你本人 Chat ID <span class="tag-required">必填</span></label>
+                          <input type="text" class="input mono" id="tgb-chat-ids" placeholder="找 @userinfobot 获取纯数字 ID，防陌生人乱点" />
+                        </div>
+                        <div class="form-group full">
+                          <label class="form-label" for="tgb-proxy">本地网络代理 <span class="tag-optional">国内网络选填</span></label>
+                          <input type="text" class="input mono" id="tgb-proxy" placeholder="例如 http://127.0.0.1:7890" />
+                        </div>
+                      </div>
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                        <span id="tgb-run-status" style="font-size:12px;color:var(--text-tertiary);">未运行</span>
+                        <button type="submit" class="btn btn-primary btn-sm">保存机器人审批设置</button>
+                      </div>
+                    </form>
+                  </div>
+                </details>
               </div>
 
-              <div class="filter-bar">
-                <div class="segmented-tabs" id="approval-status-tabs">
-                  <button type="button" class="seg-tab active" data-aprstatus="">全部</button>
-                  <button type="button" class="seg-tab" data-aprstatus="pending">等我批复</button>
-                  <button type="button" class="seg-tab" data-aprstatus="approved">已同意</button>
-                  <button type="button" class="seg-tab" data-aprstatus="rejected">已拒绝</button>
-                  <button type="button" class="seg-tab" data-aprstatus="expired">已过期</button>
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">手机远程拍板审批列表</h2>
+                    <p class="card-desc">当外面的编程 AI 拿不准主意发来询问时，你不仅可以在手机推送链接里点「批准 / 拒绝」，也可以直接在这里点；想体验效果可以点右上角「发一条模拟审批试试」</p>
+                  </div>
+                  <button type="button" class="btn btn-primary" id="btn-new-approval">发一条模拟审批试试</button>
                 </div>
-              </div>
 
-              <div id="approvals-list-container" style="display:flex;flex-direction:column;gap:10px;"></div>
+                <div class="filter-bar">
+                  <div class="segmented-tabs" id="approval-status-tabs">
+                    <button type="button" class="seg-tab active" data-aprstatus="">全部</button>
+                    <button type="button" class="seg-tab" data-aprstatus="pending">等我批复</button>
+                    <button type="button" class="seg-tab" data-aprstatus="approved">已同意</button>
+                    <button type="button" class="seg-tab" data-aprstatus="rejected">已拒绝</button>
+                    <button type="button" class="seg-tab" data-aprstatus="expired">已过期</button>
+                  </div>
+                </div>
+
+                <div id="approvals-list-container" style="display:flex;flex-direction:column;gap:10px;"></div>
+              </div>
             </div>
           </div>
         </section>
@@ -912,6 +1029,7 @@ Host: prod-order-api-02 | Upstream: MySQL:3306</textarea>
                     <th>来源</th>
                     <th>结果</th>
                     <th>AI 分析</th>
+                    <th style="text-align:right;">操作</th>
                   </tr>
                 </thead>
                 <tbody id="history-table-body"></tbody>
@@ -927,50 +1045,79 @@ Host: prod-order-api-02 | Upstream: MySQL:3306</textarea>
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h2 class="card-title">外网访问密码设置（只在自己电脑上用可不填）</h2>
-                <p class="card-desc">如果你只在自己这台电脑上运行脚本，保持默认即可；如果你把软件部署在云服务器上或开了内网穿透给外网用，请设一个访问密码防止别人乱发</p>
+          <div class="two-col-grid">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">外网访问密码设置（只在自己电脑上用可不填）</h2>
+                  <p class="card-desc">如果你只在自己这台电脑上运行脚本，保持默认即可；如果部署在云服务器或给外网调用，请设一个访问密码防别人乱发</p>
+                </div>
               </div>
-            </div>
 
-            <form id="form-security-settings">
-              <div class="form-grid" style="margin-bottom:12px;">
+              <form id="form-security-settings">
                 <div class="form-group">
                   <label class="form-label" for="sec-api-key">远程访问密码 (Token)</label>
                   <div class="input-with-btn">
                     <input type="password" class="input mono" id="sec-api-key" placeholder="留空表示不设密码" autocomplete="off" />
                     <button type="button" class="btn btn-sm" id="btn-sec-toggle-key">显示</button>
-                    <button type="button" class="btn btn-sm" id="btn-sec-gen-key">帮我随机生成一个</button>
+                    <button type="button" class="btn btn-sm" id="btn-sec-gen-key">随机生成</button>
                   </div>
                   <span class="form-hint">设好后，从别的机器调接口时加上 <code>token=这个密码</code> 即可通过验证</span>
                 </div>
 
                 <div class="form-group">
-                  <label class="form-label" for="sec-public-url">外网公网网址 <span class="tag-optional">选填</span></label>
+                  <label class="form-label" for="sec-public-url">固定外网域名 <span class="tag-optional">选填</span></label>
                   <input type="url" class="input mono" id="sec-public-url" placeholder="例如 https://push.你的域名.com" />
-                  <span class="form-hint">只有在你配了内网穿透或公网域名、希望人在外面用手机流量也能点开「远程审批链接」时才需要填</span>
+                </div>
+
+                <div class="form-group">
+                  <div class="switch-row">
+                    <div>
+                      <strong>允许本机程序免输密码直接调用（推荐开启）</strong>
+                      <div class="form-hint">你自己电脑上的脚本调 127.0.0.1 免输密码</div>
+                    </div>
+                    <label class="switch">
+                      <input type="checkbox" id="sec-allow-local" checked />
+                      <span class="switch-slider"></span>
+                    </label>
+                  </div>
+                </div>
+
+                <div style="display:flex;justify-content:flex-end;">
+                  <button type="submit" class="btn btn-primary">保存密码设置</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">一键备份导出与换机恢复</h2>
+                  <p class="card-desc">把你配好的所有接收方式、分组、免打扰时段、过滤规则和看门狗打包成一个文件，重装系统、换电脑或迁移到 NAS / Docker 时一键导入就能全套恢复</p>
                 </div>
               </div>
 
               <div class="form-group">
                 <div class="switch-row">
                   <div>
-                    <strong>允许本机程序免输密码直接调用（推荐保持开启）</strong>
-                    <div class="form-hint">开启时，你自己这台电脑上的脚本调 127.0.0.1 不用输密码，省事方便</div>
+                    <strong>顺便导出真实密码与密钥</strong>
+                    <div class="form-hint">自己换机备份建议打开；如果只是把配置当模板分享给朋友，请关掉（所有密钥会自动变成 ******** 保护隐私）</div>
                   </div>
                   <label class="switch">
-                    <input type="checkbox" id="sec-allow-local" checked />
+                    <input type="checkbox" id="backup-include-secrets" checked />
                     <span class="switch-slider"></span>
                   </label>
                 </div>
               </div>
 
-              <div style="display:flex;justify-content:flex-end;">
-                <button type="submit" class="btn btn-primary">保存密码设置</button>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;">
+                <button type="button" class="btn btn-primary" id="btn-export-backup">下载备份文件 (.json)</button>
+                <button type="button" class="btn" id="btn-trigger-import-backup">选择备份文件导入恢复</button>
+                <input type="file" id="input-import-backup" accept=".json,application/json" style="display:none;" />
               </div>
-            </form>
+
+              <div id="backup-import-result" style="display:none;margin-top:12px;"></div>
+            </div>
           </div>
         </section>
       </main>

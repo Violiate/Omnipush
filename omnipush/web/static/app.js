@@ -143,8 +143,12 @@
       subtitle: "添加或管理你的手机、微信、飞书、钉钉、邮箱等通知接收渠道",
     },
     routing: {
-      title: "群发分组与免打扰",
-      subtitle: "设置夜间睡觉静音时段、防重复刷屏间隔，以及一键多发分组",
+      title: "群发分组、免打扰与过滤规则",
+      subtitle: "设置夜间睡觉静音时段、关键词屏蔽废话、危险词强制响铃，以及一键多发分组",
+    },
+    watchdog: {
+      title: "防失联看门狗",
+      subtitle: "监控定时任务、NAS 与服务器是否按时报到——万一死机、断电或没启动，主动发警报叫醒你",
     },
     playground: {
       title: "发消息与接入教程",
@@ -286,6 +290,9 @@
     channelSpecs: [],
     channels: [],
     profiles: [],
+    rules: [],
+    watchdogs: [],
+    remoteBridge: null,
     settings: {},
     agentConfig: {},
     mcpSnippets: null,
@@ -627,11 +634,12 @@
     return [
       { label: "去首页与快速上手", hint: "页面", run: function () { switchView("dashboard"); } },
       { label: "管理接收方式（添加飞书 / Bark / 微信 / 邮箱）", hint: "页面", run: function () { switchView("channels"); } },
-      { label: "发消息与查看接入代码", hint: "页面", run: function () { switchView("playground"); } },
-      { label: "设置睡觉免打扰与群发分组", hint: "页面", run: function () { switchView("routing"); } },
+      { label: "发消息与查看接入代码（含免改代码监控命令）", hint: "页面", run: function () { switchView("playground"); } },
+      { label: "设置睡觉免打扰、关键词屏蔽与紧急升级规则", hint: "页面", run: function () { switchView("routing"); } },
+      { label: "管理防失联看门狗（断电/卡死主动报警）", hint: "页面", run: function () { switchView("watchdog"); } },
       { label: "设置 AI 自动帮看报错", hint: "进阶", run: function () { switchView("agent"); } },
-      { label: "连接 Cursor / Claude 编程 AI", hint: "进阶", run: function () { switchView("mcp"); } },
-      { label: "查看历史发送记录与密码设置", hint: "设置", run: function () { switchView("history"); } },
+      { label: "连接编程 AI 与免公网手机审批", hint: "进阶", run: function () { switchView("mcp"); } },
+      { label: "查看发送记录、密码设置与一键备份恢复", hint: "设置", run: function () { switchView("history"); } },
       { label: "快捷操作：一键开启本机右下角弹窗", hint: "零配置体验", run: function () { quickEnableDesktopToast(); } },
       { label: "快捷操作：添加新的接收方式", hint: "动作", run: function () { switchView("channels"); openChannelModal(null, null); } },
       { label: "快捷操作：切换深色 / 浅色界面", hint: "外观", run: function () {
@@ -780,6 +788,9 @@
       "message.dispatched",
       "message.deduplicated",
       "message.dnd_queued",
+      "message.filtered",
+      "watchdog.overdue",
+      "watchdog.recovered",
       "approval.created",
       "approval.decided",
       "agent.completed",
@@ -804,6 +815,7 @@
     appendSSECard(evName, payload, true);
     loadDashboardStats();
     if (evName.startsWith("approval.") && state.activeView === "mcp") loadApprovals();
+    if (evName.startsWith("watchdog.") && state.activeView === "watchdog") loadWatchdogs();
     if (evName.startsWith("agent.") && state.activeView === "agent") loadAgentLogs();
     if (evName.startsWith("message.") && state.activeView === "history") loadHistory();
   }
@@ -848,6 +860,22 @@
       badgeHtml = '<span class="badge level-info">免打扰暂存</span>';
       title = msg3.title || "暂存消息";
       summaryHtml = "当前处于免打扰时段，已帮你先存起来";
+    } else if (evName === "message.filtered") {
+      const msgF = payload.message || {};
+      msgId = (payload.report || {}).message_id || msgF.id;
+      badgeHtml = '<span class="badge">规则静默拦截</span>';
+      title = msgF.title || "已屏蔽消息";
+      summaryHtml = "命中你的关键词屏蔽规则，已静默丢弃不打扰你";
+    } else if (evName === "watchdog.overdue") {
+      const wd = payload.watchdog || {};
+      badgeHtml = '<span class="badge level-critical">看门狗报警</span>';
+      title = "任务超时失联：" + (wd.name || "");
+      summaryHtml = "超过设定时间没收到报到信号，已主动发出紧急提醒";
+    } else if (evName === "watchdog.recovered") {
+      const wd2 = payload.watchdog || {};
+      badgeHtml = '<span class="badge level-success">看门狗恢复</span>';
+      title = "重新恢复正常：" + (wd2.name || "");
+      summaryHtml = "已重新收到心跳报到信号";
     } else if (evName === "approval.created") {
       const apr = payload.approval || {};
       badgeHtml = '<span class="badge status-pending">等你点确认</span>';
@@ -1004,6 +1032,16 @@
         aprBadge.style.display = "inline-block";
       } else {
         aprBadge.style.display = "none";
+      }
+
+      const wdBadge = $("nav-badge-watchdog");
+      if (wdBadge) {
+        if (Number(stats.watchdogs_overdue_count || 0) > 0) {
+          wdBadge.textContent = stats.watchdogs_overdue_count;
+          wdBadge.style.display = "inline-block";
+        } else {
+          wdBadge.style.display = "none";
+        }
       }
 
       syncOnboardingState(stats);
@@ -1763,10 +1801,12 @@
         apiFetch("/api/v1/settings"),
         apiFetch("/api/v1/profiles"),
         state.channels.length ? Promise.resolve(state.channels) : apiFetch("/api/v1/channels"),
+        apiFetch("/api/v1/rules"),
       ]);
       state.settings = results[0] || {};
       state.profiles = results[1] || [];
       state.channels = results[2] || [];
+      state.rules = results[3] || [];
 
       $("dnd-enabled-input").checked = Boolean(state.settings.dnd_enabled);
       $("dnd-start-input").value = state.settings.dnd_start || "23:00";
@@ -1775,6 +1815,7 @@
 
       populateSecurityFormFromSettings();
       renderProfilesList();
+      renderRulesList();
       syncChannelDependentSelectors();
       refreshQuickSampleUrl();
     } catch (err) {
@@ -1984,6 +2025,411 @@
     });
   }
 
+  // --- Smart Keyword Filter & Escalation Rules ---
+  function renderRulesList() {
+    const box = $("rules-list-container");
+    if (!box) return;
+    if (!state.rules.length) {
+      box.innerHTML =
+        '<div class="empty-state">还没有添加过滤或升级规则。你可以直接点右上角两个「快捷模板」一键生成常用规则！</div>';
+      return;
+    }
+
+    const actionLabels = {
+      drop: '<span class="badge">静默屏蔽（直接拦下不发）</span>',
+      upgrade_critical: '<span class="badge level-critical">升级为紧急呼叫（穿透夜间免打扰）</span>',
+      set_level: '<span class="badge level-warning">调整重要程度</span>',
+      route: '<span class="badge level-info">转发到指定地方</span>',
+    };
+
+    box.innerHTML = state.rules
+      .map(function (r) {
+        const kwPills = (r.keywords || [])
+          .map(function (k) { return "<code>" + escapeHtml(k) + "</code>"; })
+          .join(" ");
+        return (
+          '<div class="channel-card ' +
+          (r.enabled ? "" : "disabled") +
+          '">' +
+          '<div class="channel-card-top">' +
+          "<div>" +
+          '<h3 class="channel-name">' +
+          '<span class="status-dot ' +
+          (r.enabled ? "online" : "") +
+          '"></span><span>' +
+          escapeHtml(r.name) +
+          "</span></h3>" +
+          '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px;">' +
+          '<span style="color:var(--text-tertiary);">包含关键词：</span>' +
+          kwPills +
+          '<span style="color:var(--text-tertiary);margin-left:4px;">→</span>' +
+          (actionLabels[r.action] || escapeHtml(r.action)) +
+          "</div></div>" +
+          '<div style="display:flex;gap:6px;align-items:center;">' +
+          '<label class="switch" title="启用或暂停"><input type="checkbox" class="rule-toggle-chk" data-id="' +
+          escapeHtml(r.id) +
+          '" ' +
+          (r.enabled ? "checked" : "") +
+          ' /><span class="switch-slider"></span></label>' +
+          '<button type="button" class="btn btn-sm rule-btn-edit" data-id="' +
+          escapeHtml(r.id) +
+          '">修改</button>' +
+          '<button type="button" class="btn btn-sm btn-icon btn-danger rule-btn-del" data-id="' +
+          escapeHtml(r.id) +
+          '">' +
+          SVGS.trash +
+          "</button></div></div></div>"
+        );
+      })
+      .join("");
+
+    box.querySelectorAll(".rule-toggle-chk").forEach(function (chk) {
+      chk.addEventListener("change", async function () {
+        try {
+          await apiFetch("/api/v1/rules/" + encodeURIComponent(chk.getAttribute("data-id")), {
+            method: "PUT",
+            body: { enabled: chk.checked },
+          });
+          await loadRoutingAndSettings();
+        } catch (err) {
+          chk.checked = !chk.checked;
+          showToast("更新失败: " + err.message, "error");
+        }
+      });
+    });
+
+    box.querySelectorAll(".rule-btn-edit").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const r = state.rules.find(function (x) { return x.id === btn.getAttribute("data-id"); });
+        if (r) openRuleModal(r);
+      });
+    });
+
+    box.querySelectorAll(".rule-btn-del").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        const id = btn.getAttribute("data-id");
+        if (!window.confirm("确定删除这条规则吗？")) return;
+        try {
+          await apiFetch("/api/v1/rules/" + encodeURIComponent(id), { method: "DELETE" });
+          showToast("规则已删除", "success");
+          await loadRoutingAndSettings();
+        } catch (err) {
+          showToast("删除失败: " + err.message, "error");
+        }
+      });
+    });
+  }
+
+  function openRuleModal(existingRule) {
+    const isEdit = Boolean(existingRule);
+    const currAction = isEdit ? existingRule.action : "drop";
+    const currField = isEdit ? existingRule.match_field : "any";
+    const kwStr = isEdit ? (existingRule.keywords || []).join(", ") : "";
+
+    openModal(
+      isEdit ? "修改规则 · " + existingRule.name : "添加关键词屏蔽或紧急升级规则",
+      '<div class="form-group">' +
+        '<label class="form-label">给规则起个名字 <span class="tag-required">必填</span></label>' +
+        '<input type="text" class="input" id="modal-rule-name" value="' +
+        escapeHtml(isEdit ? existingRule.name : "") +
+        '" placeholder="例如：半夜磁盘满强制叫醒 / 屏蔽测试消息" /></div>' +
+        '<div class="form-group">' +
+        '<label class="form-label">包含哪些关键词时触发？（多个词用逗号隔开，命中任意一个即生效） <span class="tag-required">必填</span></label>' +
+        '<input type="text" class="input" id="modal-rule-keywords" value="' +
+        escapeHtml(kwStr) +
+        '" placeholder="例如：磁盘已满, No space left, Out of memory, 欠费" /></div>' +
+        '<div class="form-grid">' +
+        '<div class="form-group">' +
+        '<label class="form-label">执行动作</label>' +
+        '<select class="select" id="modal-rule-action">' +
+        '<option value="drop" ' + (currAction === "drop" ? "selected" : "") + ">直接拦截屏蔽，不发通知</option>" +
+        '<option value="upgrade_critical" ' + (currAction === "upgrade_critical" ? "selected" : "") + ">自动升级为「紧急呼叫」（无视夜间免打扰响铃）</option>" +
+        "</select></div>" +
+        '<div class="form-group">' +
+        '<label class="form-label">检查范围</label>' +
+        '<select class="select" id="modal-rule-field">' +
+        '<option value="any" ' + (currField === "any" ? "selected" : "") + ">标题或正文任意位置</option>" +
+        '<option value="title" ' + (currField === "title" ? "selected" : "") + ">只看标题</option>" +
+        '<option value="content" ' + (currField === "content" ? "selected" : "") + ">只看正文</option>" +
+        "</select></div></div>",
+      '<button type="button" class="btn" id="btn-rule-cancel">取消</button>' +
+        '<button type="button" class="btn btn-primary" id="btn-rule-save">保存规则</button>'
+    );
+
+    $("btn-rule-cancel").addEventListener("click", closeModal);
+    $("btn-rule-save").addEventListener("click", async function () {
+      const name = $("modal-rule-name").value.trim();
+      const kws = $("modal-rule-keywords")
+        .value.split(/[,，]/)
+        .map(function (s) { return s.trim(); })
+        .filter(Boolean);
+      if (!name || !kws.length) {
+        showToast("请填好规则名字和至少一个关键词", "warning");
+        return;
+      }
+      const action = $("modal-rule-action").value;
+      const payload = {
+        name: name,
+        enabled: isEdit ? existingRule.enabled : true,
+        keywords: kws,
+        match_field: $("modal-rule-field").value,
+        action: action,
+        force_analyze: action === "upgrade_critical",
+      };
+      try {
+        if (isEdit) {
+          await apiFetch("/api/v1/rules/" + encodeURIComponent(existingRule.id), {
+            method: "PUT",
+            body: payload,
+          });
+        } else {
+          await apiFetch("/api/v1/rules", { method: "POST", body: payload });
+        }
+        closeModal();
+        showToast("规则已保存生效", "success");
+        await loadRoutingAndSettings();
+      } catch (err) {
+        showToast("保存失败: " + err.message, "error");
+      }
+    });
+  }
+
+  async function addQuickPresetRule(kind) {
+    const payload =
+      kind === "drop"
+        ? {
+            name: "屏蔽日常测试与心跳废话",
+            enabled: true,
+            keywords: ["测试消息", "healthcheck", "广告推广"],
+            match_field: "any",
+            action: "drop",
+          }
+        : {
+            name: "危险故障词自动穿透免打扰强制响铃",
+            enabled: true,
+            keywords: ["磁盘已满", "No space left", "Out of memory", "欠费停机", "宕机"],
+            match_field: "any",
+            action: "upgrade_critical",
+            force_analyze: true,
+          };
+    try {
+      await apiFetch("/api/v1/rules", { method: "POST", body: payload });
+      showToast("已一键添加规则，可随时点「修改」调整关键词", "success");
+      await loadRoutingAndSettings();
+    } catch (err) {
+      showToast("添加失败: " + err.message, "error");
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 3B. Dead Man's Switch / Heartbeat Watchdogs
+  // -------------------------------------------------------------------------
+  function formatIntervalFriendly(sec) {
+    const s = Number(sec || 3600);
+    if (s % 86400 === 0) return "每 " + s / 86400 + " 天";
+    if (s % 3600 === 0) return "每 " + s / 3600 + " 小时";
+    if (s % 60 === 0) return "每 " + s / 60 + " 分钟";
+    return "每 " + s + " 秒";
+  }
+
+  async function loadWatchdogs() {
+    try {
+      state.watchdogs = (await apiFetch("/api/v1/watchdogs")) || [];
+      renderWatchdogsList();
+      await loadDashboardStats();
+    } catch (err) {
+      showToast("加载看门狗失败: " + err.message, "error");
+    }
+  }
+
+  function renderWatchdogsList() {
+    const box = $("watchdogs-list-container");
+    if (!box) return;
+    if (!state.watchdogs.length) {
+      box.innerHTML =
+        '<div class="empty-state" style="grid-column:1/-1;">还没有添加看门狗任务。你可以点右上角「+ 快捷创建：每日备份检查」立刻体验！</div>';
+      return;
+    }
+
+    const statusMap = {
+      waiting_first_ping: '<span class="badge level-info">等待首次报到</span>',
+      healthy: '<span class="badge level-success">按时报到正常</span>',
+      overdue: '<span class="badge level-critical">已超时失联！</span>',
+      paused: '<span class="badge">已暂停</span>',
+    };
+
+    box.innerHTML = state.watchdogs
+      .map(function (wd) {
+        const pingUrl = wd.ping_url || window.location.origin + "/ping/" + wd.slug;
+        return (
+          '<div class="channel-card ' +
+          (wd.enabled ? "" : "disabled") +
+          '">' +
+          "<div>" +
+          '<div class="channel-card-top">' +
+          "<div>" +
+          '<h3 class="channel-name">' +
+          escapeHtml(wd.name) +
+          "</h3>" +
+          '<div style="margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">' +
+          (statusMap[wd.status] || escapeHtml(wd.status)) +
+          '<span class="badge">' +
+          escapeHtml(formatIntervalFriendly(wd.interval_seconds)) +
+          "检查一次</span></div></div>" +
+          '<button type="button" class="btn btn-sm btn-icon btn-danger wd-btn-del" data-id="' +
+          escapeHtml(wd.id) +
+          '" title="删除">' +
+          SVGS.trash +
+          "</button></div>" +
+          '<div style="margin-top:10px;font-size:12px;color:var(--text-tertiary);">' +
+          "上次报到：" +
+          (wd.last_ping_at ? escapeHtml(formatTime(wd.last_ping_at)) : "尚未收到报到（访问下方网址即激活）") +
+          "</div>" +
+          '<div class="input-with-btn" style="margin-top:8px;">' +
+          '<input type="text" class="input mono" value="' +
+          escapeHtml(pingUrl) +
+          '" readonly style="font-size:11.5px;height:30px;" />' +
+          '<button type="button" class="btn btn-sm wd-btn-copy" data-url="' +
+          escapeHtml(pingUrl) +
+          '">复制网址</button></div></div>' +
+          '<div class="channel-actions">' +
+          '<button type="button" class="btn btn-sm btn-primary wd-btn-ping" data-id="' +
+          escapeHtml(wd.id) +
+          '">模拟报到一次</button>' +
+          '<button type="button" class="btn btn-sm wd-btn-edit" data-id="' +
+          escapeHtml(wd.id) +
+          '">修改周期</button></div></div>'
+        );
+      })
+      .join("");
+
+    box.querySelectorAll(".wd-btn-copy").forEach(function (b) {
+      b.addEventListener("click", function () {
+        copyText(b.getAttribute("data-url"), "报到网址");
+      });
+    });
+
+    box.querySelectorAll(".wd-btn-ping").forEach(function (b) {
+      b.addEventListener("click", async function () {
+        try {
+          await apiFetch("/api/v1/watchdogs/" + encodeURIComponent(b.getAttribute("data-id")) + "/ping", {
+            method: "POST",
+            body: { note: "网页手动测试报到" },
+          });
+          showToast("报到成功！状态已更新为正常，从现在开始倒计时监控", "success");
+          await loadWatchdogs();
+        } catch (err) {
+          showToast("报到失败: " + err.message, "error");
+        }
+      });
+    });
+
+    box.querySelectorAll(".wd-btn-edit").forEach(function (b) {
+      b.addEventListener("click", function () {
+        const wd = state.watchdogs.find(function (x) { return x.id === b.getAttribute("data-id"); });
+        if (wd) openWatchdogModal(wd);
+      });
+    });
+
+    box.querySelectorAll(".wd-btn-del").forEach(function (b) {
+      b.addEventListener("click", async function () {
+        if (!window.confirm("确定删除这个看门狗任务吗？")) return;
+        try {
+          await apiFetch("/api/v1/watchdogs/" + encodeURIComponent(b.getAttribute("data-id")), {
+            method: "DELETE",
+          });
+          showToast("已删除", "success");
+          await loadWatchdogs();
+        } catch (err) {
+          showToast("删除失败: " + err.message, "error");
+        }
+      });
+    });
+  }
+
+  function openWatchdogModal(existingWd) {
+    const isEdit = Boolean(existingWd);
+    const curSec = isEdit ? existingWd.interval_seconds : 86400;
+
+    openModal(
+      isEdit ? "修改看门狗 · " + existingWd.name : "添加防失联看门狗任务",
+      '<div class="guide-callout">' +
+        "创建后会生成一个专属「报到网址」。只要在你的定时任务脚本末尾加一行 <code>curl 报到网址</code>，以后一旦脚本没按时跑完或电脑断电，软件就会主动给你发紧急警报！" +
+        "</div>" +
+        '<div class="form-group">' +
+        '<label class="form-label">你要监控什么任务？ <span class="tag-required">必填</span></label>' +
+        '<input type="text" class="input" id="modal-wd-name" value="' +
+        escapeHtml(isEdit ? existingWd.name : "") +
+        '" placeholder="例如：每日凌晨数据库备份 / 家里 NAS 在线心跳" /></div>' +
+        '<div class="form-grid">' +
+        '<div class="form-group">' +
+        '<label class="form-label">要求多久至少报到一次？（秒）</label>' +
+        '<select class="select" id="modal-wd-preset">' +
+        '<option value="300" ' + (curSec === 300 ? "selected" : "") + ">每 5 分钟（适合高频服务心跳）</option>" +
+        '<option value="3600" ' + (curSec === 3600 ? "selected" : "") + ">每 1 小时（适合整点定时任务）</option>" +
+        '<option value="86400" ' + (curSec === 86400 ? "selected" : "") + ">每 24 小时（适合每日定时备份）</option>" +
+        '<option value="custom" ' + ([300, 3600, 86400].indexOf(curSec) === -1 ? "selected" : "") + ">自定义秒数</option>" +
+        "</select></div>" +
+        '<div class="form-group">' +
+        '<label class="form-label">具体间隔秒数</label>' +
+        '<input type="number" min="10" class="input mono" id="modal-wd-sec" value="' +
+        escapeHtml(String(curSec)) +
+        '" /></div></div>' +
+        '<details class="advanced-fold">' +
+        "<summary><span>更多选填设置（宽限时间、自定义网址后缀）</span>" +
+        SVGS.chevronDown +
+        "</summary>" +
+        '<div class="advanced-fold-body"><div class="form-grid">' +
+        '<div class="form-group"><label class="form-label">允许晚到几秒再报警（宽限期）</label>' +
+        '<input type="number" min="0" class="input mono" id="modal-wd-grace" value="' +
+        escapeHtml(String(isEdit ? existingWd.grace_seconds : 300)) +
+        '" /></div>' +
+        '<div class="form-group"><label class="form-label">自定义网址后缀 <span class="tag-optional">留空自动随机生成</span></label>' +
+        '<input type="text" class="input mono" id="modal-wd-slug" value="' +
+        escapeHtml(isEdit ? existingWd.slug : "") +
+        '" placeholder="例如 daily-backup" /></div>' +
+        "</div></div></details>",
+      '<button type="button" class="btn" id="btn-wd-cancel">取消</button>' +
+        '<button type="button" class="btn btn-primary" id="btn-wd-save">保存任务</button>'
+    );
+
+    $("modal-wd-preset").addEventListener("change", function (ev) {
+      if (ev.target.value !== "custom") {
+        $("modal-wd-sec").value = ev.target.value;
+      }
+    });
+    $("btn-wd-cancel").addEventListener("click", closeModal);
+    $("btn-wd-save").addEventListener("click", async function () {
+      const name = $("modal-wd-name").value.trim();
+      if (!name) {
+        showToast("请先填写任务名称", "warning");
+        return;
+      }
+      const payload = {
+        name: name,
+        slug: $("modal-wd-slug").value.trim(),
+        interval_seconds: Math.max(10, Number($("modal-wd-sec").value || 3600)),
+        grace_seconds: Math.max(0, Number($("modal-wd-grace").value || 300)),
+        enabled: true,
+      };
+      try {
+        if (isEdit) {
+          await apiFetch("/api/v1/watchdogs/" + encodeURIComponent(existingWd.id), {
+            method: "PUT",
+            body: payload,
+          });
+        } else {
+          await apiFetch("/api/v1/watchdogs", { method: "POST", body: payload });
+        }
+        closeModal();
+        showToast("看门狗已保存！复制卡片上的报到网址放进脚本末尾即可", "success");
+        await loadWatchdogs();
+      } catch (err) {
+        showToast("保存失败: " + err.message, "error");
+      }
+    });
+  }
+
   // -------------------------------------------------------------------------
   // 4. Send Message, Code Generator & Legacy Compatibility
   // -------------------------------------------------------------------------
@@ -2090,6 +2536,28 @@
     const hasConfiguredKey = Boolean(state.settings && state.settings.api_key);
     const bodyToken = apiKey || (hasConfiguredKey ? "你的访问密码" : "");
     const payloadWithToken = bodyToken ? Object.assign({ token: bodyToken }, p) : p;
+
+    if (state.pgCodeTab === "run") {
+      const onlyFailPart = "";
+      codeEl.textContent =
+        "# 不用去改任何现成脚本的源码！直接在平时敲的命令前面加上 python -m omnipush run --\n" +
+        "# 效果：命令正常跑完会自动通知你花了多久；中途崩溃报错会自动截取最后 35 行报错发到你手机！\n\n" +
+        "python -m omnipush run -- python train.py --epochs 50" +
+        onlyFailPart +
+        "\n\n" +
+        "# 如果平时不想被打扰，只想在命令崩溃报错时才发通知，加上 --only-on-failure：\n" +
+        "python -m omnipush run --only-on-failure -- npm run build";
+      return;
+    }
+
+    if (state.pgCodeTab === "docker") {
+      codeEl.textContent =
+        "# 如果你想在群晖、飞牛 fnOS、1Panel、Unraid 或 Linux 云服务器上 24 小时挂机运行：\n" +
+        "# 项目根目录已经自带 Dockerfile 和 docker-compose.yml，直接执行下面一行即可启动：\n\n" +
+        "docker compose up -d --build\n\n" +
+        "# 启动后用浏览器打开 http://你的服务器或NAS局域网IP:8765 即可配置，所有数据自动保存在 ./data 目录。";
+      return;
+    }
 
     if (state.pgCodeTab === "python") {
       codeEl.textContent =
@@ -2435,10 +2903,13 @@
           "/api/v1/approvals" +
             (state.approvalStatusFilter ? "?status=" + encodeURIComponent(state.approvalStatusFilter) : "")
         ),
+        apiFetch("/api/v1/remote-bridge/status"),
       ]);
       state.mcpSnippets = results[0];
+      state.remoteBridge = results[2];
       renderMcpSnippetCode();
       renderApprovalsList(results[1] || []);
+      renderRemoteBridgeStatus();
     } catch (err) {
       showToast("加载配置失败: " + err.message, "error");
     }
@@ -2658,6 +3129,55 @@
     });
   }
 
+  function renderRemoteBridgeStatus() {
+    const rb = state.remoteBridge;
+    if (!rb) return;
+    const tun = rb.tunnel || {};
+    const tg = rb.telegram || {};
+
+    const badge = $("tunnel-status-badge");
+    const hint = $("tunnel-hint-text");
+    const btnStart = $("btn-tunnel-start");
+    const btnStop = $("btn-tunnel-stop");
+    const urlRow = $("tunnel-url-row");
+    const urlInp = $("tunnel-url-display");
+
+    if (badge && hint && btnStart && btnStop && urlRow && urlInp) {
+      if (tun.running && tun.public_url) {
+        badge.textContent = "外网已接通";
+        badge.className = "tag-recommend";
+        hint.textContent = "已自动将下方公网地址写入审批链接，现在人在外面用手机 5G 流量也能直接点开批复了！";
+        btnStart.style.display = "none";
+        btnStop.style.display = "inline-flex";
+        urlRow.style.display = "flex";
+        urlInp.value = tun.public_url;
+      } else {
+        badge.textContent = tun.installed ? "未开启（点右侧按钮即开）" : "需安装免费组件";
+        badge.className = "tag-optional";
+        hint.textContent = tun.error
+          ? tun.error
+          : tun.installed
+          ? "已检测到本机 cloudflared，点右侧按钮即可秒开免费临时公网地址（无需注册账号）"
+          : tun.install_hint || "在终端执行 winget install Cloudflare.cloudflared 即可免费启用一键穿透";
+        btnStart.style.display = "inline-flex";
+        btnStop.style.display = "none";
+        urlRow.style.display = "none";
+      }
+    }
+
+    if ($("tgb-enabled")) {
+      $("tgb-enabled").checked = Boolean(tg.enabled);
+      $("tgb-bot-token").value = tg.bot_token || "";
+      $("tgb-chat-ids").value = (tg.allowed_chat_ids || []).join(", ");
+      $("tgb-proxy").value = tg.proxy || "";
+      $("tgb-run-status").textContent = tg.running
+        ? "正在后台轮询监听你的手机点击（无需公网 IP）"
+        : tg.last_error
+        ? "提示：" + tg.last_error
+        : "未开启";
+    }
+  }
+
   // -------------------------------------------------------------------------
   // 7. History & Security Settings
   // -------------------------------------------------------------------------
@@ -2684,11 +3204,13 @@
       const items = data.items || [];
       const tbody = $("history-table-body");
       if (!items.length) {
-        tbody.innerHTML = '<tr><td colspan="6" class="empty-state" style="border:none;">没有找到符合条件的发送记录</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="empty-state" style="border:none;">没有找到符合条件的发送记录</td></tr>';
       } else {
         tbody.innerHTML = items
           .map(function (it) {
-            const stBadge = it.suppressed_by_dedup
+            const stBadge = it.suppressed_by_rule
+              ? '<span class="badge">已按规则屏蔽</span>'
+              : it.suppressed_by_dedup
               ? '<span class="badge level-warning">防刷屏拦下 (' + it.dedup_count + ")</span>"
               : it.queued_by_dnd
               ? '<span class="badge level-info">免打扰暂存</span>'
@@ -2723,10 +3245,21 @@
               "</td>" +
               "<td>" +
               aiBadge +
-              "</td></tr>"
+              "</td>" +
+              '<td style="text-align:right;white-space:nowrap;">' +
+              '<button type="button" class="btn btn-sm hist-btn-resend" data-id="' +
+              escapeHtml(it.message_id) +
+              '">重发</button></td></tr>'
             );
           })
           .join("");
+
+        tbody.querySelectorAll(".hist-btn-resend").forEach(function (btn) {
+          btn.addEventListener("click", async function (ev) {
+            ev.stopPropagation();
+            await resendHistoryMessageById(btn.getAttribute("data-id"), btn);
+          });
+        });
 
         tbody.querySelectorAll("tr[data-msgid]").forEach(function (tr) {
           tr.addEventListener("click", function () {
@@ -2803,10 +3336,12 @@
         "</div>" +
         '<div style="font-size:12.5px;font-weight:600;color:var(--text-secondary);margin:16px 0 8px;">各接收方式发送情况</div>' +
         resultsHtml +
-        '<div style="display:flex;align-items:center;justify-content:space-between;margin:16px 0 8px;">' +
-        '<div style="font-size:12.5px;font-weight:600;color:var(--text-secondary);">AI 报错分析</div>' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;margin:16px 0 8px;gap:8px;flex-wrap:wrap;">' +
+        '<div style="font-size:12.5px;font-weight:600;color:var(--text-secondary);">消息操作与 AI 分析</div>' +
+        '<div style="display:flex;gap:6px;">' +
+        '<button type="button" class="btn btn-sm" id="btn-drawer-resend">重新发送这一条</button>' +
         '<button type="button" class="btn btn-sm btn-primary" id="btn-drawer-run-ai">让 AI 分析这条消息</button>' +
-        "</div>" +
+        "</div></div>" +
         '<div id="drawer-ai-box" class="card" style="padding:14px;background:var(--bg-surface-2);">' +
         (item.agent_analysis
           ? renderSafeMarkdown(item.agent_analysis)
@@ -2814,6 +3349,10 @@
         "</div>";
 
       openDrawer("消息详情", bodyHtml);
+
+      $("btn-drawer-resend").addEventListener("click", async function () {
+        await resendHistoryMessageById(item.message_id, $("btn-drawer-resend"));
+      });
 
       $("btn-drawer-run-ai").addEventListener("click", async function () {
         const btn = $("btn-drawer-run-ai");
@@ -2840,6 +3379,87 @@
       });
     } catch (err) {
       showToast("读取详情失败: " + err.message, "error");
+    }
+  }
+
+  async function resendHistoryMessageById(messageId, btnEl) {
+    const origText = btnEl ? btnEl.textContent : "";
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = "重发中...";
+    }
+    try {
+      const rep = await apiFetch("/api/v1/history/" + encodeURIComponent(messageId) + "/resend", {
+        method: "POST",
+        body: {},
+      });
+      if (rep.overall_success) {
+        showToast("已重新发送成功！", "success");
+      } else {
+        showToast("已触发重发，但部分接收方式未打通", "warning");
+      }
+      await loadDashboardStats();
+      if (state.activeView === "history") await loadHistory();
+    } catch (err) {
+      showToast("重发失败: " + err.message, "error");
+    } finally {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.textContent = origText;
+      }
+    }
+  }
+
+  async function downloadBackupJson() {
+    const includeSecrets = $("backup-include-secrets") ? $("backup-include-secrets").checked : false;
+    try {
+      const bundle = await apiFetch("/api/v1/backup/export?include_secrets=" + String(includeSecrets));
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const dateTag = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = "omnipush-backup-" + dateTag + (includeSecrets ? "-full" : "-masked") + ".json";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast("备份文件已生成并开始下载", "success");
+    } catch (err) {
+      showToast("导出失败: " + err.message, "error");
+    }
+  }
+
+  async function handleBackupFileSelected(file) {
+    if (!file) return;
+    const out = $("backup-import-result");
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const res = await apiFetch("/api/v1/backup/import", {
+        method: "POST",
+        body: { bundle: parsed, mode: "merge" },
+      });
+      const c = res.counts || {};
+      if (out) {
+        out.style.display = "block";
+        out.innerHTML =
+          '<div class="switch-row" style="border-color:var(--success-border);color:var(--success-text);font-size:12.5px;">' +
+          "导入恢复成功！已同步 " +
+          Number(c.channels || 0) +
+          " 个接收方式、" +
+          Number(c.profiles || 0) +
+          " 个分组、" +
+          Number(c.rules || 0) +
+          " 条规则、" +
+          Number(c.watchdogs || 0) +
+          " 个看门狗。</div>";
+      }
+      showToast("配置已成功导入恢复！", "success");
+      await refreshAllBootstrapData();
+      if (state.activeView === "history") await loadHistory();
+    } catch (err) {
+      showToast("导入失败（请检查是否是有效的备份 JSON 文件）: " + err.message, "error");
     }
   }
 
@@ -2875,6 +3495,8 @@
       loadChannelsAndSpecs();
     } else if (v === "routing") {
       loadRoutingAndSettings();
+    } else if (v === "watchdog") {
+      loadWatchdogs();
     } else if (v === "playground") {
       loadChannelsAndSpecs();
       loadRoutingAndSettings();
@@ -3080,6 +3702,39 @@
     });
     $("btn-routing-flush-dnd").addEventListener("click", flushDndQueueNow);
     $("btn-new-profile").addEventListener("click", function () { openProfileModal(null); });
+    if ($("btn-new-rule")) {
+      $("btn-new-rule").addEventListener("click", function () { openRuleModal(null); });
+    }
+    if ($("btn-rule-preset-drop")) {
+      $("btn-rule-preset-drop").addEventListener("click", function () { addQuickPresetRule("drop"); });
+    }
+    if ($("btn-rule-preset-critical")) {
+      $("btn-rule-preset-critical").addEventListener("click", function () { addQuickPresetRule("critical"); });
+    }
+
+    // Watchdog controls
+    if ($("btn-new-watchdog")) {
+      $("btn-new-watchdog").addEventListener("click", function () { openWatchdogModal(null); });
+    }
+    if ($("btn-wd-preset-daily")) {
+      $("btn-wd-preset-daily").addEventListener("click", async function () {
+        try {
+          await apiFetch("/api/v1/watchdogs", {
+            method: "POST",
+            body: {
+              name: "每日自动备份按时报到检查",
+              interval_seconds: 86400,
+              grace_seconds: 600,
+              enabled: true,
+            },
+          });
+          showToast("已创建每日检查任务！复制报到网址加在你的脚本末尾即可", "success");
+          await loadWatchdogs();
+        } catch (err) {
+          showToast("创建失败: " + err.message, "error");
+        }
+      });
+    }
 
     // Playground sub-tabs & controls
     document.querySelectorAll("#playground-subtabs .subview-btn").forEach(function (btn) {
@@ -3375,6 +4030,89 @@
       });
     });
     $("btn-new-approval").addEventListener("click", openCreateApprovalModal);
+
+    // Remote Approval Bridge (Cloudflare Tunnel + Telegram Bot Polling)
+    if ($("btn-tunnel-start")) {
+      $("btn-tunnel-start").addEventListener("click", async function () {
+        const btn = $("btn-tunnel-start");
+        btn.disabled = true;
+        btn.textContent = "正在申请外网地址...";
+        try {
+          const res = await apiFetch("/api/v1/remote-bridge/tunnel/start", {
+            method: "POST",
+            body: { local_url: window.location.origin },
+          });
+          state.remoteBridge = res.status;
+          renderRemoteBridgeStatus();
+          if (res.tunnel && res.tunnel.running && res.tunnel.public_url) {
+            showToast("外网链接已开启！现在手机流量也能直接点审批了", "success");
+          } else {
+            showToast((res.tunnel && res.tunnel.error) || "未能启动隧道，请看卡片提示", "warning");
+          }
+        } catch (err) {
+          showToast("启动外网隧道失败: " + err.message, "error");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "一键开启外网链接";
+        }
+      });
+    }
+    if ($("btn-tunnel-stop")) {
+      $("btn-tunnel-stop").addEventListener("click", async function () {
+        try {
+          const res = await apiFetch("/api/v1/remote-bridge/tunnel/stop", { method: "POST", body: {} });
+          state.remoteBridge = res.status;
+          renderRemoteBridgeStatus();
+          showToast("临时外网链接已关闭", "info");
+        } catch (err) {
+          showToast("关闭失败: " + err.message, "error");
+        }
+      });
+    }
+    if ($("btn-copy-tunnel-url")) {
+      $("btn-copy-tunnel-url").addEventListener("click", function () {
+        copyText($("tunnel-url-display").value, "临时外网地址");
+      });
+    }
+    if ($("form-tg-bridge")) {
+      $("form-tg-bridge").addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        const chatIds = $("tgb-chat-ids")
+          .value.split(/[,，\s]+/)
+          .map(function (s) { return s.trim(); })
+          .filter(Boolean);
+        try {
+          state.remoteBridge = await apiFetch("/api/v1/remote-bridge/telegram", {
+            method: "PUT",
+            body: {
+              enabled: $("tgb-enabled").checked,
+              bot_token: $("tgb-bot-token").value.trim(),
+              allowed_chat_ids: chatIds,
+              proxy: $("tgb-proxy").value.trim(),
+            },
+          });
+          renderRemoteBridgeStatus();
+          showToast("Telegram 远程审批设置已保存", "success");
+        } catch (err) {
+          showToast("保存失败: " + err.message, "error");
+        }
+      });
+    }
+
+    // Backup Export & Import controls
+    if ($("btn-export-backup")) {
+      $("btn-export-backup").addEventListener("click", downloadBackupJson);
+    }
+    if ($("btn-trigger-import-backup") && $("input-import-backup")) {
+      $("btn-trigger-import-backup").addEventListener("click", function () {
+        $("input-import-backup").value = "";
+        $("input-import-backup").click();
+      });
+      $("input-import-backup").addEventListener("change", function (ev) {
+        const file = ev.target.files && ev.target.files[0];
+        if (file) handleBackupFileSelected(file);
+      });
+    }
 
     // History & Security controls
     $("btn-hist-filter").addEventListener("click", function () {

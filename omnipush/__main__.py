@@ -231,6 +231,60 @@ def build_parser() -> argparse.ArgumentParser:
         help="Gateway API key (defaults to OMNIPUSH_API_KEY env var)",
     )
 
+    # 5. `run` subcommand (zero-intrusion command wrapper)
+    run_parser = subparsers.add_parser(
+        "run",
+        help="Wrap any CLI command with live terminal streaming & automatic completion/error push",
+    )
+    run_parser.add_argument(
+        "--title",
+        default=None,
+        help="Custom task name shown in notification title (default: concise command summary)",
+    )
+    run_parser.add_argument(
+        "--channels",
+        nargs="*",
+        default=None,
+        help="Target channel IDs/types (comma or space separated)",
+    )
+    run_parser.add_argument(
+        "--profile",
+        default=None,
+        help="Target smart routing profile name",
+    )
+    run_parser.add_argument(
+        "--only-on-failure",
+        action="store_true",
+        help="Only send push notification when wrapped command exits with non-zero code",
+    )
+    run_parser.add_argument(
+        "--no-analyze",
+        action="store_true",
+        help="Disable automatic AI crash diagnosis when wrapped command fails",
+    )
+    run_parser.add_argument(
+        "--server",
+        default=os.environ.get("OMNIPUSH_SERVER_URL", "http://127.0.0.1:8765"),
+        help="OmniPush gateway base URL (default: http://127.0.0.1:8765)",
+    )
+    run_parser.add_argument(
+        "--api-key",
+        dest="api_key",
+        default=None,
+        help="Gateway API key (defaults to OMNIPUSH_API_KEY env var)",
+    )
+    run_parser.add_argument(
+        "--db",
+        dest="db_path",
+        default=None,
+        help="SQLite database path for offline fallback (default: data/omnipush.db)",
+    )
+    run_parser.add_argument(
+        "wrapped_command",
+        nargs=argparse.REMAINDER,
+        help="Command and arguments to execute (place after `--`, e.g. `-- python train.py`)",
+    )
+
     return parser
 
 
@@ -249,8 +303,15 @@ def main(argv: Optional[list[str]] = None) -> int:
         mcp_main(args_list[1:])
         return 0
 
+    explicit_wrapped_cmd: Optional[List[str]] = None
+    parse_args_input = args_list
+    if args_list and args_list[0] == "run" and "--" in args_list:
+        sep_idx = args_list.index("--")
+        parse_args_input = args_list[:sep_idx]
+        explicit_wrapped_cmd = args_list[sep_idx + 1 :]
+
     parser = build_parser()
-    parsed = parser.parse_args(args_list)
+    parsed = parser.parse_args(parse_args_input)
 
     if parsed.command == "desktop":
         from omnipush.desktop.launcher import run_desktop_client
@@ -309,6 +370,35 @@ def main(argv: Optional[list[str]] = None) -> int:
         except Exception as exc:
             _safe_print(f"[OmniPush CLI Error] {exc}", stream=sys.stderr)
             return 1
+
+    if parsed.command == "run":
+        from omnipush.cli_runner import normalize_wrapped_command, run_wrapped_command
+
+        cmd_tokens = (
+            explicit_wrapped_cmd
+            if explicit_wrapped_cmd is not None
+            else list(parsed.wrapped_command or [])
+        )
+        try:
+            clean_tokens = normalize_wrapped_command(cmd_tokens)
+        except ValueError:
+            _safe_print(
+                "[OmniPush CLI Error] 请在 `--` 后指定要执行的命令，例如: python -m omnipush run -- python train.py",
+                stream=sys.stderr,
+            )
+            return 2
+
+        return run_wrapped_command(
+            clean_tokens,
+            title=parsed.title,
+            channels=_normalize_channels_arg(parsed.channels),
+            profile=parsed.profile,
+            only_on_failure=parsed.only_on_failure,
+            no_analyze=parsed.no_analyze,
+            server=parsed.server,
+            api_key=parsed.api_key,
+            db_path=parsed.db_path,
+        )
 
     parser.print_help()
     return 0

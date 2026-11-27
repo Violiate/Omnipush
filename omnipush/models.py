@@ -149,6 +149,7 @@ class PushDispatchReport(BaseModel):
 
     message_id: str
     title: str
+    suppressed_by_rule: Optional[str] = None
     suppressed_by_dedup: bool = False
     dedup_count: int = 0
     queued_by_dnd: bool = False

@@ -27,6 +27,7 @@ from omnipush.models import (
     PushMessage,
     RoutingProfile,
 )
+from omnipush.rules import RuleManager
 from omnipush.storage import OmniPushStorage
 
 
@@ -96,6 +97,7 @@ class OmniPushEngine:
         self._mem_dedup: Dict[str, Tuple[int, float]] = {}
         self._mem_dnd_queue: List[PushMessage] = []
         self._mem_settings: Dict[str, Any] = {}
+        self.rule_manager = RuleManager(storage=self.storage)
         self._listeners: List[EventListener] = []
         self._pre_dispatch_hooks: List[PreDispatchHook] = []
         if pre_dispatch_hook is not None:
@@ -242,6 +244,31 @@ class OmniPushEngine:
                 for cid in active_profile.channel_ids
                 if cid in channel_map and channel_map[cid].enabled
             ]
+            extra_selectors = msg.extra.get("_extra_channels")
+            if isinstance(extra_selectors, list) and extra_selectors:
+                picked_ids = {ch.id for ch in primaries}
+                for selector in extra_selectors:
+                    sel_clean = str(selector).strip()
+                    if not sel_clean:
+                        continue
+                    canonical_sel = resolve_channel_type(sel_clean)
+                    for ch in pool:
+                        if not ch.enabled or ch.id in picked_ids:
+                            continue
+                        ch_canonical = (
+                            resolve_channel_type(ch.channel_type) or ch.channel_type
+                        )
+                        if (
+                            ch.id == sel_clean
+                            or ch.name == sel_clean
+                            or ch.channel_type.lower() == sel_clean.lower()
+                            or (
+                                canonical_sel is not None
+                                and ch_canonical == canonical_sel
+                            )
+                        ):
+                            primaries.append(ch)
+                            picked_ids.add(ch.id)
             failovers = [
                 channel_map[cid]
                 for cid in active_profile.failover_channel_ids
@@ -367,6 +394,31 @@ class OmniPushEngine:
             if isinstance(message, PushMessage)
             else PushMessage.model_validate(message)
         )
+        if self.rule_manager.storage is None and self.storage is not None:
+            self.rule_manager.storage = self.storage
+
+        # 0. Smart Keyword Filter & Escalation Rules (runs BEFORE DND & Dedup!)
+        msg, rule_outcome = self.rule_manager.evaluate(msg)
+        if rule_outcome.dropped:
+            report = PushDispatchReport(
+                message_id=msg.id,
+                title=msg.title,
+                suppressed_by_rule=rule_outcome.dropped_by_rule_name
+                or rule_outcome.dropped_by_rule_id,
+                overall_success=True,
+            )
+            if self.persist_history and self.storage is not None:
+                self.storage.save_history(msg, report)
+            await self._emit_event(
+                "message.filtered",
+                {
+                    "message": msg,
+                    "report": report,
+                    "rule_outcome": rule_outcome,
+                },
+            )
+            return report
+
         now_dt = self._now_fn()
 
         active_profile, primaries, profile_failovers, channel_map = self._resolve_targets(
@@ -616,6 +668,7 @@ class OmniPushEngine:
             extra={
                 "respect_dnd": False,
                 "bypass_dedup": True,
+                "bypass_rules": True,
                 "flushed_count": len(queued),
                 "flushed_message_ids": [m.id for m in queued],
             },

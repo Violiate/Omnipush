@@ -21,8 +21,12 @@ except ImportError:  # pragma: no cover
 
 from omnipush import __version__
 from omnipush.agent import AgentOrchestrator
+from omnipush.backup import BackupManager
 from omnipush.channels import get_channel_plugin, list_channel_specs, resolve_channel_type
 from omnipush.engine import OmniPushEngine
+from omnipush.rules import MessageRule, RuleManager
+from omnipush.server.remote_bridge import RemoteAccessBridge
+from omnipush.watchdog import WatchdogItem, WatchdogManager
 
 if TYPE_CHECKING:
     from omnipush.mcp.protocol import OmniPushMCPServer
@@ -337,14 +341,34 @@ def create_app(
         agent_orchestrator=resolved_orchestrator,
         standalone_stdio=False,
     )
+    resolved_rules: RuleManager = resolved_engine.rule_manager
+    resolved_watchdogs = WatchdogManager(
+        storage=resolved_storage,
+        engine=resolved_engine,
+    )
+    resolved_backup = BackupManager(
+        storage=resolved_storage,
+        engine=resolved_engine,
+        rule_manager=resolved_rules,
+        watchdog_manager=resolved_watchdogs,
+    )
+    resolved_remote_bridge = RemoteAccessBridge(
+        storage=resolved_storage,
+        engine=resolved_engine,
+        approval_manager=resolved_approvals,
+    )
     sse_hub = SSEEventHub(engine=resolved_engine)
 
     @asynccontextmanager
     async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
         logger.debug("OmniPush FastAPI gateway starting up...")
+        resolved_watchdogs.start(poll_interval_seconds=15.0)
+        resolved_remote_bridge.start()
         try:
             yield
         finally:
+            await resolved_remote_bridge.shutdown()
+            await resolved_watchdogs.shutdown()
             await resolved_orchestrator.shutdown()
             mcp_hub = getattr(app_instance.state, "mcp_sse_hub", None)
             if mcp_hub is not None:
@@ -378,6 +402,10 @@ def create_app(
     app.state.approval_manager = resolved_approvals
     app.state.agent_orchestrator = resolved_orchestrator
     app.state.mcp_server = resolved_mcp
+    app.state.rule_manager = resolved_rules
+    app.state.watchdog_manager = resolved_watchdogs
+    app.state.backup_manager = resolved_backup
+    app.state.remote_bridge = resolved_remote_bridge
     app.state.sse_hub = sse_hub
     app.state.owns_storage = owns_storage
 
@@ -391,6 +419,43 @@ def create_app(
             "status": "ok",
             "version": __version__,
             "service": "omnipush",
+        }
+
+    @app.api_route("/ping/{slug}", methods=["GET", "POST"], tags=["watchdogs-public"])
+    async def public_watchdog_ping(
+        slug: str,
+        request: Request,
+        note: Optional[str] = Query(default=None),
+    ) -> Dict[str, Any]:
+        wm: WatchdogManager = request.app.state.watchdog_manager
+        effective_note = note or ""
+        if not effective_note and request.method == "POST":
+            raw_body = (await request.body()).decode("utf-8", errors="replace").strip()
+            if raw_body:
+                try:
+                    parsed_body = json.loads(raw_body)
+                    if isinstance(parsed_body, dict):
+                        effective_note = str(
+                            parsed_body.get("note") or parsed_body.get("msg") or ""
+                        ).strip()
+                    else:
+                        effective_note = raw_body[:200]
+                except json.JSONDecodeError:
+                    effective_note = raw_body[:200]
+        try:
+            updated = await wm.record_ping(slug, note=effective_note)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Watchdog '{slug}' not found.",
+            ) from exc
+        return {
+            "ok": True,
+            "id": updated.id,
+            "slug": updated.slug,
+            "name": updated.name,
+            "status": updated.status,
+            "last_ping_at": updated.last_ping_at,
         }
 
     @app.get("/approve/{token}", response_class=HTMLResponse, tags=["approvals-mobile"])
@@ -467,6 +532,14 @@ def create_app(
         dnd_queued_count = st.count_dnd_queue()
         pending_approvals_count = mgr.count_pending()
 
+        rm: RuleManager = request.app.state.rule_manager
+        wm: WatchdogManager = request.app.state.watchdog_manager
+        all_rules = rm.list_rules()
+        all_watchdogs = wm.list_watchdogs()
+        watchdogs_overdue_count = sum(
+            1 for w in all_watchdogs if w.enabled and w.status == "overdue"
+        )
+
         return {
             "total_pushes": total_pushes,
             "success_pushes": success_pushes,
@@ -478,6 +551,10 @@ def create_app(
             "profiles_count": profiles_count,
             "dnd_queued_count": dnd_queued_count,
             "pending_approvals_count": pending_approvals_count,
+            "rules_count": len(all_rules),
+            "rules_enabled_count": sum(1 for r in all_rules if r.enabled),
+            "watchdogs_count": len(all_watchdogs),
+            "watchdogs_overdue_count": watchdogs_overdue_count,
         }
 
     # --- Push Dispatch Endpoints ---
@@ -1437,6 +1514,226 @@ def create_app(
             ) from exc
 
         return updated.model_dump(mode="json")
+
+    # --- Stage 6: Smart Rules, Watchdogs, Backup/Resend & Remote Approval Bridge ---
+
+    @protected.get(
+        "/api/v1/rules", response_model=List[MessageRule], tags=["rules"]
+    )
+    async def list_rules_endpoint(request: Request) -> List[MessageRule]:
+        rm: RuleManager = request.app.state.rule_manager
+        return rm.list_rules()
+
+    @protected.post(
+        "/api/v1/rules", response_model=MessageRule, tags=["rules"]
+    )
+    async def create_rule_endpoint(
+        payload: Dict[str, Any], request: Request
+    ) -> MessageRule:
+        rm: RuleManager = request.app.state.rule_manager
+        try:
+            return rm.save_rule(payload)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=exc.errors()) from exc
+
+    @protected.put(
+        "/api/v1/rules/{rule_id}", response_model=MessageRule, tags=["rules"]
+    )
+    async def update_rule_endpoint(
+        rule_id: str, payload: Dict[str, Any], request: Request
+    ) -> MessageRule:
+        rm: RuleManager = request.app.state.rule_manager
+        existing = rm.get_rule(rule_id)
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Rule '{rule_id}' not found.",
+            )
+        merged = {**existing.model_dump(mode="json"), **payload, "id": rule_id}
+        try:
+            return rm.save_rule(merged)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=exc.errors()) from exc
+
+    @protected.delete("/api/v1/rules/{rule_id}", tags=["rules"])
+    async def delete_rule_endpoint(rule_id: str, request: Request) -> Dict[str, Any]:
+        rm: RuleManager = request.app.state.rule_manager
+        deleted = rm.delete_rule(rule_id)
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Rule '{rule_id}' not found.",
+            )
+        return {"deleted": True, "id": rule_id}
+
+    def _serialize_watchdog_with_url(
+        item: WatchdogItem, request: Request
+    ) -> Dict[str, Any]:
+        mgr: ApprovalManager = request.app.state.approval_manager
+        req_base = str(request.base_url).rstrip("/")
+        base_url = mgr.resolve_base_url(req_base)
+        return {
+            **item.model_dump(mode="json"),
+            "ping_url": f"{base_url}/ping/{item.slug}",
+        }
+
+    @protected.get("/api/v1/watchdogs", tags=["watchdogs"])
+    async def list_watchdogs_endpoint(request: Request) -> List[Dict[str, Any]]:
+        wm: WatchdogManager = request.app.state.watchdog_manager
+        await wm.check_overdue()
+        return [
+            _serialize_watchdog_with_url(w, request) for w in wm.list_watchdogs()
+        ]
+
+    @protected.post("/api/v1/watchdogs", tags=["watchdogs"])
+    async def create_watchdog_endpoint(
+        payload: Dict[str, Any], request: Request
+    ) -> Dict[str, Any]:
+        wm: WatchdogManager = request.app.state.watchdog_manager
+        try:
+            saved = wm.save_watchdog(payload)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=exc.errors()) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+            ) from exc
+        return _serialize_watchdog_with_url(saved, request)
+
+    @protected.put("/api/v1/watchdogs/{id_or_slug}", tags=["watchdogs"])
+    async def update_watchdog_endpoint(
+        id_or_slug: str, payload: Dict[str, Any], request: Request
+    ) -> Dict[str, Any]:
+        wm: WatchdogManager = request.app.state.watchdog_manager
+        existing = wm.get_watchdog(id_or_slug)
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Watchdog '{id_or_slug}' not found.",
+            )
+        merged = {**existing.model_dump(mode="json"), **payload, "id": existing.id}
+        try:
+            saved = wm.save_watchdog(merged)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=exc.errors()) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+            ) from exc
+        return _serialize_watchdog_with_url(saved, request)
+
+    @protected.delete("/api/v1/watchdogs/{id_or_slug}", tags=["watchdogs"])
+    async def delete_watchdog_endpoint(
+        id_or_slug: str, request: Request
+    ) -> Dict[str, Any]:
+        wm: WatchdogManager = request.app.state.watchdog_manager
+        deleted = wm.delete_watchdog(id_or_slug)
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Watchdog '{id_or_slug}' not found.",
+            )
+        return {"deleted": True, "id": id_or_slug}
+
+    @protected.post("/api/v1/watchdogs/{id_or_slug}/ping", tags=["watchdogs"])
+    async def ping_watchdog_protected_endpoint(
+        id_or_slug: str,
+        request: Request,
+        payload: Optional[Dict[str, Any]] = Body(default=None),
+    ) -> Dict[str, Any]:
+        wm: WatchdogManager = request.app.state.watchdog_manager
+        note = str((payload or {}).get("note") or "").strip()
+        try:
+            updated = await wm.record_ping(id_or_slug, note=note)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Watchdog '{id_or_slug}' not found.",
+            ) from exc
+        return _serialize_watchdog_with_url(updated, request)
+
+    @protected.get("/api/v1/backup/export", tags=["backup"])
+    async def export_backup_endpoint(
+        request: Request,
+        include_secrets: bool = Query(default=False),
+    ) -> Dict[str, Any]:
+        bm: BackupManager = request.app.state.backup_manager
+        return bm.export_backup(include_secrets=include_secrets)
+
+    @protected.post("/api/v1/backup/import", tags=["backup"])
+    async def import_backup_endpoint(
+        payload: Dict[str, Any], request: Request
+    ) -> Dict[str, Any]:
+        bm: BackupManager = request.app.state.backup_manager
+        rb: RemoteAccessBridge = request.app.state.remote_bridge
+        bundle = payload.get("bundle") if "bundle" in payload and isinstance(payload.get("bundle"), dict) else payload
+        mode = str(payload.get("mode") or "merge").strip().lower()
+        if mode not in ("merge", "replace"):
+            mode = "merge"
+        try:
+            counts = bm.import_backup(bundle, mode=mode)  # type: ignore[arg-type]
+        except (ValidationError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        rb.telegram_poller.stop()
+        rb.start()
+        return {"imported": True, "mode": mode, "counts": counts}
+
+    @protected.post(
+        "/api/v1/history/{message_id}/resend",
+        response_model=PushDispatchReport,
+        tags=["history"],
+    )
+    async def resend_history_message_endpoint(
+        message_id: str, request: Request
+    ) -> PushDispatchReport:
+        bm: BackupManager = request.app.state.backup_manager
+        try:
+            return await bm.resend_message(message_id)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"History message '{message_id}' not found.",
+            ) from exc
+
+    @protected.get("/api/v1/remote-bridge/status", tags=["remote-bridge"])
+    async def get_remote_bridge_status_endpoint(request: Request) -> Dict[str, Any]:
+        rb: RemoteAccessBridge = request.app.state.remote_bridge
+        return rb.get_status()
+
+    @protected.put("/api/v1/remote-bridge/telegram", tags=["remote-bridge"])
+    async def update_remote_bridge_telegram_endpoint(
+        payload: Dict[str, Any], request: Request
+    ) -> Dict[str, Any]:
+        rb: RemoteAccessBridge = request.app.state.remote_bridge
+        return rb.update_telegram_config(payload)
+
+    @protected.post("/api/v1/remote-bridge/tunnel/start", tags=["remote-bridge"])
+    async def start_remote_bridge_tunnel_endpoint(
+        request: Request,
+        payload: Optional[Dict[str, Any]] = Body(default=None),
+    ) -> Dict[str, Any]:
+        rb: RemoteAccessBridge = request.app.state.remote_bridge
+        body_dict = payload or {}
+        req_base = str(request.base_url).rstrip("/")
+        local_url = str(body_dict.get("local_url") or req_base or "http://127.0.0.1:8765").strip()
+        custom_bin = str(body_dict.get("custom_bin") or "").strip()
+        timeout = float(body_dict.get("timeout") or 15.0)
+        tunnel_res = await rb.start_tunnel(
+            local_url=local_url, custom_bin=custom_bin, timeout=timeout
+        )
+        return {
+            "tunnel": tunnel_res,
+            "status": rb.get_status(),
+        }
+
+    @protected.post("/api/v1/remote-bridge/tunnel/stop", tags=["remote-bridge"])
+    async def stop_remote_bridge_tunnel_endpoint(request: Request) -> Dict[str, Any]:
+        rb: RemoteAccessBridge = request.app.state.remote_bridge
+        tunnel_res = await rb.stop_tunnel()
+        return {
+            "tunnel": tunnel_res,
+            "status": rb.get_status(),
+        }
 
     # --- Server-Sent Events (SSE) Real-Time Event Stream ---
 

@@ -39,8 +39,30 @@ def is_sensitive_setting_key(key: str) -> bool:
     """Determine whether a global setting key stores a secret credential."""
     key_lower = str(key).strip().lower()
     return key_lower in SENSITIVE_SETTING_KEYS or key_lower.endswith(
-        ("_api_key", "_secret", "_password")
-    )
+        ("_api_key", "_secret", "_password", "_token")
+    ) or key_lower == "bot_token"
+
+
+def _mask_nested_value(val: Any) -> Any:
+    if isinstance(val, dict):
+        out: Dict[str, Any] = {}
+        for nk, nv in val.items():
+            if is_sensitive_setting_key(nk) and nv not in (None, ""):
+                out[nk] = SECRET_MASK
+            else:
+                out[nk] = _mask_nested_value(nv)
+        return out
+    return val
+
+
+def _restore_nested_dict(incoming: Dict[str, Any], existing: Dict[str, Any]) -> Dict[str, Any]:
+    merged = dict(incoming)
+    for nk, nv in incoming.items():
+        if is_sensitive_setting_key(nk) and nv == SECRET_MASK and nk in existing:
+            merged[nk] = existing[nk]
+        elif isinstance(nv, dict) and isinstance(existing.get(nk), dict):
+            merged[nk] = _restore_nested_dict(nv, existing[nk])
+    return merged
 
 
 def mask_settings_dict(
@@ -54,6 +76,8 @@ def mask_settings_dict(
     for k, v in settings.items():
         if is_sensitive_setting_key(k) and v not in (None, ""):
             masked[k] = SECRET_MASK
+        elif isinstance(v, dict):
+            masked[k] = _mask_nested_value(v)
         else:
             masked[k] = v
     return masked
@@ -71,6 +95,10 @@ def apply_settings_update(
             existing = storage.get_setting(key, default=None)
             if existing is not None:
                 continue
+        elif isinstance(val, dict):
+            existing_dict = storage.get_setting(key, default=None)
+            if isinstance(existing_dict, dict):
+                val = _restore_nested_dict(val, existing_dict)
         storage.set_setting(key, val)
 
 

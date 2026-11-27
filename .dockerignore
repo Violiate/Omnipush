@@ -1,0 +1,35 @@
+# Git 与本地开发环境配置
+.git
+.gitignore
+.idea
+.vscode
+.env
+.env.*
+
+# 运行期本地数据库与缓存数据（容器内通过 /app/data 独立挂载）
+data
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Python 虚拟环境与字节码缓存
+.venv
+venv
+ENV
+__pycache__
+**/__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+.mypy_cache
+.ruff_cache
+
+# 桌面端 Electron 工程依赖与构建产物
+desktop/electron/node_modules
+desktop/electron/dist
+
+# 单元测试与旧版兼容单脚本
+tests
+push.py

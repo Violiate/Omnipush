@@ -1,0 +1,31 @@
+# OmniPush 通用消息推送与远程审批网关 — Docker Compose 一键部署配置
+# 适用场景：群晖 Synology / 飞牛 fnOS / 1Panel / Unraid / 极空间 / Linux 云服务器
+#
+# 启动命令：docker compose up -d --build
+# 访问面板：浏览器打开 http://你的服务器或NAS局域网IP:8765
+
+services:
+  omnipush:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: omnipush
+    restart: unless-stopped
+    ports:
+      # 左侧 8765 为宿主机端口；如在 NAS 上已被占用，可改为 "18765:8765"
+      - "8765:8765"
+    environment:
+      - TZ=Asia/Shanghai
+      - OMNIPUSH_HOST=0.0.0.0
+      - OMNIPUSH_PORT=8765
+      # 可选：首次公网部署建议设置访问密钥（也可启动后在网页控制台安全设置中配置）
+      # - OMNIPUSH_API_KEY=change_me_to_your_secret_key
+    volumes:
+      # 持久化保存 SQLite 数据库（渠道配置、路由规则、免打扰设置与历史消息记录）
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/v1/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
