@@ -89,7 +89,9 @@ class WatchdogItem(BaseModel):
     def model_post_init(self, __context: Any) -> None:
         cleaned = _sanitize_slug(self.slug) if self.slug else ""
         if not cleaned:
-            cleaned = secrets.token_urlsafe(8).rstrip("=")
+            cleaned = _sanitize_slug(secrets.token_urlsafe(8).rstrip("="))
+            if not cleaned:
+                cleaned = uuid.uuid4().hex[:10]
         self.slug = cleaned
 
 

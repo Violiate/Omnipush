@@ -856,33 +856,61 @@ class TestStage2SSEAndLifespan(_GatewayTestBase):
     async def test_sse_stream_broadcast_keepalive_and_cleanup(self) -> None:
         self._seed_default_channel("ch_sse")
 
-        # Subscribe to 3 real events with a fast 0.04s keepalive heartbeat
-        sse_task = asyncio.create_task(
-            self.local_client.get(
-                "/api/v1/events?max_events=3&heartbeat_seconds=0.04"
+        # Observe ASGI body chunks so we deterministically wait until at least one
+        # `: keepalive` comment is emitted before triggering events (avoids CI timing races).
+        keepalive_seen = asyncio.Event()
+
+        async def _observing_app(scope: Any, receive: Any, send: Any) -> None:
+            async def _spy_send(message: Any) -> None:
+                if (
+                    message.get("type") == "http.response.body"
+                    and b": keepalive" in message.get("body", b"")
+                ):
+                    keepalive_seen.set()
+                await send(message)
+
+            await self.app(scope, receive, _spy_send)
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(
+                app=_observing_app, client=("127.0.0.1", 54321)
+            ),
+            base_url="http://testserver",
+        ) as sse_client:
+            # Subscribe to 3 real events with a fast 0.04s keepalive heartbeat
+            sse_task = asyncio.create_task(
+                sse_client.get(
+                    "/api/v1/events?max_events=3&heartbeat_seconds=0.04"
+                )
             )
-        )
+            try:
+                await asyncio.wait_for(keepalive_seen.wait(), timeout=2.0)
+                self.assertEqual(self.app.state.sse_hub.active_connections, 1)
 
-        # Wait ~0.07s so subscriber connects and receives at least one `: keepalive` comment
-        await asyncio.sleep(0.07)
-        self.assertEqual(self.app.state.sse_hub.active_connections, 1)
+                # Trigger 1) approval.created + 2) message.dispatched (from approval notification)
+                apr_resp = await self.local_client.post(
+                    "/api/v1/approvals",
+                    json={"title": "SSE 实时联动测试", "wait": False},
+                )
+                self.assertEqual(apr_resp.status_code, 200)
+                token = apr_resp.json()["token"]
 
-        # Trigger 1) approval.created + 2) message.dispatched (from approval notification)
-        apr_resp = await self.local_client.post(
-            "/api/v1/approvals",
-            json={"title": "SSE 实时联动测试", "wait": False},
-        )
-        self.assertEqual(apr_resp.status_code, 200)
-        token = apr_resp.json()["token"]
+                # Trigger 3) approval.decided
+                dec_resp = await self.remote_client.post(
+                    f"/approve/{token}/decide",
+                    json={"decision": "approve", "comment": "SSE OK"},
+                )
+                self.assertEqual(dec_resp.status_code, 200)
 
-        # Trigger 3) approval.decided
-        dec_resp = await self.remote_client.post(
-            f"/approve/{token}/decide",
-            json={"decision": "approve", "comment": "SSE OK"},
-        )
-        self.assertEqual(dec_resp.status_code, 200)
+                sse_resp = await asyncio.wait_for(sse_task, timeout=2.0)
+            finally:
+                if not sse_task.done():
+                    sse_task.cancel()
+                    try:
+                        await sse_task
+                    except asyncio.CancelledError:
+                        pass
 
-        sse_resp = await asyncio.wait_for(sse_task, timeout=2.0)
         self.assertEqual(sse_resp.status_code, 200)
         self.assertIn("text/event-stream", sse_resp.headers["content-type"])
 

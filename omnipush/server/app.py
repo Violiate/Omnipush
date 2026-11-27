@@ -471,10 +471,7 @@ async def _extract_decision_fields(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Invalid JSON payload: {exc}",
             ) from exc
-    elif (
-        "multipart/form-data" in content_type
-        or "application/x-www-form-urlencoded" in content_type
-    ):
+    elif "multipart/form-data" in content_type:
         form = await request.form()
         data = {
             "decision": form.get("decision"),
@@ -497,7 +494,10 @@ async def _extract_decision_fields(
         raw_bytes = await request.body()
         if raw_bytes:
             raw_text = raw_bytes.decode("utf-8", errors="replace").strip()
-            if raw_text.startswith("{"):
+            if (
+                "application/x-www-form-urlencoded" not in content_type
+                and raw_text.startswith("{")
+            ):
                 try:
                     parsed = json.loads(raw_text)
                     if isinstance(parsed, dict):
@@ -873,10 +873,7 @@ def create_app(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"Invalid JSON payload: {exc}",
                 ) from exc
-        elif (
-            "multipart/form-data" in content_type
-            or "application/x-www-form-urlencoded" in content_type
-        ):
+        elif "multipart/form-data" in content_type:
             form = await request.form()
             for k, v in form.items():
                 if isinstance(v, str):
@@ -885,7 +882,10 @@ def create_app(
             raw_bytes = await request.body()
             if raw_bytes:
                 raw_text = raw_bytes.decode("utf-8", errors="replace").strip()
-                if raw_text.startswith("{"):
+                if (
+                    "application/x-www-form-urlencoded" not in content_type
+                    and raw_text.startswith("{")
+                ):
                     try:
                         parsed = json.loads(raw_text)
                         if isinstance(parsed, dict):
