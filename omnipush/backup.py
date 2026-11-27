@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import secrets
 from typing import Any, Dict, List, Literal, Optional, Set
 
 from omnipush.agent.analyzers import (
@@ -10,12 +11,18 @@ from omnipush.agent.analyzers import (
 from omnipush.channels import get_channel_plugin
 from omnipush.engine import OmniPushEngine
 from omnipush.models import (
+    AppToken,
     ChannelInstance,
+    MCPUpstreamConfig,
     MessageFormat,
     MessageLevel,
     PushDispatchReport,
     PushMessage,
     RoutingProfile,
+    RunbookItem,
+    TopicItem,
+    TopicSubscriber,
+    WatcherItem,
     utc_now_iso,
 )
 from omnipush.rules import MessageRule, RuleManager
@@ -24,18 +31,42 @@ from omnipush.watchdog import WatchdogItem, WatchdogManager
 
 SECRET_MASK = "********"
 
+BRIDGE_SETTING_KEYS: tuple[str, ...] = (
+    "wechat_clawbot_bridge",
+    "wecom_aibot_bridge",
+    "dingtalk_stream_bridge",
+    "feishu_ws_bridge",
+    "onebot_ws_bridge",
+    "telegram_approval_bridge",
+)
+
+INBOX_SETTING_KEYS: tuple[str, ...] = (
+    "cloud_mailbox_config",
+    "imap_inbox_config",
+)
+
 COMMON_CHANNEL_SECRET_KEYS: frozenset[str] = frozenset(
     {
         "token",
         "secret",
+        "secret_pin",
         "password",
+        "email_password",
+        "passwd",
         "api_key",
+        "apikey",
         "bot_token",
         "sendkey",
         "pushkey",
         "corpsecret",
         "app_token",
+        "app_secret",
+        "client_secret",
         "access_token",
+        "authorization",
+        "x-api-key",
+        "x_api_key",
+        "private_key",
     }
 )
 
@@ -45,16 +76,72 @@ SENSITIVE_SETTING_KEYS: frozenset[str] = frozenset(
         "agent_api_key",
         "llm_api_key",
         "openai_api_key",
+        "secret",
+        "secret_pin",
+        "client_secret",
+        "app_secret",
+        "access_token",
+        "bot_token",
+        "media_cloud_relay_token",
+        "token",
+        "password",
+        "email_password",
+        "passwd",
+        "authorization",
+        "x-api-key",
+        "x_api_key",
+        "cookie",
+        "private_key",
+        "corpsecret",
+        "sendkey",
+        "pushkey",
     }
 )
 
 
 def is_secret_setting_key(key: str) -> bool:
+    """Return True if a setting or config key holds credentials/secrets that must be masked."""
     key_lower = str(key or "").strip().lower()
-    return (
-        key_lower in SENSITIVE_SETTING_KEYS
-        or key_lower == "bot_token"
-        or key_lower.endswith(("_api_key", "_secret", "_password", "_token"))
+    if not key_lower:
+        return False
+    return key_lower in SENSITIVE_SETTING_KEYS or key_lower.endswith(
+        (
+            "_api_key",
+            "-api-key",
+            "apikey",
+            "secret",
+            "password",
+            "passwd",
+            "token",
+            "_pin",
+        )
+    )
+
+
+def _is_sensitive_nested_key(key: str) -> bool:
+    """Broader secret-key matcher for headers, environment variables, and arbitrary config dicts."""
+    key_lower = str(key or "").strip().lower()
+    if not key_lower:
+        return False
+    if is_secret_setting_key(key_lower):
+        return True
+    return any(
+        word in key_lower
+        for word in (
+            "secret",
+            "secret_pin",
+            "token",
+            "password",
+            "passwd",
+            "api_key",
+            "apikey",
+            "api-key",
+            "auth",
+            "credential",
+            "private_key",
+            "cookie",
+            "dsn",
+        )
     )
 
 
@@ -68,16 +155,47 @@ def _mask_nested_setting(val: Any) -> Any:
             )
             for nk, nv in val.items()
         }
+    if isinstance(val, list):
+        return [_mask_nested_setting(item) for item in val]
     return val
 
 
-def _merge_masked_nested_setting(incoming: Dict[str, Any], existing: Dict[str, Any]) -> Dict[str, Any]:
+def _merge_masked_nested_setting(
+    incoming: Dict[str, Any], existing: Dict[str, Any]
+) -> Dict[str, Any]:
     out = dict(incoming)
     for nk, nv in incoming.items():
         if is_secret_setting_key(nk) and nv == SECRET_MASK and nk in existing:
             out[nk] = existing[nk]
         elif isinstance(nv, dict) and isinstance(existing.get(nk), dict):
             out[nk] = _merge_masked_nested_setting(nv, existing[nk])
+    return out
+
+
+def _mask_sensitive_dict(val: Any) -> Any:
+    if isinstance(val, dict):
+        return {
+            nk: (
+                SECRET_MASK
+                if _is_sensitive_nested_key(nk) and nv not in (None, "")
+                else _mask_sensitive_dict(nv)
+            )
+            for nk, nv in val.items()
+        }
+    if isinstance(val, list):
+        return [_mask_sensitive_dict(item) for item in val]
+    return val
+
+
+def _restore_masked_sensitive_dict(
+    incoming: Dict[str, Any], existing: Dict[str, Any]
+) -> Dict[str, Any]:
+    out = dict(incoming)
+    for nk, nv in incoming.items():
+        if _is_sensitive_nested_key(nk) and nv == SECRET_MASK and nk in existing:
+            out[nk] = existing[nk]
+        elif isinstance(nv, dict) and isinstance(existing.get(nk), dict):
+            out[nk] = _restore_masked_sensitive_dict(nv, existing[nk])
     return out
 
 
@@ -94,8 +212,9 @@ def get_channel_secret_keys(
 
     for key in (config or {}).keys():
         key_lower = str(key).strip().lower()
-        if key_lower in COMMON_CHANNEL_SECRET_KEYS or key_lower.endswith(
-            ("_secret", "_token", "_password", "_api_key")
+        if (
+            key_lower in COMMON_CHANNEL_SECRET_KEYS
+            or is_secret_setting_key(key_lower)
         ):
             secret_keys.add(key)
 
@@ -104,11 +223,11 @@ def get_channel_secret_keys(
 
 class BackupManager:
     """
-    One-click configuration backup exporter/importer (with safe credential masking
-    and secret-preserving re-import) plus history message replay/resend.
+    One-click configuration backup exporter/importer (v2.1, with safe credential masking
+    and secret-preserving re-import across all OmniPush 2.0 modules) plus history replay/resend.
     """
 
-    SCHEMA_VERSION = "2.0"
+    SCHEMA_VERSION = "2.1"
 
     def __init__(
         self,
@@ -130,7 +249,9 @@ class BackupManager:
 
     def export_backup(self, include_secrets: bool = False) -> Dict[str, Any]:
         """
-        Export channels, profiles, rules, watchdogs, gateway settings, and AI agent config.
+        Export channels, profiles, rules, watchdogs, app_tokens, topics & subscribers,
+        active watchers, whitelisted runbooks, MCP guard upstreams, gateway & bridge settings,
+        and AI agent config.
         Secrets are masked with `"********"` unless `include_secrets=True`.
         """
         exported_channels: List[Dict[str, Any]] = []
@@ -156,6 +277,64 @@ class BackupManager:
             for w in self.watchdog_manager.list_watchdogs()
         ]
 
+        # Stage 7~10 v2.1 resources
+        exported_app_tokens: List[Dict[str, Any]] = []
+        for tok in self.storage.list_app_tokens():
+            dumped_tok = tok.model_dump(mode="json")
+            if not include_secrets and dumped_tok.get("token"):
+                dumped_tok["token"] = SECRET_MASK
+            exported_app_tokens.append(dumped_tok)
+
+        exported_topics: List[Dict[str, Any]] = []
+        for topic in self.storage.list_topics():
+            dumped_topic = topic.model_dump(mode="json")
+            if not include_secrets and dumped_topic.get("invite_code"):
+                dumped_topic["invite_code"] = SECRET_MASK
+            exported_topics.append(dumped_topic)
+
+        exported_topic_subscribers: List[Dict[str, Any]] = []
+        for sub in self.storage.list_topic_subscribers(enabled_only=False):
+            dumped_sub = sub.model_dump(mode="json")
+            if not include_secrets:
+                if dumped_sub.get("config"):
+                    cfg_copy = dict(dumped_sub["config"])
+                    sec_keys = get_channel_secret_keys(sub.channel_type, cfg_copy)
+                    for sk in sec_keys:
+                        if cfg_copy.get(sk) not in (None, ""):
+                            cfg_copy[sk] = SECRET_MASK
+                    dumped_sub["config"] = cfg_copy
+                if dumped_sub.get("unsubscribe_token"):
+                    dumped_sub["unsubscribe_token"] = SECRET_MASK
+            exported_topic_subscribers.append(dumped_sub)
+
+        exported_watchers: List[Dict[str, Any]] = []
+        for watcher in self.storage.list_watchers(enabled_only=False):
+            dumped_w = watcher.model_dump(mode="json")
+            if not include_secrets and isinstance(dumped_w.get("config"), dict):
+                dumped_w["config"] = _mask_sensitive_dict(dumped_w["config"])
+            exported_watchers.append(dumped_w)
+
+        exported_runbooks: List[Dict[str, Any]] = []
+        for rb in self.storage.list_runbooks(enabled_only=False):
+            dumped_rb = rb.model_dump(mode="json")
+            if not include_secrets and isinstance(dumped_rb.get("http_config"), dict):
+                dumped_rb["http_config"] = _mask_sensitive_dict(
+                    dumped_rb["http_config"]
+                )
+            exported_runbooks.append(dumped_rb)
+
+        exported_mcp_upstreams: List[Dict[str, Any]] = []
+        for up in self.storage.list_mcp_upstreams(enabled_only=False):
+            dumped_up = up.model_dump(mode="json")
+            if not include_secrets:
+                if isinstance(dumped_up.get("env"), dict):
+                    dumped_up["env"] = _mask_sensitive_dict(dumped_up["env"])
+                if isinstance(dumped_up.get("http_headers"), dict):
+                    dumped_up["http_headers"] = _mask_sensitive_dict(
+                        dumped_up["http_headers"]
+                    )
+            exported_mcp_upstreams.append(dumped_up)
+
         all_db_settings = self.storage.get_all_settings()
         excluded_setting_keys = {
             RuleManager.SETTINGS_KEY,
@@ -175,6 +354,7 @@ class BackupManager:
             "allow_local_no_auth": all_db_settings.get("allow_local_no_auth", True),
             "api_key": all_db_settings.get("api_key", ""),
         }
+        # Include all other gateway & 6 interactive bridge configs from settings
         for k, v in all_db_settings.items():
             if k not in excluded_setting_keys:
                 gateway_settings[k] = v
@@ -216,6 +396,12 @@ class BackupManager:
             "profiles": exported_profiles,
             "rules": exported_rules,
             "watchdogs": exported_watchdogs,
+            "app_tokens": exported_app_tokens,
+            "topics": exported_topics,
+            "topic_subscribers": exported_topic_subscribers,
+            "watchers": exported_watchers,
+            "runbooks": exported_runbooks,
+            "mcp_guard_upstreams": exported_mcp_upstreams,
             "settings": gateway_settings,
             "agent_config": agent_cfg,
         }
@@ -226,7 +412,7 @@ class BackupManager:
         mode: Literal["merge", "replace"] = "merge",
     ) -> Dict[str, int]:
         """
-        Import a backup bundle in `"merge"` or `"replace"` mode.
+        Import a backup bundle (v2.0 or v2.1) in `"merge"` or `"replace"` mode.
         Preserves stored secrets whenever incoming masked fields contain `"********"`.
         """
         if not isinstance(bundle, dict):
@@ -234,9 +420,27 @@ class BackupManager:
         if mode not in ("merge", "replace"):
             raise ValueError(f"Unsupported import mode: '{mode}'.")
 
-        # Snapshot existing channels BEFORE clearing so masked backups still preserve local secrets
+        # Snapshot existing entities BEFORE clearing so masked backups preserve local secrets
         existing_channels: Dict[str, ChannelInstance] = {
             ch.id: ch for ch in self.storage.list_channels(enabled_only=False)
+        }
+        existing_app_tokens: Dict[str, AppToken] = {
+            tok.id: tok for tok in self.storage.list_app_tokens()
+        }
+        existing_topics: Dict[str, TopicItem] = {
+            t.slug: t for t in self.storage.list_topics()
+        }
+        existing_topic_subs: Dict[str, TopicSubscriber] = {
+            s.id: s for s in self.storage.list_topic_subscribers(enabled_only=False)
+        }
+        existing_watchers: Dict[str, WatcherItem] = {
+            w.id: w for w in self.storage.list_watchers(enabled_only=False)
+        }
+        existing_runbooks: Dict[str, RunbookItem] = {
+            rb.id: rb for rb in self.storage.list_runbooks(enabled_only=False)
+        }
+        existing_mcp_upstreams: Dict[str, MCPUpstreamConfig] = {
+            u.id: u for u in self.storage.list_mcp_upstreams(enabled_only=False)
         }
 
         if mode == "replace":
@@ -246,6 +450,25 @@ class BackupManager:
                 self.storage.delete_profile(prof.name)
             self.rule_manager.clear_rules()
             self.watchdog_manager.clear_watchdogs()
+
+            if "app_tokens" in bundle:
+                for tid in list(existing_app_tokens.keys()):
+                    self.storage.delete_app_token(tid)
+            if "topic_subscribers" in bundle:
+                for sid in list(existing_topic_subs.keys()):
+                    self.storage.delete_topic_subscriber(sid)
+            if "topics" in bundle:
+                for slug in list(existing_topics.keys()):
+                    self.storage.delete_topic(slug)
+            if "watchers" in bundle:
+                for wid in list(existing_watchers.keys()):
+                    self.storage.delete_watcher(wid)
+            if "runbooks" in bundle:
+                for rbid in list(existing_runbooks.keys()):
+                    self.storage.delete_runbook(rbid)
+            if "mcp_guard_upstreams" in bundle:
+                for uid in list(existing_mcp_upstreams.keys()):
+                    self.storage.delete_mcp_upstream(uid)
 
         channels_imported = 0
         raw_channels = bundle.get("channels")
@@ -289,6 +512,134 @@ class BackupManager:
                     self.watchdog_manager.delete_watchdog(colliding.id)
                 self.watchdog_manager.save_watchdog(wd)
                 watchdogs_imported += 1
+
+        app_tokens_imported = 0
+        raw_app_tokens = bundle.get("app_tokens")
+        if isinstance(raw_app_tokens, list):
+            for item in raw_app_tokens:
+                tok = AppToken.model_validate(item)
+                prev_tok = existing_app_tokens.get(tok.id)
+                if tok.token == SECRET_MASK:
+                    if prev_tok is not None:
+                        tok = tok.model_copy(update={"token": prev_tok.token})
+                    else:
+                        tok = tok.model_copy(
+                            update={"token": f"opk_{secrets.token_urlsafe(24)}"}
+                        )
+                elif (
+                    mode == "merge"
+                    and prev_tok is not None
+                    and prev_tok.token != tok.token
+                ):
+                    # Allow explicit unmasked token rotation when re-importing in merge mode
+                    self.storage.delete_app_token(prev_tok.id)
+                self.storage.save_app_token(tok)
+                app_tokens_imported += 1
+
+        topics_imported = 0
+        raw_topics = bundle.get("topics")
+        if isinstance(raw_topics, list):
+            for item in raw_topics:
+                topic = TopicItem.model_validate(item)
+                prev_topic = existing_topics.get(topic.slug)
+                if (
+                    topic.invite_code == SECRET_MASK
+                    and prev_topic is not None
+                    and prev_topic.invite_code is not None
+                ):
+                    topic = topic.model_copy(
+                        update={"invite_code": prev_topic.invite_code}
+                    )
+                self.storage.save_topic(topic)
+                topics_imported += 1
+
+        topic_subscribers_imported = 0
+        raw_topic_subs = bundle.get("topic_subscribers")
+        if isinstance(raw_topic_subs, list):
+            for item in raw_topic_subs:
+                sub = TopicSubscriber.model_validate(item)
+                prev_sub = existing_topic_subs.get(sub.id)
+                updates: Dict[str, Any] = {}
+                if prev_sub is not None and sub.config:
+                    merged_sub_cfg = dict(sub.config)
+                    sec_keys = get_channel_secret_keys(
+                        sub.channel_type, merged_sub_cfg
+                    )
+                    for sk in sec_keys:
+                        if (
+                            merged_sub_cfg.get(sk) == SECRET_MASK
+                            and sk in prev_sub.config
+                        ):
+                            merged_sub_cfg[sk] = prev_sub.config[sk]
+                    updates["config"] = merged_sub_cfg
+
+                if sub.unsubscribe_token == SECRET_MASK:
+                    if prev_sub is not None:
+                        updates["unsubscribe_token"] = prev_sub.unsubscribe_token
+                    else:
+                        updates["unsubscribe_token"] = secrets.token_urlsafe(24)
+
+                if updates:
+                    sub = sub.model_copy(update=updates)
+
+                if (
+                    mode == "merge"
+                    and prev_sub is not None
+                    and prev_sub.unsubscribe_token != sub.unsubscribe_token
+                ):
+                    self.storage.delete_topic_subscriber(prev_sub.id)
+
+                self.storage.save_topic_subscriber(sub)
+                topic_subscribers_imported += 1
+
+        watchers_imported = 0
+        raw_watchers = bundle.get("watchers")
+        if isinstance(raw_watchers, list):
+            for item in raw_watchers:
+                watcher = WatcherItem.model_validate(item)
+                prev_w = existing_watchers.get(watcher.id)
+                if prev_w is not None and watcher.config and prev_w.config:
+                    restored_w_cfg = _restore_masked_sensitive_dict(
+                        watcher.config, prev_w.config
+                    )
+                    watcher = watcher.model_copy(update={"config": restored_w_cfg})
+                self.storage.save_watcher(watcher)
+                watchers_imported += 1
+
+        runbooks_imported = 0
+        raw_runbooks = bundle.get("runbooks")
+        if isinstance(raw_runbooks, list):
+            for item in raw_runbooks:
+                rb = RunbookItem.model_validate(item)
+                prev_rb = existing_runbooks.get(rb.id)
+                if prev_rb is not None and rb.http_config and prev_rb.http_config:
+                    restored_http = _restore_masked_sensitive_dict(
+                        rb.http_config, prev_rb.http_config
+                    )
+                    rb = rb.model_copy(update={"http_config": restored_http})
+                self.storage.save_runbook(rb)
+                runbooks_imported += 1
+
+        mcp_upstreams_imported = 0
+        raw_mcp_upstreams = bundle.get("mcp_guard_upstreams")
+        if isinstance(raw_mcp_upstreams, list):
+            for item in raw_mcp_upstreams:
+                up = MCPUpstreamConfig.model_validate(item)
+                prev_up = existing_mcp_upstreams.get(up.id)
+                if prev_up is not None:
+                    up_updates: Dict[str, Any] = {}
+                    if up.env and prev_up.env:
+                        up_updates["env"] = _restore_masked_sensitive_dict(
+                            up.env, prev_up.env
+                        )
+                    if up.http_headers and prev_up.http_headers:
+                        up_updates["http_headers"] = _restore_masked_sensitive_dict(
+                            up.http_headers, prev_up.http_headers
+                        )
+                    if up_updates:
+                        up = up.model_copy(update=up_updates)
+                self.storage.save_mcp_upstream(up)
+                mcp_upstreams_imported += 1
 
         raw_settings = bundle.get("settings")
         if isinstance(raw_settings, dict):
@@ -340,6 +691,12 @@ class BackupManager:
             "profiles": profiles_imported,
             "rules": rules_imported,
             "watchdogs": watchdogs_imported,
+            "app_tokens": app_tokens_imported,
+            "topics": topics_imported,
+            "topic_subscribers": topic_subscribers_imported,
+            "watchers": watchers_imported,
+            "runbooks": runbooks_imported,
+            "mcp_guard_upstreams": mcp_upstreams_imported,
         }
 
     async def resend_message(self, message_id: str) -> PushDispatchReport:

@@ -35,6 +35,11 @@ RESERVED_ROOT_PREFIXES: frozenset[str] = frozenset(
         "bark",
         "send",
         "message",
+        "media",
+        "ack",
+        "subscribe",
+        "unsubscribe",
+        "ping",
     }
 )
 

@@ -1,27 +1,46 @@
 from __future__ import annotations
 
 import html
+import json
 import re
-from typing import Any, ClassVar, Dict, List, Optional
+import urllib.parse
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 import httpx
 
 from omnipush.channels.base import BaseChannel, register_channel
 from omnipush.formatter import (
+    append_media_fallback_links,
     build_discord_embed,
     get_level_theme,
     is_safe_url,
     markdown_to_plain_text,
     markdown_to_telegram_html,
 )
+from omnipush.media import resolve_attachment_bytes
 from omnipush.models import (
     ChannelDeliveryResult,
     ChannelSpec,
     ConfigFieldSpec,
+    MediaAttachment,
     MessageFormat,
     MessageLevel,
     PushMessage,
 )
+from omnipush.net_utils import is_loopback_url
+
+
+def _is_ascii_header_safe(value: str) -> bool:
+    """Return True if value is non-empty printable ASCII safe for HTTP headers."""
+    return bool(value) and all(32 <= ord(ch) <= 126 for ch in value)
+
+
+def _ascii_safe_filename(filename: str) -> str:
+    """Keep pure ASCII printable filenames intact; URL-encode non-ASCII names safely."""
+    cleaned = str(filename or "").strip() or "attachment.bin"
+    if _is_ascii_header_safe(cleaned):
+        return cleaned
+    return urllib.parse.quote(cleaned, safe=".-_")
 
 
 @register_channel
@@ -103,7 +122,12 @@ class BarkChannel(BaseChannel):
         else:
             bark_level = self.BARK_LEVEL_MAP.get(msg.level, "active")
 
-        plain_body = markdown_to_plain_text(msg.content)
+        effective_content = (
+            append_media_fallback_links(msg.content, msg.attachments)
+            if msg.attachments
+            else msg.content
+        )
+        plain_body = markdown_to_plain_text(effective_content)
         payload: Dict[str, Any] = {
             "title": msg.title or "系统通知",
             "body": plain_body,
@@ -124,6 +148,21 @@ class BarkChannel(BaseChannel):
         click_url = msg.url or config.get("url") or config.get("bark_url")
         if click_url:
             payload["url"] = str(click_url).strip()
+        elif msg.attachments:
+            for att in msg.attachments:
+                if (att.kind or "").lower() != "image":
+                    continue
+                for candidate in (att.preview_url, att.url):
+                    cand_str = str(candidate or "").strip()
+                    if (
+                        cand_str.lower().startswith(("http://", "https://"))
+                        and is_safe_url(cand_str)
+                        and not is_loopback_url(cand_str)
+                    ):
+                        payload["url"] = cand_str
+                        break
+                if "url" in payload:
+                    break
 
         timeout = float(config.get("timeout", 10.0))
         async with self.get_http_client(client, timeout=timeout) as http:
@@ -212,45 +251,133 @@ class TelegramChannel(BaseChannel):
         ).strip() or None
         parse_mode = str(config.get("parse_mode") or "HTML").strip()
 
-        url = f"{api_base}/bot{bot_token}/sendMessage"
-        payload: Dict[str, Any] = {
-            "chat_id": chat_id,
-            "disable_web_page_preview": bool(config.get("disable_web_page_preview", False)),
-        }
+        binary_attachments: List[Tuple[MediaAttachment, bytes, str, str]] = []
+        link_only_attachments: List[MediaAttachment] = []
+        for att in msg.attachments or []:
+            resolved = resolve_attachment_bytes(att)
+            if resolved is not None:
+                raw_bytes, fname, mtype = resolved
+                binary_attachments.append((att, raw_bytes, fname, mtype))
+            else:
+                link_only_attachments.append(att)
 
-        if parse_mode.upper() == "HTML" and msg.format != MessageFormat.TEXT:
+        effective_content = (
+            append_media_fallback_links(msg.content, link_only_attachments)
+            if link_only_attachments
+            else msg.content
+        )
+
+        use_html = parse_mode.upper() == "HTML" and msg.format != MessageFormat.TEXT
+        if use_html:
             title_html = html.escape(msg.title or "系统通知", quote=True)
-            body_html = markdown_to_telegram_html(msg.content)
-            full_html = f"<b>{title_html}</b>\n\n{body_html}"
+            body_html = markdown_to_telegram_html(effective_content)
+            formatted_text = f"<b>{title_html}</b>\n\n{body_html}"
             if is_safe_url(msg.url):
                 safe_href = html.escape(str(msg.url).strip(), quote=True)
-                full_html += f'\n\n🔗 <a href="{safe_href}">查看详情</a>'
-            payload["text"] = full_html
-            payload["parse_mode"] = "HTML"
+                formatted_text += f'\n\n🔗 <a href="{safe_href}">查看详情</a>'
         else:
-            plain = markdown_to_plain_text(msg.content)
-            full_txt = f"【{msg.title}】\n{plain}" if msg.title else plain
+            plain = markdown_to_plain_text(effective_content)
+            formatted_text = f"【{msg.title}】\n{plain}" if msg.title else plain
             if msg.url:
-                full_txt += f"\n{msg.url}"
-            payload["text"] = full_txt
+                formatted_text += f"\n{msg.url}"
 
         timeout = float(config.get("timeout", 10.0))
+
+        # No resolvable binary attachments -> keep exact original sendMessage JSON path
+        if not binary_attachments:
+            url = f"{api_base}/bot{bot_token}/sendMessage"
+            payload: Dict[str, Any] = {
+                "chat_id": chat_id,
+                "disable_web_page_preview": bool(config.get("disable_web_page_preview", False)),
+                "text": formatted_text,
+            }
+            if use_html:
+                payload["parse_mode"] = "HTML"
+
+            async with self.get_http_client(client, timeout=timeout, proxy=proxy) as http:
+                resp = await http.post(url, json=payload)
+                body = self.safe_json(resp)
+                ok = (
+                    resp.status_code == 200
+                    and isinstance(body, dict)
+                    and body.get("ok") is True
+                )
+                return ChannelDeliveryResult(
+                    channel_id=channel_id,
+                    channel_type=self.channel_type,
+                    success=ok,
+                    status_code=resp.status_code,
+                    error=None if ok else f"Telegram API error: {body}",
+                    raw_response=body,
+                )
+
+        # Native multimodal dispatch via sendPhoto / sendDocument
+        responses: List[Any] = []
+        all_ok = True
+        last_status = 200
+        sent_text_first = False
+
         async with self.get_http_client(client, timeout=timeout, proxy=proxy) as http:
-            resp = await http.post(url, json=payload)
-            body = self.safe_json(resp)
-            ok = (
-                resp.status_code == 200
-                and isinstance(body, dict)
-                and body.get("ok") is True
-            )
-            return ChannelDeliveryResult(
-                channel_id=channel_id,
-                channel_type=self.channel_type,
-                success=ok,
-                status_code=resp.status_code,
-                error=None if ok else f"Telegram API error: {body}",
-                raw_response=body,
-            )
+            if len(formatted_text) > 1024:
+                text_payload: Dict[str, Any] = {
+                    "chat_id": chat_id,
+                    "disable_web_page_preview": bool(config.get("disable_web_page_preview", False)),
+                    "text": formatted_text,
+                }
+                if use_html:
+                    text_payload["parse_mode"] = "HTML"
+                txt_resp = await http.post(
+                    f"{api_base}/bot{bot_token}/sendMessage", json=text_payload
+                )
+                last_status = txt_resp.status_code
+                txt_body = self.safe_json(txt_resp)
+                responses.append(txt_body)
+                if not (
+                    txt_resp.status_code == 200
+                    and isinstance(txt_body, dict)
+                    and txt_body.get("ok") is True
+                ):
+                    all_ok = False
+                sent_text_first = True
+
+            for idx, (att, raw_bytes, fname, mtype) in enumerate(binary_attachments):
+                is_image = att.kind == "image"
+                endpoint = "sendPhoto" if is_image else "sendDocument"
+                file_field = "photo" if is_image else "document"
+                post_url = f"{api_base}/bot{bot_token}/{endpoint}"
+
+                form_data: Dict[str, Any] = {"chat_id": chat_id}
+                if idx == 0 and not sent_text_first:
+                    form_data["caption"] = formatted_text[:1024]
+                    if use_html:
+                        form_data["parse_mode"] = "HTML"
+                else:
+                    form_data["caption"] = fname[:1024]
+
+                resp = await http.post(
+                    post_url,
+                    data=form_data,
+                    files={file_field: (fname, raw_bytes, mtype)},
+                )
+                last_status = resp.status_code
+                body = self.safe_json(resp)
+                responses.append(body)
+                item_ok = (
+                    resp.status_code == 200
+                    and isinstance(body, dict)
+                    and body.get("ok") is True
+                )
+                if not item_ok:
+                    all_ok = False
+
+        return ChannelDeliveryResult(
+            channel_id=channel_id,
+            channel_type=self.channel_type,
+            success=all_ok,
+            status_code=last_status,
+            error=None if all_ok else f"Telegram API error: {responses}",
+            raw_response=responses[0] if len(responses) == 1 else responses,
+        )
 
 
 @register_channel
@@ -294,8 +421,29 @@ class DiscordChannel(BaseChannel):
                 error="Missing Discord webhook_url",
             )
 
+        binary_attachments: List[Tuple[bytes, str, str]] = []
+        link_only_attachments: List[MediaAttachment] = []
+        for att in msg.attachments or []:
+            resolved = resolve_attachment_bytes(att)
+            if resolved is not None:
+                binary_attachments.append(resolved)
+            else:
+                link_only_attachments.append(att)
+
+        embed_msg = (
+            msg.model_copy(
+                update={
+                    "content": append_media_fallback_links(
+                        msg.content, link_only_attachments
+                    )
+                }
+            )
+            if link_only_attachments
+            else msg
+        )
+
         payload: Dict[str, Any] = {
-            "embeds": [build_discord_embed(msg)],
+            "embeds": [build_discord_embed(embed_msg)],
         }
         if config.get("username"):
             payload["username"] = str(config["username"])
@@ -305,7 +453,18 @@ class DiscordChannel(BaseChannel):
         proxy = str(config.get("proxy") or "").strip() or None
         timeout = float(config.get("timeout", 10.0))
         async with self.get_http_client(client, timeout=timeout, proxy=proxy) as http:
-            resp = await http.post(webhook_url, json=payload)
+            if binary_attachments:
+                files_payload = {
+                    f"files[{idx}]": (fname, raw_bytes, mtype)
+                    for idx, (raw_bytes, fname, mtype) in enumerate(binary_attachments)
+                }
+                resp = await http.post(
+                    webhook_url,
+                    data={"payload_json": json.dumps(payload, ensure_ascii=False)},
+                    files=files_payload,
+                )
+            else:
+                resp = await http.post(webhook_url, json=payload)
             body = self.safe_json(resp)
             ok = resp.status_code in (200, 204)
             return ChannelDeliveryResult(
@@ -367,8 +526,13 @@ class SlackChannel(BaseChannel):
             )
 
         theme = get_level_theme(msg.level)
-        mrkdwn_body = self._to_slack_mrkdwn(msg.content)
-        plain_fallback = f"[{theme['badge']}] {msg.title}: {markdown_to_plain_text(msg.content)}"
+        effective_content = (
+            append_media_fallback_links(msg.content, msg.attachments)
+            if msg.attachments
+            else msg.content
+        )
+        mrkdwn_body = self._to_slack_mrkdwn(effective_content)
+        plain_fallback = f"[{theme['badge']}] {msg.title}: {markdown_to_plain_text(effective_content)}"
 
         blocks: List[Dict[str, Any]] = [
             {
@@ -492,10 +656,24 @@ class NtfyChannel(BaseChannel):
         else:
             priority = self.NTFY_PRIORITY_MAP.get(msg.level, 3)
 
+        binary_attachments: List[Tuple[bytes, str, str]] = []
+        link_only_attachments: List[MediaAttachment] = []
+        for att in msg.attachments or []:
+            resolved = resolve_attachment_bytes(att)
+            if resolved is not None:
+                binary_attachments.append(resolved)
+            else:
+                link_only_attachments.append(att)
+
+        effective_content = (
+            append_media_fallback_links(msg.content, link_only_attachments)
+            if link_only_attachments
+            else msg.content
+        )
         payload: Dict[str, Any] = {
             "topic": topic,
             "title": msg.title or "系统通知",
-            "message": msg.content if msg.format == MessageFormat.MARKDOWN else markdown_to_plain_text(msg.content),
+            "message": effective_content if msg.format == MessageFormat.MARKDOWN else markdown_to_plain_text(effective_content),
             "priority": priority,
         }
         if msg.format == MessageFormat.MARKDOWN:
@@ -522,16 +700,65 @@ class NtfyChannel(BaseChannel):
 
         timeout = float(config.get("timeout", 10.0))
         async with self.get_http_client(client, timeout=timeout) as http:
-            resp = await http.post(server, json=payload, headers=headers, auth=auth)
-            body = self.safe_json(resp)
-            ok = resp.status_code == 200
+            if not binary_attachments:
+                resp = await http.post(server, json=payload, headers=headers, auth=auth)
+                body = self.safe_json(resp)
+                ok = resp.status_code == 200
+                return ChannelDeliveryResult(
+                    channel_id=channel_id,
+                    channel_type=self.channel_type,
+                    success=ok,
+                    status_code=resp.status_code,
+                    error=None if ok else f"ntfy error ({resp.status_code}): {body}",
+                    raw_response=body,
+                )
+
+            responses: List[Any] = []
+            all_ok = True
+            last_status = 200
+
+            if (effective_content or "").strip():
+                txt_resp = await http.post(server, json=payload, headers=headers, auth=auth)
+                last_status = txt_resp.status_code
+                txt_body = self.safe_json(txt_resp)
+                responses.append(txt_body)
+                if txt_resp.status_code != 200:
+                    all_ok = False
+
+            encoded_topic = urllib.parse.quote(topic, safe="")
+            ascii_tags = [
+                t for t in tags if _is_ascii_header_safe(t) and "," not in t
+            ]
+            for raw_bytes, fname, _mtype in binary_attachments:
+                safe_fname = _ascii_safe_filename(fname)
+                encoded_title = urllib.parse.quote(msg.title or fname or "系统通知", safe="")
+                upload_url = f"{server}/{encoded_topic}?title={encoded_title}"
+
+                put_headers: Dict[str, str] = dict(headers)
+                put_headers["Filename"] = safe_fname
+                put_headers["Priority"] = str(priority)
+                if ascii_tags:
+                    put_headers["Tags"] = ",".join(ascii_tags)
+
+                put_resp = await http.put(
+                    upload_url,
+                    content=raw_bytes,
+                    headers=put_headers,
+                    auth=auth,
+                )
+                last_status = put_resp.status_code
+                put_body = self.safe_json(put_resp)
+                responses.append(put_body)
+                if put_resp.status_code not in (200, 201):
+                    all_ok = False
+
             return ChannelDeliveryResult(
                 channel_id=channel_id,
                 channel_type=self.channel_type,
-                success=ok,
-                status_code=resp.status_code,
-                error=None if ok else f"ntfy error ({resp.status_code}): {body}",
-                raw_response=body,
+                success=all_ok,
+                status_code=last_status,
+                error=None if all_ok else f"ntfy error ({last_status}): {responses}",
+                raw_response=responses[0] if len(responses) == 1 else responses,
             )
 
 
@@ -602,9 +829,14 @@ class GotifyChannel(BaseChannel):
         if is_safe_url(msg.url):
             extras["client::notification"] = {"click": {"url": str(msg.url).strip()}}
 
+        effective_content = (
+            append_media_fallback_links(msg.content, msg.attachments)
+            if msg.attachments
+            else msg.content
+        )
         payload: Dict[str, Any] = {
             "title": msg.title or "系统通知",
-            "message": msg.content,
+            "message": effective_content,
             "priority": priority,
             "extras": extras,
         }
@@ -681,11 +913,16 @@ class PushoverChannel(BaseChannel):
             else self.PUSHOVER_PRIORITY_MAP.get(msg.level, 0)
         )
 
+        effective_content = (
+            append_media_fallback_links(msg.content, msg.attachments)
+            if msg.attachments
+            else msg.content
+        )
         use_html = bool(config.get("html", True)) and msg.format != MessageFormat.TEXT
         message_body = (
-            markdown_to_telegram_html(msg.content)
+            markdown_to_telegram_html(effective_content)
             if use_html
-            else markdown_to_plain_text(msg.content)
+            else markdown_to_plain_text(effective_content)
         )
 
         payload: Dict[str, Any] = {

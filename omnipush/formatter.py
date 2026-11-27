@@ -4,7 +4,8 @@ import html
 import re
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from omnipush.models import MessageFormat, MessageLevel, PushMessage
+from omnipush.models import MediaAttachment, MessageFormat, MessageLevel, PushMessage
+from omnipush.net_utils import is_loopback_url
 
 LEVEL_THEMES: Dict[str, Dict[str, Any]] = {
     MessageLevel.DEBUG.value: {
@@ -64,6 +65,139 @@ def is_safe_url(url: Optional[str]) -> bool:
         return False
     cleaned = url.strip().lower()
     return cleaned.startswith(("http://", "https://", "mailto:"))
+
+
+def _is_safe_media_link(url: Optional[str]) -> bool:
+    """Allow safe absolute URLs or local relative `/media/{token}` paths without traversal."""
+    if not url or not isinstance(url, str):
+        return False
+    cleaned = url.strip()
+    if is_safe_url(cleaned):
+        return True
+    if cleaned.startswith("/media/") and ".." not in cleaned and "\\" not in cleaned:
+        return True
+    return False
+
+
+def _is_external_http_link(url: Optional[str]) -> bool:
+    """Return True iff `url` is a safe external `http(s)://` URL (never loopback or relative)."""
+    if not url or not isinstance(url, str):
+        return False
+    cleaned = url.strip()
+    if not cleaned.lower().startswith(("http://", "https://")):
+        return False
+    return is_safe_url(cleaned) and not is_loopback_url(cleaned)
+
+
+def append_media_fallback_links(
+    content: str,
+    attachments: List[MediaAttachment],
+    base_url: str = "",
+    embed_markdown_image: bool = False,
+) -> str:
+    """
+    Idempotently append Markdown preview links for multimodal attachments onto
+    plain/card-based channel bodies that cannot upload raw binary streams directly.
+
+    Dead-link guard: never outputs loopback (`127.0.0.1` / `localhost`) or bare
+    relative `/media/...` links; emits a friendly guidance notice instead.
+    """
+    base_content = content or ""
+    if not attachments:
+        return base_content
+
+    clean_base = str(base_url or "").strip().rstrip("/")
+    has_external_base = _is_external_http_link(clean_base)
+    valid_external_links: List[Tuple[str, str, str]] = []
+    unlinked_labels: List[str] = []
+
+    for att in attachments:
+        raw_label = str(att.filename or "attachment").strip() or "attachment"
+        safe_label = re.sub(r"[\[\]\r\n]+", "_", raw_label)
+
+        link: Optional[str] = None
+        if att.preview_url:
+            raw_preview = str(att.preview_url).strip()
+            if raw_preview.startswith("/media/") and has_external_base:
+                raw_preview = f"{clean_base}{raw_preview}"
+            if _is_external_http_link(raw_preview):
+                link = raw_preview
+        if not link and att.url:
+            raw_url = str(att.url).strip()
+            if _is_external_http_link(raw_url):
+                link = raw_url
+        if not link and att.token:
+            tok = str(att.token).strip()
+            if (
+                tok
+                and "/" not in tok
+                and "\\" not in tok
+                and ".." not in tok
+                and has_external_base
+            ):
+                raw_tok_link = f"{clean_base}/media/{tok}"
+                if _is_external_http_link(raw_tok_link):
+                    link = raw_tok_link
+
+        if link and _is_external_http_link(link):
+            valid_external_links.append(
+                (safe_label, link, str(att.kind or "image").lower())
+            )
+        else:
+            unlinked_labels.append(safe_label)
+
+    # Idempotency: skip any link already present in the body
+    new_links: List[Tuple[str, str, str]] = []
+    seen_urls: set[str] = set()
+    for label, link, kind in valid_external_links:
+        if link in base_content or link in seen_urls:
+            continue
+        seen_urls.add(link)
+        new_links.append((label, link, kind))
+
+    notice_lines: List[str] = []
+    seen_notices: set[str] = set()
+    for label in unlinked_labels:
+        notice = (
+            f"📎 附带了图片/文件「{label}」（当前未开启外网地址或免公网发图，"
+            "手机暂无法远程加载图片；可在软件「发消息 -> 没公网IP收发设置」一键开启）"
+        )
+        if notice in base_content or notice in seen_notices:
+            continue
+        seen_notices.add(notice)
+        notice_lines.append(notice)
+
+    if not new_links and not notice_lines:
+        return base_content
+
+    link_lines: List[str] = []
+    for label, link, kind in new_links:
+        line = f"- [{label}]({link})"
+        if embed_markdown_image and kind == "image":
+            line = f"{line}\n![{label}]({link})"
+        link_lines.append(line)
+
+    result = base_content
+    if link_lines:
+        bullet_lines = "\n".join(link_lines)
+        header_marker = "📎 **附件预览**："
+        if header_marker in result:
+            result = f"{result}\n{bullet_lines}"
+        elif result:
+            result = f"{result}\n\n---\n{header_marker}\n{bullet_lines}"
+        else:
+            result = f"{header_marker}\n{bullet_lines}"
+
+    if notice_lines:
+        notices_block = "\n".join(notice_lines)
+        if link_lines:
+            result = f"{result}\n{notices_block}"
+        elif result:
+            result = f"{result}\n\n---\n{notices_block}"
+        else:
+            result = notices_block
+
+    return result
 
 
 def _apply_inline_markdown(escaped_text: str) -> str:
@@ -312,14 +446,41 @@ def markdown_to_html(
     md_text: str,
     level: Union[str, MessageLevel] = "info",
     url: Optional[str] = None,
+    embedded_cids: Optional[List[Tuple[str, str]]] = None,
 ) -> str:
     """
     Convert Markdown message into a responsive, inline-CSS HTML email card
-    with XSS protection and level-colored banner.
+    with XSS protection, level-colored banner, and optional CID-embedded images.
     """
     theme = get_level_theme(level)
     safe_title = html.escape(title or "系统通知", quote=True)
     body_html = render_markdown_fragment(md_text)
+
+    cid_block = ""
+    if embedded_cids:
+        img_cards: List[str] = []
+        for raw_cid, raw_filename in embedded_cids:
+            clean_cid = str(raw_cid or "").strip()
+            if clean_cid.lower().startswith("cid:"):
+                clean_cid = clean_cid[4:].strip()
+            if not clean_cid:
+                continue
+            safe_cid = html.escape(clean_cid, quote=True)
+            safe_alt = html.escape(str(raw_filename or "image"), quote=True)
+            img_cards.append(
+                '<div style="margin:12px 0;">'
+                f'<img src="cid:{safe_cid}" alt="{safe_alt}" '
+                'style="max-width:100%;height:auto;border-radius:8px;'
+                'border:1px solid #e2e8f0;display:block;"/>'
+                f'<div style="font-size:12px;color:#64748b;margin-top:4px;">{safe_alt}</div>'
+                "</div>"
+            )
+        if img_cards:
+            cid_block = (
+                '<div style="margin-top:16px;padding-top:12px;border-top:1px solid #e2e8f0;">'
+                + "".join(img_cards)
+                + "</div>"
+            )
 
     cta_block = ""
     if is_safe_url(url):
@@ -345,7 +506,7 @@ def markdown_to_html(
         f'OMNIPUSH &bull; {theme["badge"]}</div>'
         f'<div style="font-size:18px;font-weight:700;line-height:1.4;">{safe_title}</div>'
         "</div>"
-        f'<div style="padding:20px 22px;font-size:14px;color:#334155;">{body_html}{cta_block}</div>'
+        f'<div style="padding:20px 22px;font-size:14px;color:#334155;">{body_html}{cid_block}{cta_block}</div>'
         '<div style="background:#f8fafc;padding:10px 22px;border-top:1px solid #e2e8f0;'
         'font-size:12px;color:#94a3b8;">Powered by OmniPush Notification Hub</div>'
         "</div></body></html>"

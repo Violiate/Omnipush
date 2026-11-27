@@ -382,7 +382,7 @@ class TestStage6RulesWatchdogBackup(unittest.IsolatedAsyncioTestCase):
 
         # 2. Verify masked export (include_secrets=False) vs full export (include_secrets=True)
         masked_bundle = backup_mgr.export_backup(include_secrets=False)
-        self.assertEqual(masked_bundle["schema_version"], "2.0")
+        self.assertEqual(masked_bundle["schema_version"], "2.1")
         self.assertFalse(masked_bundle["include_secrets"])
         ding_masked = next(
             c for c in masked_bundle["channels"] if c["id"] == "ch_ding_prod"
@@ -416,10 +416,10 @@ class TestStage6RulesWatchdogBackup(unittest.IsolatedAsyncioTestCase):
                 watchdog_manager=fresh_wd_mgr,
             )
             counts = fresh_backup_mgr.import_backup(full_bundle, mode="replace")
-            self.assertEqual(
-                counts,
-                {"channels": 2, "profiles": 1, "rules": 1, "watchdogs": 1},
-            )
+            self.assertEqual(counts["channels"], 2)
+            self.assertEqual(counts["profiles"], 1)
+            self.assertEqual(counts["rules"], 1)
+            self.assertEqual(counts["watchdogs"], 1)
             restored_ding = fresh_storage.get_channel("ch_ding_prod")
             assert restored_ding is not None
             self.assertEqual(restored_ding.config["token"], "REAL_DING_TOKEN_123")

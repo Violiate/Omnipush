@@ -207,7 +207,7 @@ class TestStage2DualModeAuth(_GatewayTestBase):
                 headers={"X-API-Key": "env_fallback_key_888"},
             )
             self.assertEqual(r_env_ok.status_code, 200)
-            self.assertEqual(len(r_env_ok.json()), 20)
+            self.assertEqual(len(r_env_ok.json()), 22)
 
             # Once DB api_key is set (non-empty), it overrides OMNIPUSH_API_KEY
             self.storage.set_setting("api_key", "db_override_key_999")

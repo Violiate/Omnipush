@@ -13,6 +13,32 @@ def _clean_url(val: Any) -> Optional[str]:
     return None
 
 
+def _map_level(raw: Any, default: MessageLevel = MessageLevel.INFO) -> MessageLevel:
+    raw_lvl = str(raw or "").strip().lower()
+    lvl_map = {
+        "debug": MessageLevel.DEBUG,
+        "info": MessageLevel.INFO,
+        "information": MessageLevel.INFO,
+        "notice": MessageLevel.INFO,
+        "success": MessageLevel.SUCCESS,
+        "ok": MessageLevel.SUCCESS,
+        "normal": MessageLevel.SUCCESS,
+        "resolved": MessageLevel.SUCCESS,
+        "warning": MessageLevel.WARNING,
+        "warn": MessageLevel.WARNING,
+        "error": MessageLevel.ERROR,
+        "err": MessageLevel.ERROR,
+        "fail": MessageLevel.ERROR,
+        "failed": MessageLevel.ERROR,
+        "critical": MessageLevel.CRITICAL,
+        "crit": MessageLevel.CRITICAL,
+        "fatal": MessageLevel.CRITICAL,
+        "emergency": MessageLevel.CRITICAL,
+        "alert": MessageLevel.CRITICAL,
+    }
+    return lvl_map.get(raw_lvl, default)
+
+
 def _parse_github_webhook(
     payload: Dict[str, Any], headers: Mapping[str, str]
 ) -> Dict[str, Any]:
@@ -519,6 +545,512 @@ def _parse_uptime_kuma_webhook(payload: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+_STRIPE_ZERO_DECIMAL_CURRENCIES = {
+    "bif", "clp", "djf", "gnf", "jpy", "kmf", "krw", "mga",
+    "pyg", "rwf", "ugx", "vnd", "vuv", "xaf", "xof", "xpf",
+}
+
+
+def _parse_stripe_webhook(payload: Dict[str, Any]) -> Dict[str, Any]:
+    event_type = str(payload.get("type") or "event").strip()
+    event_lower = event_type.lower()
+    data_obj = (payload.get("data") or {}).get("object") or {}
+
+    obj_id = str(data_obj.get("id") or payload.get("id") or "-")
+    currency_raw = str(data_obj.get("currency") or "").strip().lower()
+    currency_upper = currency_raw.upper()
+
+    raw_amount: Any = None
+    for key in ("amount_received", "amount_paid", "amount_total", "amount", "amount_due"):
+        val = data_obj.get(key)
+        if val is not None and val != "":
+            raw_amount = val
+            break
+
+    amount_display = ""
+    if raw_amount is not None:
+        try:
+            amt_num = float(raw_amount)
+            if currency_raw in _STRIPE_ZERO_DECIMAL_CURRENCIES:
+                amt_str = f"{int(round(amt_num))}"
+            else:
+                amt_str = f"{amt_num / 100.0:.2f}"
+            amount_display = f"{amt_str} {currency_upper}".strip()
+        except (TypeError, ValueError):
+            amount_display = f"{raw_amount} {currency_upper}".strip()
+
+    customer_email = (
+        data_obj.get("customer_email")
+        or data_obj.get("receipt_email")
+        or (data_obj.get("customer_details") or {}).get("email")
+        or (data_obj.get("billing_details") or {}).get("email")
+        or ""
+    )
+    description = str(data_obj.get("description") or "").strip()
+    status = str(data_obj.get("status") or "").strip()
+    failure_msg = str(
+        data_obj.get("failure_message")
+        or (data_obj.get("last_payment_error") or {}).get("message")
+        or ""
+    ).strip()
+    receipt_url = _clean_url(
+        data_obj.get("receipt_url") or data_obj.get("hosted_invoice_url")
+    )
+
+    if any(tok in event_lower for tok in ("failed", "dispute")):
+        level = MessageLevel.ERROR
+    elif any(
+        tok in event_lower
+        for tok in ("canceled", "cancelled", "expired", "deleted", "refunded", "requires_action")
+    ):
+        level = MessageLevel.WARNING
+    elif any(tok in event_lower for tok in ("succeeded", "completed", "paid")):
+        level = MessageLevel.SUCCESS
+    else:
+        level = MessageLevel.INFO
+
+    title = (
+        f"[Stripe] {event_type} ({amount_display})"
+        if amount_display
+        else f"[Stripe] {event_type}"
+    )
+
+    lines = [
+        f"- **事件类型**: `{event_type}`",
+        f"- **对象 ID**: `{obj_id}`",
+    ]
+    if amount_display:
+        lines.append(f"- **金额**: **{amount_display}**")
+    if status:
+        lines.append(f"- **状态**: `{status}`")
+    if customer_email:
+        lines.append(f"- **客户邮箱**: `{customer_email}`")
+    if description:
+        lines.append(f"- **描述**: {description}")
+    if failure_msg:
+        lines.append(f"- **失败原因**: {failure_msg}")
+    if receipt_url:
+        lines.extend(["", f"[查看账单/收据]({receipt_url})"])
+
+    return {
+        "title": title,
+        "content": "\n".join(lines),
+        "level": level,
+        "url": receipt_url,
+        "tags": ["stripe", event_type],
+    }
+
+
+def _parse_afdian_webhook(payload: Dict[str, Any]) -> Dict[str, Any]:
+    ec = payload.get("ec")
+    data = payload.get("data") or {}
+    data_type = str(data.get("type") or "order").strip()
+    order = data.get("order") or {}
+
+    out_trade_no = str(order.get("out_trade_no") or "").strip()
+    user_id = str(order.get("user_id") or "").strip()
+    plan_title = str(order.get("plan_title") or "自定义赞助").strip()
+    month = order.get("month")
+    total_amount = str(
+        order.get("total_amount")
+        if order.get("total_amount") is not None
+        else (order.get("show_amount") or "")
+    ).strip()
+    remark = str(order.get("remark") or "").strip()
+    status = order.get("status")
+
+    status_int: Optional[int] = None
+    if status is not None and str(status).strip() != "":
+        try:
+            status_int = int(status)
+        except (TypeError, ValueError):
+            status_int = None
+
+    if ec is not None and ec != 200:
+        level = MessageLevel.ERROR
+    elif order and (status_int == 2 or (status_int is None and ec in (None, 200))):
+        level = MessageLevel.SUCCESS
+    else:
+        level = MessageLevel.INFO
+
+    if order:
+        amt_label = f"¥{total_amount}" if total_amount else ""
+        title = (
+            f"[爱发电] 收到赞助订单 {amt_label} ({plan_title})".replace("  ", " ")
+        )
+    else:
+        title = f"[爱发电] Webhook 通知 ({data_type})"
+
+    lines = [f"- **事件类型**: `{data_type}`"]
+    if out_trade_no:
+        lines.append(f"- **订单号**: `{out_trade_no}`")
+    if plan_title and order:
+        lines.append(f"- **赞助方案**: **{plan_title}**")
+    if total_amount:
+        lines.append(f"- **赞助金额**: **¥{total_amount}**")
+    if month is not None and str(month).strip() != "":
+        lines.append(f"- **赞助时长**: `{month}` 个月")
+    if user_id:
+        lines.append(f"- **赞助者 ID**: `{user_id}`")
+    if status is not None:
+        lines.append(f"- **订单状态**: `{status}`")
+    if remark:
+        lines.extend(["", f"> 留言备注：{remark}"])
+
+    return {
+        "title": title,
+        "content": "\n".join(lines),
+        "level": level,
+        "url": None,
+        "tags": ["afdian", data_type],
+    }
+
+
+def _parse_lemonsqueezy_webhook(payload: Dict[str, Any]) -> Dict[str, Any]:
+    meta = payload.get("meta") or {}
+    event_name = str(meta.get("event_name") or "event").strip()
+    event_lower = event_name.lower()
+
+    data = payload.get("data") or {}
+    attrs = data.get("attributes") or {}
+    order_id = str(data.get("id") or attrs.get("order_number") or "-")
+
+    user_name = str(attrs.get("user_name") or "").strip()
+    user_email = str(attrs.get("user_email") or "").strip()
+    currency = str(attrs.get("currency") or "").strip().upper()
+    total_formatted = str(attrs.get("total_formatted") or "").strip()
+    if not total_formatted and attrs.get("total") is not None:
+        try:
+            total_formatted = f"{float(attrs['total']) / 100.0:.2f} {currency}".strip()
+        except (TypeError, ValueError):
+            total_formatted = f"{attrs['total']} {currency}".strip()
+
+    status = str(attrs.get("status") or "").strip()
+    first_item = attrs.get("first_order_item") or {}
+    product_name = str(
+        first_item.get("product_name") or attrs.get("product_name") or ""
+    ).strip()
+    urls = attrs.get("urls") or {}
+    receipt_url = _clean_url(
+        urls.get("receipt") or urls.get("update_payment_method") or attrs.get("receipt_url")
+    )
+
+    if any(tok in event_lower for tok in ("failed", "past_due", "unpaid")) or status.lower() == "failed":
+        level = MessageLevel.ERROR
+    elif any(tok in event_lower for tok in ("cancelled", "canceled", "expired", "refunded", "paused")):
+        level = MessageLevel.WARNING
+    elif any(
+        tok in event_lower
+        for tok in ("order_created", "subscription_created", "payment_success", "payment_recovered", "paid")
+    ) or status.lower() == "paid":
+        level = MessageLevel.SUCCESS
+    else:
+        level = MessageLevel.INFO
+
+    title_parts = [f"[LemonSqueezy] {event_name}"]
+    if product_name:
+        title_parts.append(f"- {product_name}")
+    if total_formatted:
+        title_parts.append(f"({total_formatted})")
+    title = " ".join(title_parts)
+
+    lines = [
+        f"- **事件**: `{event_name}`",
+        f"- **记录 ID**: `{order_id}`",
+    ]
+    if product_name:
+        lines.append(f"- **商品**: **{product_name}**")
+    if total_formatted:
+        lines.append(f"- **金额**: **{total_formatted}**")
+    if status:
+        lines.append(f"- **状态**: `{status}`")
+    if user_name or user_email:
+        customer_str = f"{user_name} ({user_email})" if user_name and user_email else (user_name or user_email)
+        lines.append(f"- **用户**: `{customer_str}`")
+    if receipt_url:
+        lines.extend(["", f"[查看订单详情]({receipt_url})"])
+
+    return {
+        "title": title,
+        "content": "\n".join(lines),
+        "level": level,
+        "url": receipt_url,
+        "tags": ["lemonsqueezy", event_name],
+    }
+
+
+def _parse_sentry_webhook(payload: Dict[str, Any]) -> Dict[str, Any]:
+    action = str(payload.get("action") or "triggered").strip()
+    data = payload.get("data") or {}
+    issue = data.get("issue") if isinstance(data.get("issue"), dict) else {}
+    event = (
+        data.get("event")
+        if isinstance(data.get("event"), dict)
+        else (payload.get("event") if isinstance(payload.get("event"), dict) else {})
+    )
+
+    raw_project = issue.get("project") or payload.get("project_name") or payload.get("project")
+    if isinstance(raw_project, dict):
+        project = str(raw_project.get("slug") or raw_project.get("name") or "sentry").strip()
+    else:
+        project = str(raw_project or "sentry").strip()
+
+    issue_title = str(
+        issue.get("title")
+        or event.get("title")
+        or payload.get("message")
+        or payload.get("culprit")
+        or "Sentry Alert"
+    ).strip()
+    culprit = str(
+        issue.get("culprit") or event.get("culprit") or payload.get("culprit") or ""
+    ).strip()
+    raw_level = str(
+        issue.get("level") or event.get("level") or payload.get("level") or "error"
+    ).strip().lower()
+    web_url = _clean_url(
+        issue.get("permalink")
+        or issue.get("web_url")
+        or event.get("web_url")
+        or payload.get("url")
+    )
+
+    if action.lower() == "resolved":
+        level = MessageLevel.SUCCESS
+    else:
+        level = _map_level(raw_level, default=MessageLevel.ERROR)
+
+    lines = [
+        f"- **项目**: `{project}`",
+        f"- **动作**: `{action}` | **级别**: `{raw_level.upper()}`",
+    ]
+    if culprit:
+        lines.append(f"- **定位 (Culprit)**: `{culprit}`")
+
+    # Extract exception stacktrace frames summary if available
+    exc_container = event.get("exception") or payload.get("exception") or {}
+    exc_values = exc_container.get("values") if isinstance(exc_container, dict) else []
+    if isinstance(exc_values, list) and exc_values:
+        stack_lines: List[str] = []
+        for exc_item in exc_values[-2:]:
+            if not isinstance(exc_item, dict):
+                continue
+            exc_type = exc_item.get("type") or "Exception"
+            exc_val = exc_item.get("value") or ""
+            stack_lines.append(f"{exc_type}: {exc_val}".strip())
+            frames = (exc_item.get("stacktrace") or {}).get("frames") or []
+            if isinstance(frames, list):
+                for frame in frames[-5:]:
+                    if not isinstance(frame, dict):
+                        continue
+                    fname = frame.get("filename") or frame.get("abs_path") or "<unknown>"
+                    lineno = frame.get("lineno")
+                    func = frame.get("function") or "<module>"
+                    loc = f"{fname}:{lineno}" if lineno is not None else str(fname)
+                    stack_lines.append(f"  at {loc} in {func}")
+        if stack_lines:
+            lines.extend(["", "### 异常调用栈摘要", "```text", *stack_lines, "```"])
+
+    if web_url:
+        lines.extend(["", f"[前往 Sentry 查看详情]({web_url})"])
+
+    return {
+        "title": f"[Sentry] [{project}] {issue_title}",
+        "content": "\n".join(lines),
+        "level": level,
+        "url": web_url,
+        "tags": ["sentry", project, raw_level],
+    }
+
+
+def _parse_synology_webhook(payload: Dict[str, Any]) -> Dict[str, Any]:
+    device = str(
+        payload.get("hostname")
+        or payload.get("device")
+        or payload.get("host")
+        or payload.get("nas")
+        or "Synology DSM"
+    ).strip()
+    event = str(payload.get("event") or payload.get("event_name") or "").strip()
+    raw_title = str(payload.get("title") or "").strip()
+    body_text = str(
+        payload.get("text")
+        or payload.get("message")
+        or payload.get("content")
+        or payload.get("msg")
+        or ""
+    ).strip()
+    url = _clean_url(payload.get("url") or payload.get("link"))
+
+    raw_sev = payload.get("severity") or payload.get("level")
+    if raw_sev:
+        level = _map_level(raw_sev, default=MessageLevel.INFO)
+    else:
+        probe = f"{raw_title} {event} {body_text}".lower()
+        if any(k in probe for k in ("critical", "fatal", "crash", "degraded", "损坏", "严重")):
+            level = MessageLevel.CRITICAL
+        elif any(k in probe for k in ("error", "fail", "失败", "错误", "故障")):
+            level = MessageLevel.ERROR
+        elif any(k in probe for k in ("warn", "警告", "异常", "空间不足")):
+            level = MessageLevel.WARNING
+        elif any(k in probe for k in ("success", "completed", "完成", "成功", "恢复")):
+            level = MessageLevel.SUCCESS
+        else:
+            level = MessageLevel.INFO
+
+    if raw_title:
+        title = (
+            raw_title
+            if any(k in raw_title.lower() for k in ("synology", "dsm")) or "群晖" in raw_title
+            else f"[群晖 DSM] {raw_title}"
+        )
+    elif event:
+        title = f"[群晖 DSM] {device}: {event}"
+    else:
+        title = f"[群晖 DSM] {device} 系统通知"
+
+    lines = [f"- **设备**: `{device}`"]
+    if event:
+        lines.append(f"- **事件**: `{event}`")
+    if body_text:
+        lines.extend(["", body_text])
+    else:
+        lines.extend(
+            ["", "```json", json.dumps(payload, ensure_ascii=False, indent=2), "```"]
+        )
+
+    tags = ["synology", "nas"]
+    if event:
+        tags.append(event)
+
+    return {
+        "title": title,
+        "content": "\n".join(lines),
+        "level": level,
+        "url": url,
+        "tags": tags,
+    }
+
+
+def _parse_fnos_webhook(payload: Dict[str, Any]) -> Dict[str, Any]:
+    device = str(
+        payload.get("device")
+        or payload.get("host")
+        or payload.get("hostname")
+        or "飞牛 NAS"
+    ).strip()
+    event = str(payload.get("event") or payload.get("type") or "").strip()
+    raw_title = str(payload.get("title") or "").strip()
+    body_text = str(
+        payload.get("content")
+        or payload.get("message")
+        or payload.get("msg")
+        or payload.get("text")
+        or ""
+    ).strip()
+    url = _clean_url(payload.get("url") or payload.get("link"))
+
+    raw_sev = payload.get("level") or payload.get("severity")
+    level = _map_level(raw_sev, default=MessageLevel.INFO)
+
+    if raw_title:
+        title = (
+            raw_title
+            if "飞牛" in raw_title or "fnos" in raw_title.lower()
+            else f"[飞牛 NAS] {raw_title}"
+        )
+    elif event:
+        title = f"[飞牛 NAS] {device}: {event}"
+    else:
+        title = f"[飞牛 NAS] {device} 系统通知"
+
+    lines = [f"- **设备**: `{device}`"]
+    if event:
+        lines.append(f"- **事件**: `{event}`")
+    if body_text:
+        lines.extend(["", body_text])
+    else:
+        lines.extend(
+            ["", "```json", json.dumps(payload, ensure_ascii=False, indent=2), "```"]
+        )
+
+    tags = ["fnos", "nas"]
+    if event:
+        tags.append(event)
+
+    return {
+        "title": title,
+        "content": "\n".join(lines),
+        "level": level,
+        "url": url,
+        "tags": tags,
+    }
+
+
+def _parse_home_assistant_webhook(payload: Dict[str, Any]) -> Dict[str, Any]:
+    entity_id = str(payload.get("entity_id") or "").strip()
+    domain = str(
+        payload.get("domain")
+        or (entity_id.split(".", 1)[0] if "." in entity_id else "")
+    ).strip()
+    state = payload.get("state")
+    raw_title = str(payload.get("title") or "").strip()
+    body_text = str(
+        payload.get("message")
+        or payload.get("content")
+        or payload.get("text")
+        or ""
+    ).strip()
+    url = _clean_url(payload.get("url") or payload.get("link"))
+    level = _map_level(
+        payload.get("severity") or payload.get("level"),
+        default=MessageLevel.INFO,
+    )
+
+    if raw_title:
+        title = (
+            raw_title
+            if "home assistant" in raw_title.lower() or "[ha]" in raw_title.lower()
+            else f"[Home Assistant] {raw_title}"
+        )
+    elif entity_id:
+        title = (
+            f"[Home Assistant] {entity_id} -> {state}"
+            if state is not None
+            else f"[Home Assistant] {entity_id}"
+        )
+    else:
+        title = "[Home Assistant] 自动化通知"
+
+    lines: List[str] = []
+    if entity_id:
+        lines.append(f"- **实体 (entity_id)**: `{entity_id}`")
+    if domain:
+        lines.append(f"- **域 (domain)**: `{domain}`")
+    if state is not None and str(state).strip() != "":
+        lines.append(f"- **当前状态**: `{state}`")
+    if body_text:
+        if lines:
+            lines.append("")
+        lines.append(body_text)
+    elif not lines:
+        lines.extend(
+            ["```json", json.dumps(payload, ensure_ascii=False, indent=2), "```"]
+        )
+
+    tags = ["home_assistant"]
+    if domain:
+        tags.append(domain)
+
+    return {
+        "title": title,
+        "content": "\n".join(lines),
+        "level": level,
+        "url": url,
+        "tags": tags,
+    }
+
+
 def _parse_generic_or_qinglong_webhook(
     provider: str, payload: Dict[str, Any]
 ) -> Dict[str, Any]:
@@ -604,6 +1136,20 @@ def normalize_inbound_webhook(
         parsed = _parse_alertmanager_or_grafana_webhook(provider_canonical, payload)
     elif provider_canonical == "uptime_kuma":
         parsed = _parse_uptime_kuma_webhook(payload)
+    elif provider_canonical == "stripe":
+        parsed = _parse_stripe_webhook(payload)
+    elif provider_canonical == "afdian":
+        parsed = _parse_afdian_webhook(payload)
+    elif provider_canonical in ("lemonsqueezy", "lemon_squeezy"):
+        parsed = _parse_lemonsqueezy_webhook(payload)
+    elif provider_canonical == "sentry":
+        parsed = _parse_sentry_webhook(payload)
+    elif provider_canonical in ("synology", "dsm"):
+        parsed = _parse_synology_webhook(payload)
+    elif provider_canonical in ("fnos", "feiniu", "fn_os"):
+        parsed = _parse_fnos_webhook(payload)
+    elif provider_canonical in ("home_assistant", "ha", "homeassistant"):
+        parsed = _parse_home_assistant_webhook(payload)
     else:
         parsed = _parse_generic_or_qinglong_webhook(provider_canonical, payload)
 

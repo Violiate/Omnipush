@@ -54,7 +54,7 @@ class TestChannelRegistryAndSpecs(unittest.TestCase):
     """1. Verify all 20 channels are registered with complete specs and aliases."""
 
     EXPECTED_20_TYPES = {
-        # Domestic (10)
+        # Domestic (10 + wechat_clawbot)
         "dingtalk",
         "feishu",
         "wecom_webhook",
@@ -65,6 +65,7 @@ class TestChannelRegistryAndSpecs(unittest.TestCase):
         "wxpusher",
         "pushdeer",
         "onebot",
+        "wechat_clawbot",
         # International (7)
         "bark",
         "telegram",
@@ -73,16 +74,17 @@ class TestChannelRegistryAndSpecs(unittest.TestCase):
         "ntfy",
         "gotify",
         "pushover",
-        # System & Custom (3)
+        # System & Custom (3 + voice_sms_webhook)
         "smtp",
         "desktop_toast",
         "custom_webhook",
+        "voice_sms_webhook",
     }
 
     def test_twenty_channels_registered_and_specs_valid(self) -> None:
         specs = list_channel_specs()
         registered_types = {s.channel_type for s in specs}
-        self.assertEqual(len(specs), 20)
+        self.assertEqual(len(specs), len(self.EXPECTED_20_TYPES))
         self.assertEqual(registered_types, self.EXPECTED_20_TYPES)
 
         for spec in specs:

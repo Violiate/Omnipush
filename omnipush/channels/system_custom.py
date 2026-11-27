@@ -1,28 +1,35 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import re
 import smtplib
 import sys
+from email import encoders
 from email.header import Header
+from email.mime.base import MIMEBase
+from email.mime.image import MIMEImage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr
-from typing import Any, ClassVar, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 from xml.sax.saxutils import escape as xml_escape
 
 import httpx
 
 from omnipush.channels.base import BaseChannel, register_channel
 from omnipush.formatter import (
+    append_media_fallback_links,
     markdown_to_html,
     markdown_to_plain_text,
 )
+from omnipush.media import resolve_attachment_bytes
 from omnipush.models import (
     ChannelDeliveryResult,
     ChannelSpec,
     ConfigFieldSpec,
+    MediaAttachment,
     MessageFormat,
     PushMessage,
 )
@@ -57,28 +64,110 @@ class SmtpChannel(BaseChannel):
         sender: str,
         receivers: List[str],
     ) -> MIMEMultipart:
-        mime_root = MIMEMultipart("alternative")
-        mime_root["Subject"] = Header(msg.title or "系统通知", "utf-8")
-        mime_root["From"] = formataddr(("OmniPush", sender))
-        mime_root["To"] = ", ".join(receivers)
+        embedded_images: List[Tuple[str, bytes, str, str]] = []
+        file_attachments: List[Tuple[bytes, str, str]] = []
+        link_only_attachments: List[MediaAttachment] = []
 
-        plain_body = markdown_to_plain_text(msg.content)
+        for idx, att in enumerate(msg.attachments or []):
+            resolved = resolve_attachment_bytes(att)
+            if resolved is None:
+                link_only_attachments.append(att)
+                continue
+            raw_bytes, fname, mtype = resolved
+            if att.kind == "image":
+                safe_id = re.sub(r"[^A-Za-z0-9_.-]+", "_", att.id or f"img{idx}")
+                cid = f"cid_{idx}_{safe_id}@omnipush"
+                embedded_images.append((cid, raw_bytes, fname, mtype))
+            else:
+                file_attachments.append((raw_bytes, fname, mtype))
+
+        effective_content = (
+            append_media_fallback_links(msg.content, link_only_attachments)
+            if link_only_attachments
+            else msg.content
+        )
+
+        plain_body = markdown_to_plain_text(effective_content)
         if msg.url:
             plain_body = f"{plain_body}\n\n查看详情: {msg.url}"
 
+        embedded_cids = [(cid, fname) for cid, _, fname, _ in embedded_images]
+
         if msg.format == MessageFormat.HTML:
-            html_body = msg.content
+            html_body = effective_content
+            if embedded_cids:
+                cid_imgs = "".join(
+                    f'<div style="margin:12px 0;"><img src="cid:{html.escape(cid, quote=True)}" '
+                    f'alt="{html.escape(fname, quote=True)}" style="max-width:100%;height:auto;"/></div>'
+                    for cid, fname in embedded_cids
+                )
+                html_body = f"{html_body}{cid_imgs}"
         else:
             html_body = markdown_to_html(
                 title=msg.title or "系统通知",
-                md_text=msg.content,
+                md_text=effective_content,
                 level=msg.level,
                 url=msg.url,
+                embedded_cids=embedded_cids or None,
             )
 
-        # RFC 2046: attach plain text first, rich HTML second
-        mime_root.attach(MIMEText(plain_body, "plain", "utf-8"))
-        mime_root.attach(MIMEText(html_body, "html", "utf-8"))
+        # No binary attachments -> preserve exact multipart/alternative structure
+        if not embedded_images and not file_attachments:
+            mime_root = MIMEMultipart("alternative")
+            mime_root["Subject"] = Header(msg.title or "系统通知", "utf-8")
+            mime_root["From"] = formataddr(("OmniPush", sender))
+            mime_root["To"] = ", ".join(receivers)
+            # RFC 2046: attach plain text first, rich HTML second
+            mime_root.attach(MIMEText(plain_body, "plain", "utf-8"))
+            mime_root.attach(MIMEText(html_body, "html", "utf-8"))
+            return mime_root
+
+        alt_part = MIMEMultipart("alternative")
+        alt_part.attach(MIMEText(plain_body, "plain", "utf-8"))
+        alt_part.attach(MIMEText(html_body, "html", "utf-8"))
+
+        def _attach_cid_images(container: MIMEMultipart) -> None:
+            for cid, raw_bytes, fname, mtype in embedded_images:
+                subtype = "png"
+                if "/" in mtype and mtype.lower().startswith("image/"):
+                    candidate = mtype.split("/", 1)[1].split(";", 1)[0].strip().lower()
+                    if candidate:
+                        subtype = candidate
+                img_part = MIMEImage(raw_bytes, _subtype=subtype)
+                img_part.add_header("Content-ID", f"<{cid}>")
+                img_part.add_header("Content-Disposition", "inline", filename=fname)
+                container.attach(img_part)
+
+        if embedded_images and not file_attachments:
+            mime_root = MIMEMultipart("related")
+            mime_root.attach(alt_part)
+            _attach_cid_images(mime_root)
+        else:
+            mime_root = MIMEMultipart("mixed")
+            if embedded_images:
+                related_part = MIMEMultipart("related")
+                related_part.attach(alt_part)
+                _attach_cid_images(related_part)
+                mime_root.attach(related_part)
+            else:
+                mime_root.attach(alt_part)
+
+            for raw_bytes, fname, mtype in file_attachments:
+                if "/" in mtype:
+                    maintype, subtype = mtype.split("/", 1)
+                    maintype = maintype.strip() or "application"
+                    subtype = subtype.split(";", 1)[0].strip() or "octet-stream"
+                else:
+                    maintype, subtype = "application", "octet-stream"
+                file_part = MIMEBase(maintype, subtype)
+                file_part.set_payload(raw_bytes)
+                encoders.encode_base64(file_part)
+                file_part.add_header("Content-Disposition", "attachment", filename=fname)
+                mime_root.attach(file_part)
+
+        mime_root["Subject"] = Header(msg.title or "系统通知", "utf-8")
+        mime_root["From"] = formataddr(("OmniPush", sender))
+        mime_root["To"] = ", ".join(receivers)
         return mime_root
 
     @staticmethod
@@ -484,7 +573,11 @@ class CustomWebhookChannel(BaseChannel):
                     "tags": msg.tags,
                     "source": msg.source,
                     "timestamp": msg.created_at,
-                    "extra": msg.extra,
+                    "extra": {
+                        k: v
+                        for k, v in (msg.extra or {}).items()
+                        if not str(k).startswith("_")
+                    },
                 }
                 resp = await http.request(
                     method, url, json=default_payload, headers=headers
@@ -499,4 +592,323 @@ class CustomWebhookChannel(BaseChannel):
                 status_code=resp.status_code,
                 error=None if ok else f"Custom Webhook HTTP {resp.status_code}: {body}",
                 raw_response=body,
+            )
+
+
+@register_channel
+class VoiceSmsWebhookChannel(BaseChannel):
+    """强触达语音电话 / 短信 Webhook 渠道（内置 Spug、PushPlus 语音、Twilio、SmsForwarder 及自定义模板预设）。"""
+
+    spec: ClassVar[ChannelSpec] = ChannelSpec(
+        channel_type="voice_sms_webhook",
+        display_name="语音电话 / 短信 Webhook (Voice & SMS)",
+        aliases=["voice_sms", "phone_call", "sms_webhook", "spug_voice"],
+        category="system",
+        description="可选强触达语音电话与短信 Webhook 通道，纯 HTTP 对接 Spug 语音、PushPlus 语音、Twilio、SmsForwarder 或自定义模板。",
+        supports_markdown=False,
+        supports_rich_card=False,
+        config_fields=[
+            ConfigFieldSpec(
+                key="preset",
+                label="供应商预设 (Preset)",
+                field_type="select",
+                required=True,
+                default="spug_voice",
+                options=[
+                    {"label": "Spug 语音/短信助手 (spug_voice)", "value": "spug_voice"},
+                    {"label": "PushPlus 语音电话 (pushplus_voice)", "value": "pushplus_voice"},
+                    {"label": "Twilio 语音/短信 (twilio_call)", "value": "twilio_call"},
+                    {"label": "SmsForwarder 短信转发器 (sms_forwarder)", "value": "sms_forwarder"},
+                    {"label": "自定义模板 (custom_template)", "value": "custom_template"},
+                ],
+            ),
+            ConfigFieldSpec(
+                key="url",
+                label="Webhook / 接口地址 (URL)",
+                field_type="text",
+                required=False,
+                placeholder="例如 https://push.spug.cc/send/xxx（pushplus_voice/twilio_call 可留空使用官方地址）",
+            ),
+            ConfigFieldSpec(
+                key="token",
+                label="鉴权密钥 / Token / Auth Token",
+                field_type="password",
+                required=False,
+            ),
+            ConfigFieldSpec(
+                key="phone",
+                label="接收手机号 (Phone)",
+                field_type="text",
+                required=False,
+                placeholder="例如 13800138000 或 +8613800138000",
+            ),
+            ConfigFieldSpec(
+                key="account_sid",
+                label="Twilio Account SID（仅 Twilio 需要）",
+                field_type="text",
+                required=False,
+            ),
+            ConfigFieldSpec(
+                key="from_number",
+                label="Twilio 主叫号码 From（仅 Twilio 需要）",
+                field_type="text",
+                required=False,
+                placeholder="例如 +15017122661",
+            ),
+            ConfigFieldSpec(
+                key="template",
+                label="自定义请求模板（仅 custom_template 使用）",
+                field_type="textarea",
+                required=False,
+                placeholder='支持 {title} {content} {phone} {level}，例如 {"phone": "{phone}", "title": "{title}", "content": "{content}"}',
+            ),
+        ],
+    )
+
+    @staticmethod
+    def render_template(
+        template: str,
+        *,
+        title: str,
+        content: str,
+        phone: str,
+        level: str,
+        url: str = "",
+        json_escape: bool = True,
+    ) -> str:
+        variables = {
+            "title": title,
+            "content": content,
+            "message": content,
+            "phone": phone,
+            "level": level,
+            "url": url,
+        }
+
+        def _replacer(match: re.Match[str]) -> str:
+            var_name = (match.group(1) or match.group(2) or "").strip()
+            if var_name not in variables:
+                return match.group(0)
+            raw_val = str(variables[var_name])
+            if json_escape:
+                return json.dumps(raw_val, ensure_ascii=False)[1:-1]
+            return raw_val
+
+        return re.sub(
+            r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}|\{\s*([a-zA-Z0-9_]+)\s*\}",
+            _replacer,
+            template,
+        )
+
+    async def _do_send(
+        self,
+        msg: PushMessage,
+        config: Dict[str, Any],
+        client: Optional[httpx.AsyncClient],
+        channel_id: str,
+    ) -> ChannelDeliveryResult:
+        preset = str(config.get("preset") or "spug_voice").strip().lower()
+        url = str(config.get("url") or config.get("webhook_url") or "").strip()
+        token = str(config.get("token") or "").strip()
+        phone = str(config.get("phone") or "").strip()
+        title = msg.title or "紧急告警"
+
+        effective_content = (
+            append_media_fallback_links(msg.content, msg.attachments)
+            if msg.attachments
+            else msg.content
+        )
+        plain_content = markdown_to_plain_text(effective_content)
+        timeout = float(config.get("timeout", 15.0))
+
+        async with self.get_http_client(client, timeout=timeout) as http:
+            if preset == "spug_voice":
+                if not url:
+                    return ChannelDeliveryResult(
+                        channel_id=channel_id,
+                        channel_type=self.channel_type,
+                        success=False,
+                        error="Missing Spug voice webhook URL",
+                    )
+                payload: Dict[str, Any] = {
+                    "title": title,
+                    "content": plain_content,
+                }
+                if phone:
+                    payload["targets"] = phone
+                headers = {"Authorization": f"Bearer {token}"} if token else {}
+                resp = await http.post(url, json=payload, headers=headers)
+                body = self.safe_json(resp)
+                ok = 200 <= resp.status_code < 300 and (
+                    not isinstance(body, dict)
+                    or body.get("code", 200) in (0, 200)
+                )
+                return ChannelDeliveryResult(
+                    channel_id=channel_id,
+                    channel_type=self.channel_type,
+                    success=ok,
+                    status_code=resp.status_code,
+                    error=None if ok else f"Spug voice webhook error: {body}",
+                    raw_response=body,
+                )
+
+            if preset == "pushplus_voice":
+                if not token:
+                    return ChannelDeliveryResult(
+                        channel_id=channel_id,
+                        channel_type=self.channel_type,
+                        success=False,
+                        error="Missing PushPlus token for pushplus_voice preset",
+                    )
+                target_url = url or "https://www.pushplus.plus/send"
+                payload = {
+                    "token": token,
+                    "title": title,
+                    "content": plain_content,
+                    "channel": "voice",
+                }
+                if phone:
+                    payload["phone"] = phone
+                resp = await http.post(target_url, json=payload)
+                body = self.safe_json(resp)
+                ok = resp.status_code == 200 and (
+                    not isinstance(body, dict) or body.get("code", 200) == 200
+                )
+                return ChannelDeliveryResult(
+                    channel_id=channel_id,
+                    channel_type=self.channel_type,
+                    success=ok,
+                    status_code=resp.status_code,
+                    error=None if ok else f"PushPlus voice error: {body}",
+                    raw_response=body,
+                )
+
+            if preset == "twilio_call":
+                account_sid = str(config.get("account_sid") or "").strip()
+                from_number = str(config.get("from_number") or "").strip()
+                if not (account_sid and token and phone and from_number):
+                    return ChannelDeliveryResult(
+                        channel_id=channel_id,
+                        channel_type=self.channel_type,
+                        success=False,
+                        error="Missing Twilio account_sid, token, phone, or from_number",
+                    )
+                target_url = (
+                    url
+                    or f"https://api.twilio.com/2010-04-01/Accounts/{account_sid}/Calls.json"
+                )
+                if "/messages" in target_url.lower():
+                    form_data = {
+                        "To": phone,
+                        "From": from_number,
+                        "Body": f"【{title}】{plain_content}",
+                    }
+                else:
+                    say_text = xml_escape(f"{title}。{plain_content}"[:500])
+                    form_data = {
+                        "To": phone,
+                        "From": from_number,
+                        "Twiml": f'<Response><Say language="zh-CN">{say_text}</Say></Response>',
+                    }
+                resp = await http.post(
+                    target_url,
+                    data=form_data,
+                    auth=httpx.BasicAuth(account_sid, token),
+                )
+                body = self.safe_json(resp)
+                ok = 200 <= resp.status_code < 300
+                return ChannelDeliveryResult(
+                    channel_id=channel_id,
+                    channel_type=self.channel_type,
+                    success=ok,
+                    status_code=resp.status_code,
+                    error=None if ok else f"Twilio API error ({resp.status_code}): {body}",
+                    raw_response=body,
+                )
+
+            if preset == "sms_forwarder":
+                if not url:
+                    return ChannelDeliveryResult(
+                        channel_id=channel_id,
+                        channel_type=self.channel_type,
+                        success=False,
+                        error="Missing SmsForwarder webhook URL",
+                    )
+                sim_slot = int(config.get("sim_slot", 1))
+                payload = {
+                    "data": {
+                        "sim_slot": sim_slot,
+                        "phone_numbers": phone,
+                        "msg_content": f"【{title}】{plain_content}",
+                    }
+                }
+                headers = {"Authorization": f"Bearer {token}"} if token else {}
+                resp = await http.post(url, json=payload, headers=headers)
+                body = self.safe_json(resp)
+                ok = 200 <= resp.status_code < 300 and (
+                    not isinstance(body, dict)
+                    or body.get("code", 200) in (0, 200)
+                )
+                return ChannelDeliveryResult(
+                    channel_id=channel_id,
+                    channel_type=self.channel_type,
+                    success=ok,
+                    status_code=resp.status_code,
+                    error=None if ok else f"SmsForwarder webhook error: {body}",
+                    raw_response=body,
+                )
+
+            if preset == "custom_template":
+                if not url:
+                    return ChannelDeliveryResult(
+                        channel_id=channel_id,
+                        channel_type=self.channel_type,
+                        success=False,
+                        error="Missing custom voice/SMS webhook URL",
+                    )
+                template = str(config.get("template") or "").strip()
+                headers = {"Authorization": f"Bearer {token}"} if token else {}
+                if template:
+                    is_json_tpl = template.startswith(("{", "["))
+                    rendered = self.render_template(
+                        template,
+                        title=title,
+                        content=plain_content,
+                        phone=phone,
+                        level=msg.level.value,
+                        url=msg.url or "",
+                        json_escape=is_json_tpl,
+                    )
+                    if is_json_tpl:
+                        headers["Content-Type"] = "application/json; charset=utf-8"
+                    else:
+                        headers["Content-Type"] = "application/x-www-form-urlencoded; charset=utf-8"
+                    resp = await http.post(
+                        url, content=rendered.encode("utf-8"), headers=headers
+                    )
+                else:
+                    default_payload = {
+                        "title": title,
+                        "content": plain_content,
+                        "phone": phone,
+                        "level": msg.level.value,
+                    }
+                    resp = await http.post(url, json=default_payload, headers=headers)
+
+                body = self.safe_json(resp)
+                ok = 200 <= resp.status_code < 300
+                return ChannelDeliveryResult(
+                    channel_id=channel_id,
+                    channel_type=self.channel_type,
+                    success=ok,
+                    status_code=resp.status_code,
+                    error=None if ok else f"Voice/SMS custom webhook error ({resp.status_code}): {body}",
+                    raw_response=body,
+                )
+
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=False,
+                error=f"Unsupported voice_sms_webhook preset: {preset}",
             )

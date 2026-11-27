@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-# Trigger registration of all 20 channel plugins
+# Trigger registration of all 22 channel plugins
 from omnipush.channels import domestic, international, system_custom
 from omnipush.channels.base import BaseChannel, CHANNEL_REGISTRY, ChannelRegistry, register_channel
 from omnipush.channels.domestic import (
@@ -13,6 +13,7 @@ from omnipush.channels.domestic import (
     PushPlusChannel,
     ServerChan3Channel,
     ServerChanTurboChannel,
+    WeChatClawBotChannel,
     WeComAppChannel,
     WeComWebhookChannel,
     WxPusherChannel,
@@ -30,6 +31,7 @@ from omnipush.channels.system_custom import (
     CustomWebhookChannel,
     DesktopToastChannel,
     SmtpChannel,
+    VoiceSmsWebhookChannel,
 )
 from omnipush.models import ChannelSpec
 
@@ -67,6 +69,7 @@ __all__ = [
     "WxPusherChannel",
     "PushDeerChannel",
     "OneBotChannel",
+    "WeChatClawBotChannel",
     "BarkChannel",
     "TelegramChannel",
     "DiscordChannel",
@@ -77,6 +80,7 @@ __all__ = [
     "SmtpChannel",
     "DesktopToastChannel",
     "CustomWebhookChannel",
+    "VoiceSmsWebhookChannel",
     "domestic",
     "international",
     "system_custom",

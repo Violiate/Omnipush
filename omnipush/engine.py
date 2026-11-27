@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import concurrent.futures
 import hashlib
 import inspect
 import json
+import re
 from datetime import datetime, time as dt_time
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
@@ -27,6 +29,7 @@ from omnipush.models import (
     PushMessage,
     RoutingProfile,
 )
+from omnipush.net_utils import is_valid_external_http_url, resolve_external_base_url
 from omnipush.rules import RuleManager
 from omnipush.storage import OmniPushStorage
 
@@ -52,6 +55,59 @@ def is_in_dnd_window(now_time: dt_time, start_str: str, end_str: str) -> bool:
         return start <= now_time < end
     # Cross-midnight interval (e.g., 23:00 -> 08:00)
     return now_time >= start or now_time < end
+
+
+# ---------------------------------------------------------------------------
+# Smart Normalization Deduplication Patterns (Stage 7.4)
+# ---------------------------------------------------------------------------
+_RE_SMART_TIMESTAMP = re.compile(
+    r"(?<![0-9A-Za-z_])\d{4}[-/]\d{1,2}[-/]\d{1,2}"
+    r"(?:[T\s]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?"
+    r"(?![0-9A-Za-z_])"
+    r"|(?<![0-9A-Za-z_:])\d{1,2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?(?![0-9A-Za-z_:])"
+)
+_RE_SMART_UUID = re.compile(
+    r"(?<![0-9a-fA-F])[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?![0-9a-fA-F])"
+)
+_RE_SMART_IP = re.compile(
+    r"\[(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}\](?::\d{1,5})?"
+    r"|(?<![0-9.])(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}(?::\d{1,5})?(?![0-9.])"
+    r"|(?<![0-9A-Za-z_:])(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}(?![0-9A-Za-z_:])"
+    r"|(?<![0-9A-Za-z_:])(?:[0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{0,4}(?::[0-9a-fA-F]{1,4})*(?![0-9A-Za-z_:])"
+    r"|(?<![0-9A-Za-z_:])::(?:[0-9a-fA-F]{1,4}:)*[0-9a-fA-F]{1,4}(?![0-9A-Za-z_:])"
+)
+_RE_SMART_HEX = re.compile(r"(?<![0-9A-Za-z_])0[xX][0-9a-fA-F]{4,}(?![0-9A-Za-z_])")
+_RE_SMART_NUM = re.compile(
+    r"(?<![0-9A-Za-z.])\d+(?:\.\d+)?(?:"
+    r"%|°[CFcf]|"
+    r"\s?(?i:ms|us|µs|ns|sec|secs|min|mins|hr|hrs|"
+    r"kib|mib|gib|tib|pib|kb|mb|gb|tb|pb|"
+    r"khz|mhz|ghz|hz|qps|rps|fps|rpm|bps|kbps|mbps|gbps)(?![A-Za-z0-9_])|"
+    r"[sB](?![A-Za-z0-9_])"
+    r")"
+    r"|(?<![0-9A-Za-z.])\d{3,}(?:\.\d+)?(?![0-9A-Za-z.])"
+)
+
+_STORM_ALERT_LEVELS: frozenset[MessageLevel] = frozenset(
+    {MessageLevel.WARNING, MessageLevel.ERROR, MessageLevel.CRITICAL}
+)
+
+
+def normalize_for_smart_dedup(text: str) -> str:
+    """
+    Normalize volatile runtime tokens (timestamps, UUIDs, IP:port, hex addresses,
+    numbers with units, and standalone 3+ digit numbers) into stable placeholders
+    so semantically identical alerts collapse under SHA-256 deduplication.
+    """
+    if not text:
+        return ""
+    out = str(text)
+    out = _RE_SMART_TIMESTAMP.sub("<TS>", out)
+    out = _RE_SMART_UUID.sub("<UUID>", out)
+    out = _RE_SMART_IP.sub("<IP>", out)
+    out = _RE_SMART_HEX.sub("<HEX>", out)
+    out = _RE_SMART_NUM.sub("<NUM>", out)
+    return out
 
 
 EventListener = Callable[[Dict[str, Any]], Any]
@@ -97,6 +153,12 @@ class OmniPushEngine:
         self._mem_dedup: Dict[str, Tuple[int, float]] = {}
         self._mem_dnd_queue: List[PushMessage] = []
         self._mem_settings: Dict[str, Any] = {}
+        self._storm_timestamps: Dict[str, deque[float]] = {}
+        self._storm_buffer: Dict[str, List[PushMessage]] = {}
+        self._storm_buffer_started_at: Dict[str, float] = {}
+        self.media_manager: Optional[Any] = None
+        self.escalation_manager: Optional[Any] = None
+        self.topic_manager: Optional[Any] = None
         self.rule_manager = RuleManager(storage=self.storage)
         self._listeners: List[EventListener] = []
         self._pre_dispatch_hooks: List[PreDispatchHook] = []
@@ -164,30 +226,97 @@ class OmniPushEngine:
         self.set_setting("dnd_start", start)
         self.set_setting("dnd_end", end)
 
+    def _resolve_external_base_url(self, candidate_base_url: str = "") -> str:
+        if self.storage is not None:
+            return resolve_external_base_url(self.storage, candidate_base_url)
+        mem_pub = str(self._mem_settings.get("public_base_url") or "")
+        if is_valid_external_http_url(mem_pub):
+            return mem_pub.strip().rstrip("/")
+        return resolve_external_base_url(None, candidate_base_url)
+
     # ------------------------------------------------------------------
-    # Routing & Deduplication Helpers
+    # Routing, Deduplication & Stage 7 Optional Sub-Managers
     # ------------------------------------------------------------------
-    @staticmethod
-    def compute_fingerprint(msg: PushMessage) -> str:
-        raw = json.dumps(
-            {
-                "profile": msg.profile or "",
-                "channels": sorted(msg.channels or []),
-                "level": msg.level.value,
-                "title": msg.title,
-                "content": msg.content,
-            },
-            sort_keys=True,
-            ensure_ascii=False,
+    def _get_escalation_manager(self) -> Optional[Any]:
+        if self.escalation_manager is not None:
+            return self.escalation_manager
+        if self.storage is None:
+            return None
+        from omnipush.escalation import EscalationManager
+
+        self.escalation_manager = EscalationManager(
+            storage=self.storage,
+            engine=self,
+            now_fn=self._now_fn,
         )
+        return self.escalation_manager
+
+    def _get_topic_manager(self) -> Optional[Any]:
+        if self.topic_manager is not None:
+            return self.topic_manager
+        if self.storage is None:
+            return None
+        from omnipush.topics import TopicManager
+
+        self.topic_manager = TopicManager(storage=self.storage, engine=self)
+        return self.topic_manager
+
+    def _storm_settings(self) -> Tuple[bool, int, int]:
+        raw_enabled = self._get_setting("storm_guard_enabled", False)
+        if isinstance(raw_enabled, str):
+            enabled = raw_enabled.strip().lower() in ("true", "1", "yes", "on")
+        else:
+            enabled = bool(raw_enabled)
+
+        raw_window = self._get_setting("storm_window_seconds", 60)
+        try:
+            window_seconds = max(1, int(raw_window or 60))
+        except (TypeError, ValueError):
+            window_seconds = 60
+
+        raw_threshold = self._get_setting("storm_threshold", 10)
+        try:
+            threshold = max(1, int(raw_threshold or 10))
+        except (TypeError, ValueError):
+            threshold = 10
+
+        return enabled, window_seconds, threshold
+
+    def get_storm_buffered_count(self) -> int:
+        return sum(len(items) for items in self._storm_buffer.values())
+
+    @staticmethod
+    def compute_fingerprint(msg: PushMessage, dedup_mode: str = "smart") -> str:
+        mode = str(dedup_mode or "smart").strip().lower()
+        if mode == "exact":
+            title_val = msg.title
+            content_val = msg.content
+        else:
+            title_val = normalize_for_smart_dedup(msg.title)
+            content_val = normalize_for_smart_dedup(msg.content)
+
+        payload_obj: Dict[str, Any] = {
+            "profile": msg.profile or "",
+            "channels": sorted(msg.channels or []),
+            "level": msg.level.value,
+            "title": title_val,
+            "content": content_val,
+        }
+        if msg.topic:
+            payload_obj["topic"] = msg.topic
+        raw = json.dumps(payload_obj, sort_keys=True, ensure_ascii=False)
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     def _check_dedup(
-        self, msg: PushMessage, window_seconds: int, now_ts: float
+        self,
+        msg: PushMessage,
+        window_seconds: int,
+        now_ts: float,
+        dedup_mode: str = "smart",
     ) -> Tuple[bool, int]:
         if window_seconds <= 0:
             return False, 0
-        fp = self.compute_fingerprint(msg)
+        fp = self.compute_fingerprint(msg, dedup_mode=dedup_mode)
         if self.storage is not None:
             return self.storage.check_and_record_dedup(
                 fingerprint=fp,
@@ -297,6 +426,11 @@ class OmniPushEngine:
                         primaries.append(ch)
                         picked_ids.add(ch.id)
             return None, primaries, [], channel_map
+
+        # When delivering to a Topic without explicit channels/profile/adhoc_channels,
+        # route strictly to topic subscribers instead of broadcasting to all global channels.
+        if msg.topic and not msg.profile and msg.channels is None and adhoc_channels is None:
+            return None, [], [], channel_map
 
         # Default: if adhoc_channels were explicitly provided, use enabled adhoc_channels;
         # otherwise use all enabled channels from storage.
@@ -425,7 +559,7 @@ class OmniPushEngine:
             msg, adhoc_channels=adhoc_channels
         )
 
-        # 1. Fingerprint Deduplication
+        # 1. Fingerprint Deduplication (with Smart Normalization or Exact mode)
         if "dedup_window_seconds" in msg.extra:
             dedup_window = int(msg.extra["dedup_window_seconds"] or 0)
         elif active_profile is not None and active_profile.dedup_window_seconds > 0:
@@ -433,9 +567,16 @@ class OmniPushEngine:
         else:
             dedup_window = int(self._get_setting("dedup_window_seconds", 0) or 0)
 
+        dedup_mode = str(
+            msg.extra.get("dedup_mode")
+            or (active_profile.dedup_mode if active_profile is not None else None)
+            or self._get_setting("dedup_mode", "smart")
+            or "smart"
+        ).strip().lower()
+
         if dedup_window > 0 and not msg.extra.get("bypass_dedup"):
             suppressed, dedup_cnt = self._check_dedup(
-                msg, dedup_window, now_ts=now_dt.timestamp()
+                msg, dedup_window, now_ts=now_dt.timestamp(), dedup_mode=dedup_mode
             )
             if suppressed:
                 report = PushDispatchReport(
@@ -453,7 +594,9 @@ class OmniPushEngine:
                 return report
 
         # 2. Do-Not-Disturb (DND) Window Check (CRITICAL level always penetrates!)
-        if "respect_dnd" in msg.extra:
+        if msg.extra.get("bypass_dnd"):
+            respect_dnd = False
+        elif "respect_dnd" in msg.extra:
             respect_dnd = bool(msg.extra["respect_dnd"])
         elif active_profile is not None:
             respect_dnd = active_profile.respect_dnd
@@ -486,6 +629,62 @@ class OmniPushEngine:
                     "message.dnd_queued", {"message": msg, "report": report}
                 )
                 return report
+
+        # 2.5 Opt-in Sliding-Window Alert Storm Guard (default storm_guard_enabled = False)
+        storm_enabled, storm_window, storm_threshold = self._storm_settings()
+        storm_exempt = (
+            msg.source in ("storm_summary", "escalation", "dnd_flush")
+            or bool(msg.extra.get("bypass_storm_guard"))
+        )
+        if storm_enabled and not storm_exempt:
+            now_ts = now_dt.timestamp()
+            stale_sources = [
+                src
+                for src, started_ts in list(self._storm_buffer_started_at.items())
+                if self._storm_buffer.get(src) and (now_ts - started_ts) >= storm_window
+            ]
+            for stale_src in stale_sources:
+                await self.flush_storm_buffer(
+                    source=stale_src, adhoc_channels=adhoc_channels
+                )
+
+            if msg.level in _STORM_ALERT_LEVELS:
+                src_key = msg.source or "default"
+                src_dq = self._storm_timestamps.setdefault(src_key, deque())
+                global_dq = self._storm_timestamps.setdefault("__global__", deque())
+                cutoff = now_ts - float(storm_window)
+                while src_dq and src_dq[0] <= cutoff:
+                    src_dq.popleft()
+                while global_dq and global_dq[0] <= cutoff:
+                    global_dq.popleft()
+
+                if len(src_dq) >= storm_threshold or len(global_dq) >= storm_threshold:
+                    buf = self._storm_buffer.setdefault(src_key, [])
+                    if src_key not in self._storm_buffer_started_at:
+                        self._storm_buffer_started_at[src_key] = now_ts
+                    buf.append(msg)
+
+                    report = PushDispatchReport(
+                        message_id=msg.id,
+                        title=msg.title,
+                        storm_buffered=True,
+                        overall_success=True,
+                    )
+                    if self.persist_history and self.storage is not None:
+                        self.storage.save_history(msg, report)
+                    await self._emit_event(
+                        "message.storm_buffered",
+                        {
+                            "message": msg,
+                            "report": report,
+                            "buffered_count": len(buf),
+                            "source": src_key,
+                        },
+                    )
+                    return report
+
+                src_dq.append(now_ts)
+                global_dq.append(now_ts)
 
         is_agent_exempt = msg.source == "agent_followup" or bool(
             msg.extra.get("skip_agent")
@@ -522,43 +721,172 @@ class OmniPushEngine:
                 except Exception as exc:
                     logger.warning(f"OmniPush pre_dispatch_hook failed (ignored): {exc}")
 
-        # 3. Concurrent Delivery + Retries + Failover
+        # 2.6 Multimodal Media Materialization & Optional Ephemeral Cloud Relay Hook
+        if msg.attachments:
+            if self.media_manager is None:
+                from omnipush.media import MediaManager
+
+                self.media_manager = MediaManager(storage=self.storage)
+            trusted_local = (
+                msg.source in ("sdk", "cli", "watcher", "approval")
+                or bool(msg.extra.get("_trusted_local_media"))
+            )
+            media_base_url = self._resolve_external_base_url(
+                str(msg.extra.get("_base_url") or "")
+            )
+            msg = self.media_manager.materialize_attachments(
+                msg,
+                trusted_local=trusted_local,
+                base_url=media_base_url,
+            )
+            raw_relay_enabled = (
+                self.storage.get_setting("media_cloud_relay_enabled", False)
+                if self.storage is not None
+                else False
+            )
+            relay_enabled = (
+                raw_relay_enabled.strip().lower() in ("true", "1", "yes", "on")
+                if isinstance(raw_relay_enabled, str)
+                else bool(raw_relay_enabled)
+            )
+            if relay_enabled:
+                async with httpx.AsyncClient(
+                    timeout=self.default_timeout,
+                    verify=get_shared_ssl_context(),
+                ) as relay_client:
+                    msg = await self.media_manager.relay_public_urls_if_needed(
+                        msg, http_client=relay_client
+                    )
+
+        # 2.7 Opt-in Ack & Escalation Hook (default escalation_enabled = False)
+        escalation_id: Optional[str] = None
+        ack_url: Optional[str] = None
+        esc_mgr = self._get_escalation_manager()
+        if esc_mgr is not None:
+            do_escalate, esc_timeout, esc_channels = esc_mgr.should_escalate(
+                msg, active_profile
+            )
+            if do_escalate:
+                esc_base_url = self._resolve_external_base_url(
+                    str(msg.extra.get("_base_url") or "")
+                )
+                esc_rec, ack_url = esc_mgr.create_escalation(
+                    msg=msg,
+                    timeout_seconds=esc_timeout,
+                    escalation_channels=esc_channels,
+                    base_url=esc_base_url,
+                )
+                escalation_id = esc_rec.id
+                ack_footer = (
+                    f"\n\n---\n🔔 **[点此确认已知晓 (Ack)，避免 {esc_timeout} 秒后升级强呼]({ack_url})**"
+                )
+                msg = msg.model_copy(update={"content": f"{msg.content}{ack_footer}"})
+
+        # 2.8 Topic Subscriber Fan-out Resolution
+        topic_targets: List[Tuple[ChannelInstance, str]] = []
+        if msg.topic and self.storage is not None:
+            topic_mgr = self._get_topic_manager()
+            if topic_mgr is not None:
+                topic_base_url = self._resolve_external_base_url(
+                    str(msg.extra.get("_base_url") or "")
+                )
+                topic_targets = topic_mgr.build_subscriber_channels(
+                    msg.topic, base_url=topic_base_url
+                )
+
+        # Attach non-persisted Feishu app credentials for native image upload if available
+        dispatch_msg = msg
+        if (
+            msg.attachments
+            and self.storage is not None
+            and "_feishu_app_creds" not in msg.extra
+        ):
+            fs_bridge_cfg = self.storage.get_setting("feishu_ws_bridge", None)
+            if (
+                isinstance(fs_bridge_cfg, dict)
+                and bool(fs_bridge_cfg.get("enabled", True))
+                and not bool(fs_bridge_cfg.get("disable_image_upload", False))
+            ):
+                fs_app_id = str(fs_bridge_cfg.get("app_id") or "").strip()
+                fs_app_secret = str(fs_bridge_cfg.get("app_secret") or "").strip()
+                if fs_app_id and fs_app_secret and fs_app_secret != "********":
+                    creds: Dict[str, str] = {
+                        "app_id": fs_app_id,
+                        "app_secret": fs_app_secret,
+                    }
+                    fs_api_base = (
+                        str(fs_bridge_cfg.get("api_base") or "").strip().rstrip("/")
+                    )
+                    if fs_api_base:
+                        creds["api_base"] = fs_api_base
+                    dispatch_msg = msg.model_copy(
+                        update={"extra": {**dict(msg.extra), "_feishu_app_creds": creds}}
+                    )
+
+        # 3. Concurrent Delivery + Retries + Failover + Topic Fan-out
         results_map: Dict[str, ChannelDeliveryResult] = {}
-        if primaries:
+        if primaries or topic_targets:
             async with httpx.AsyncClient(
                 timeout=self.default_timeout,
                 verify=get_shared_ssl_context(),
             ) as shared_client:
-                chain_outputs = await asyncio.gather(
-                    *(
-                        self._deliver_primary_chain(ch, msg, shared_client, channel_map)
-                        for ch in primaries
-                    )
-                )
-
-                any_primary_failed = False
-                for chain_results, chain_ok in chain_outputs:
-                    if not chain_ok:
-                        any_primary_failed = True
-                    for res in chain_results:
-                        results_map[res.channel_id] = res
-
-                # Activate profile-level failover channels if any primary chain failed
-                if any_primary_failed and profile_failovers:
-                    pending_failovers = [
-                        fc for fc in profile_failovers if fc.id not in results_map
-                    ]
-                    if pending_failovers:
-                        fb_outputs = await asyncio.gather(
-                            *(
-                                self._deliver_with_retry(
-                                    fc, msg, shared_client, used_fallback=True
-                                )
-                                for fc in pending_failovers
+                if primaries:
+                    chain_outputs = await asyncio.gather(
+                        *(
+                            self._deliver_primary_chain(
+                                ch, dispatch_msg, shared_client, channel_map
                             )
+                            for ch in primaries
                         )
-                        for fb_res in fb_outputs:
-                            results_map[fb_res.channel_id] = fb_res
+                    )
+
+                    any_primary_failed = False
+                    for chain_results, chain_ok in chain_outputs:
+                        if not chain_ok:
+                            any_primary_failed = True
+                        for res in chain_results:
+                            results_map[res.channel_id] = res
+
+                    # Activate profile-level failover channels if any primary chain failed
+                    if any_primary_failed and profile_failovers:
+                        pending_failovers = [
+                            fc for fc in profile_failovers if fc.id not in results_map
+                        ]
+                        if pending_failovers:
+                            fb_outputs = await asyncio.gather(
+                                *(
+                                    self._deliver_with_retry(
+                                        fc,
+                                        dispatch_msg,
+                                        shared_client,
+                                        used_fallback=True,
+                                    )
+                                    for fc in pending_failovers
+                                )
+                            )
+                            for fb_res in fb_outputs:
+                                results_map[fb_res.channel_id] = fb_res
+
+                if topic_targets:
+                    topic_deliveries: List[Tuple[ChannelInstance, PushMessage]] = []
+                    for sub_ch, unsub_url in topic_targets:
+                        unsub_footer = (
+                            f"\n\n---\n🔕 [退订主题「{msg.topic}」]({unsub_url})"
+                        )
+                        sub_msg = dispatch_msg.model_copy(
+                            update={"content": f"{dispatch_msg.content}{unsub_footer}"}
+                        )
+                        topic_deliveries.append((sub_ch, sub_msg))
+                    topic_outputs = await asyncio.gather(
+                        *(
+                            self._deliver_with_retry(
+                                sub_ch, sub_msg, shared_client, used_fallback=False
+                            )
+                            for sub_ch, sub_msg in topic_deliveries
+                        )
+                    )
+                    for t_res in topic_outputs:
+                        results_map[t_res.channel_id] = t_res
 
         overall_ok = any(r.success for r in results_map.values())
         report = PushDispatchReport(
@@ -567,6 +895,8 @@ class OmniPushEngine:
             suppressed_by_dedup=False,
             dedup_count=1 if dedup_window > 0 else 0,
             queued_by_dnd=False,
+            escalation_id=escalation_id,
+            ack_url=ack_url,
             results=results_map,
             overall_success=overall_ok,
             agent_analysis=inline_agent_analysis,
@@ -718,5 +1048,133 @@ class OmniPushEngine:
                     profile=profile,
                     adhoc_channels=adhoc_channels,
                 ),
+            )
+            return future.result()
+
+    # ------------------------------------------------------------------
+    # Alert Storm Buffer Digest Flush (Stage 7.4)
+    # ------------------------------------------------------------------
+    async def flush_storm_buffer(
+        self,
+        source: Optional[str] = None,
+        adhoc_channels: Optional[List[ChannelInstance]] = None,
+    ) -> Optional[PushDispatchReport]:
+        """
+        Drain alert messages buffered by the sliding-window Storm Guard (for a specific
+        `source` or across all sources) and dispatch 1 consolidated Markdown summary.
+        """
+        buffered: List[PushMessage] = []
+        if source is not None:
+            items = self._storm_buffer.pop(source, [])
+            self._storm_buffer_started_at.pop(source, None)
+            buffered.extend(items)
+        else:
+            for key in list(self._storm_buffer.keys()):
+                items = self._storm_buffer.pop(key, [])
+                self._storm_buffer_started_at.pop(key, None)
+                buffered.extend(items)
+
+        if not buffered:
+            return None
+
+        _, storm_window, _ = self._storm_settings()
+        count = len(buffered)
+        level_counts: Dict[str, int] = {}
+        inferred_channels: List[str] = []
+        inferred_profile: Optional[str] = None
+        highest_level = MessageLevel.WARNING
+        level_rank = {
+            MessageLevel.WARNING: 1,
+            MessageLevel.ERROR: 2,
+            MessageLevel.CRITICAL: 3,
+        }
+
+        lines: List[str] = [
+            f"检测到告警风暴，已自动折叠最近 **{storm_window} 秒** 内触发的 **{count}** 条告警：",
+            "",
+        ]
+        for idx, item in enumerate(buffered, start=1):
+            lvl = item.level
+            level_counts[lvl.value] = level_counts.get(lvl.value, 0) + 1
+            if level_rank.get(lvl, 0) > level_rank.get(highest_level, 0):
+                highest_level = lvl
+
+            if idx <= 20:
+                raw_lines = [ln.strip() for ln in (item.content or "").splitlines() if ln.strip()]
+                snippet = raw_lines[0] if raw_lines else ""
+                if len(snippet) > 120:
+                    snippet = snippet[:117] + "..."
+                badge = lvl.value.upper()
+                if snippet:
+                    lines.append(f"{idx}. **[{badge}] {item.title}** — {snippet}")
+                else:
+                    lines.append(f"{idx}. **[{badge}] {item.title}**")
+
+            if item.channels:
+                for ch_ref in item.channels:
+                    if ch_ref not in inferred_channels:
+                        inferred_channels.append(ch_ref)
+            if inferred_profile is None and item.profile:
+                inferred_profile = item.profile
+
+        if count > 20:
+            lines.append(f"\n*...其余 {count - 20} 条告警已折叠省略*")
+
+        summary_msg = PushMessage(
+            title=f"🌪️ 告警风暴汇总（{storm_window}秒内共触发 {count} 条）",
+            content="\n".join(lines).strip(),
+            format=MessageFormat.MARKDOWN,
+            level=highest_level,
+            channels=(
+                inferred_channels
+                if (inferred_profile is None and inferred_channels)
+                else None
+            ),
+            profile=inferred_profile,
+            source="storm_summary",
+            extra={
+                "bypass_storm_guard": True,
+                "bypass_dedup": True,
+                "bypass_rules": True,
+                "skip_escalation": True,
+                "storm_buffered_count": count,
+                "storm_level_counts": level_counts,
+                "storm_message_ids": [m.id for m in buffered],
+            },
+        )
+
+        report = await self.dispatch(summary_msg, adhoc_channels=adhoc_channels)
+        await self._emit_event(
+            "storm.flushed",
+            {
+                "count": count,
+                "source": source,
+                "messages": buffered,
+                "summary_message": summary_msg,
+                "report": report,
+            },
+        )
+        return report
+
+    def flush_storm_buffer_sync(
+        self,
+        source: Optional[str] = None,
+        adhoc_channels: Optional[List[ChannelInstance]] = None,
+    ) -> Optional[PushDispatchReport]:
+        try:
+            asyncio.get_running_loop()
+            has_running_loop = True
+        except RuntimeError:
+            has_running_loop = False
+
+        if not has_running_loop:
+            return asyncio.run(
+                self.flush_storm_buffer(source=source, adhoc_channels=adhoc_channels)
+            )
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(
+                asyncio.run,
+                self.flush_storm_buffer(source=source, adhoc_channels=adhoc_channels),
             )
             return future.result()

@@ -4,27 +4,95 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import html
 import re
+import secrets
 import time
 import urllib.parse
+import uuid
 from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 import httpx
 
 from omnipush.channels.base import BaseChannel, register_channel
 from omnipush.formatter import (
+    append_media_fallback_links,
     build_feishu_card,
     is_safe_url,
     markdown_to_html,
     markdown_to_plain_text,
+    render_markdown_fragment,
 )
+from omnipush.media import resolve_attachment_bytes
 from omnipush.models import (
     ChannelDeliveryResult,
     ChannelSpec,
     ConfigFieldSpec,
+    MediaAttachment,
     MessageFormat,
     PushMessage,
 )
+from omnipush.net_utils import is_loopback_url
+
+_INLINE_HTML_IMAGE_MAX_BYTES = 120 * 1024
+
+
+def _has_external_http_url(att: MediaAttachment) -> bool:
+    """Return True if attachment already carries a valid external non-loopback http(s) URL."""
+    for candidate in (att.preview_url, att.url):
+        cand_str = str(candidate or "").strip()
+        if (
+            cand_str.lower().startswith(("http://", "https://"))
+            and is_safe_url(cand_str)
+            and not is_loopback_url(cand_str)
+        ):
+            return True
+    return False
+
+
+def _partition_inline_html_images(
+    attachments: Optional[List[MediaAttachment]],
+) -> Tuple[List[Tuple[bytes, str, str]], List[MediaAttachment]]:
+    """
+    Split attachments into:
+      1. Small (<= 120KB) local/base64 images lacking an external non-loopback http(s) URL
+         (eligible for inline `data:...;base64,...` HTML embedding).
+      2. All remaining attachments to be handled via `append_media_fallback_links`.
+    """
+    inline_images: List[Tuple[bytes, str, str]] = []
+    remaining: List[MediaAttachment] = []
+    for att in attachments or []:
+        if not _has_external_http_url(att):
+            resolved = resolve_attachment_bytes(att)
+            if resolved is not None:
+                raw_bytes, fname, mtype = resolved
+                if (
+                    (att.kind == "image" or str(mtype).lower().startswith("image/"))
+                    and len(raw_bytes) <= _INLINE_HTML_IMAGE_MAX_BYTES
+                ):
+                    inline_images.append((raw_bytes, fname, mtype))
+                    continue
+        remaining.append(att)
+    return inline_images, remaining
+
+
+def _build_inline_data_uri_images_html(
+    inline_images: List[Tuple[bytes, str, str]],
+) -> str:
+    """Render inline Base64 data-URI `<img>` elements for WeChat HTML push viewers."""
+    tags: List[str] = []
+    for raw_bytes, fname, mtype in inline_images:
+        safe_mtype = (
+            re.sub(r"[^a-zA-Z0-9/+.-]", "", str(mtype or "image/png")) or "image/png"
+        )
+        b64_str = base64.b64encode(raw_bytes).decode("ascii")
+        safe_alt = html.escape(fname or "image", quote=True)
+        tags.append(
+            f'<img src="data:{safe_mtype};base64,{b64_str}" '
+            f'alt="{safe_alt}" '
+            'style="max-width:100%;height:auto;border-radius:8px;margin-top:8px;" />'
+        )
+    return "\n".join(tags)
 
 
 @register_channel
@@ -131,8 +199,18 @@ class DingTalkChannel(BaseChannel):
         is_at_all = bool(config.get("is_at_all", False))
         at_block = {"atMobiles": at_mobiles, "isAtAll": is_at_all}
 
+        effective_content = (
+            append_media_fallback_links(
+                msg.content,
+                msg.attachments,
+                embed_markdown_image=(msg_type != "text"),
+            )
+            if msg.attachments
+            else msg.content
+        )
+
         if msg_type == "actionCard":
-            md_body = f"### {msg.title}\n\n{msg.content}"
+            md_body = f"### {msg.title}\n\n{effective_content}"
             payload: Dict[str, Any] = {
                 "msgtype": "actionCard",
                 "actionCard": {
@@ -151,12 +229,12 @@ class DingTalkChannel(BaseChannel):
                 "msgtype": "markdown",
                 "markdown": {
                     "title": msg.title or "系统通知",
-                    "text": f"### {msg.title}\n\n{msg.content}{url_suffix}{at_suffix}",
+                    "text": f"### {msg.title}\n\n{effective_content}{url_suffix}{at_suffix}",
                 },
                 "at": at_block,
             }
         else:
-            plain = markdown_to_plain_text(msg.content)
+            plain = markdown_to_plain_text(effective_content)
             full_text = f"【{msg.title}】\n{plain}" if msg.title else plain
             if msg.url:
                 full_text = f"{full_text}\n{msg.url}"
@@ -222,6 +300,20 @@ class FeishuChannel(BaseChannel):
                     {"label": "纯文本 (Text)", "value": "text"},
                 ],
             ),
+            ConfigFieldSpec(
+                key="app_id",
+                label="飞书应用 App ID（选填，用于免公网直传卡片大图）",
+                field_type="text",
+                required=False,
+                placeholder="cli_xxx（选填；已配飞书回消息桥时会自动复用）",
+            ),
+            ConfigFieldSpec(
+                key="app_secret",
+                label="飞书应用 App Secret（选填）",
+                field_type="password",
+                required=False,
+                placeholder="选填，填写后可直接把原图显示在飞书卡片里",
+            ),
         ],
     )
 
@@ -270,20 +362,41 @@ class FeishuChannel(BaseChannel):
             url = f"https://open.feishu.cn/open-apis/bot/v2/hook/{raw_token}"
 
         msg_type = str(config.get("msg_type") or "interactive").strip().lower()
-        if msg_type == "text":
-            plain = markdown_to_plain_text(msg.content)
-            text_body = f"【{msg.title}】\n{plain}" if msg.title else plain
-            if msg.url:
-                text_body = f"{text_body}\n{msg.url}"
-            payload: Dict[str, Any] = {
-                "msg_type": "text",
-                "content": {"text": text_body},
-            }
-        else:
-            payload = {
-                "msg_type": "interactive",
-                "card": build_feishu_card(msg),
-            }
+
+        extra = msg.extra if isinstance(msg.extra, dict) else {}
+        injected_creds = extra.get("_feishu_app_creds")
+        if not isinstance(injected_creds, dict):
+            injected_creds = {}
+
+        app_id = str(
+            config.get("app_id")
+            or config.get("feishu_app_id")
+            or injected_creds.get("app_id")
+            or ""
+        ).strip()
+        app_secret = str(
+            config.get("app_secret")
+            or config.get("feishu_app_secret")
+            or injected_creds.get("app_secret")
+            or ""
+        ).strip()
+        if app_secret == "********":
+            app_secret = ""
+        api_base = str(
+            config.get("api_base")
+            or config.get("feishu_api_base")
+            or injected_creds.get("api_base")
+            or "https://open.feishu.cn"
+        ).strip().rstrip("/")
+
+        upload_candidates: List[Tuple[int, bytes, str, str]] = []
+        if msg_type != "text" and app_id and app_secret and msg.attachments:
+            for idx, att in enumerate(msg.attachments):
+                resolved = resolve_attachment_bytes(att)
+                if resolved is not None:
+                    raw_bytes, fname, mtype = resolved
+                    if att.kind == "image" or str(mtype).lower().startswith("image/"):
+                        upload_candidates.append((idx, raw_bytes, fname, mtype))
 
         secret = str(
             config.get("secret")
@@ -291,13 +404,111 @@ class FeishuChannel(BaseChannel):
             or config.get("lark_secret")
             or ""
         ).strip()
-        if secret:
-            ts, sign = self.compute_sign(secret)
-            payload["timestamp"] = ts
-            payload["sign"] = sign
 
         timeout = float(config.get("timeout", 10.0))
         async with self.get_http_client(client, timeout=timeout) as http:
+            uploaded_images: List[Tuple[str, str]] = []
+            uploaded_indices: set[int] = set()
+
+            if upload_candidates:
+                try:
+                    tok_resp = await http.post(
+                        f"{api_base}/open-apis/auth/v3/tenant_access_token/internal",
+                        json={"app_id": app_id, "app_secret": app_secret},
+                    )
+                    tok_body = self.safe_json(tok_resp)
+                    tenant_token = (
+                        str(tok_body.get("tenant_access_token") or "").strip()
+                        if (
+                            tok_resp.status_code == 200
+                            and isinstance(tok_body, dict)
+                            and tok_body.get("code", 0) == 0
+                        )
+                        else ""
+                    )
+                    if tenant_token:
+                        for idx, raw_bytes, fname, mtype in upload_candidates:
+                            try:
+                                img_resp = await http.post(
+                                    f"{api_base}/open-apis/im/v1/images",
+                                    headers={"Authorization": f"Bearer {tenant_token}"},
+                                    data={"image_type": "message"},
+                                    files={"image": (fname, raw_bytes, mtype)},
+                                )
+                                img_body = self.safe_json(img_resp)
+                                if (
+                                    img_resp.status_code == 200
+                                    and isinstance(img_body, dict)
+                                    and img_body.get("code", 0) == 0
+                                ):
+                                    data_obj = img_body.get("data")
+                                    image_key = (
+                                        str(data_obj.get("image_key") or "").strip()
+                                        if isinstance(data_obj, dict)
+                                        else ""
+                                    )
+                                    if image_key:
+                                        uploaded_images.append((image_key, fname))
+                                        uploaded_indices.add(idx)
+                            except Exception:
+                                continue
+                except Exception:
+                    pass
+
+            fallback_attachments = [
+                att
+                for idx, att in enumerate(msg.attachments or [])
+                if idx not in uploaded_indices
+            ]
+            effective_content = (
+                append_media_fallback_links(msg.content, fallback_attachments)
+                if fallback_attachments
+                else msg.content
+            )
+
+            if msg_type == "text":
+                plain = markdown_to_plain_text(effective_content)
+                text_body = f"【{msg.title}】\n{plain}" if msg.title else plain
+                if msg.url:
+                    text_body = f"{text_body}\n{msg.url}"
+                payload: Dict[str, Any] = {
+                    "msg_type": "text",
+                    "content": {"text": text_body},
+                }
+            else:
+                card_msg = (
+                    msg.model_copy(update={"content": effective_content})
+                    if effective_content != msg.content
+                    else msg
+                )
+                card = build_feishu_card(card_msg)
+                if uploaded_images:
+                    img_elements = [
+                        {
+                            "tag": "img",
+                            "img_key": img_key,
+                            "alt": {"tag": "plain_text", "content": fname},
+                        }
+                        for img_key, fname in uploaded_images
+                    ]
+                    elements = card.get("elements")
+                    if isinstance(elements, list):
+                        insert_pos = (
+                            1
+                            if elements and elements[0].get("tag") == "markdown"
+                            else 0
+                        )
+                        elements[insert_pos:insert_pos] = img_elements
+                payload = {
+                    "msg_type": "interactive",
+                    "card": card,
+                }
+
+            if secret:
+                ts, sign = self.compute_sign(secret)
+                payload["timestamp"] = ts
+                payload["sign"] = sign
+
             resp = await http.post(url, json=payload)
             body = self.safe_json(resp)
             ok = (
@@ -385,8 +596,35 @@ class WeComWebhookChannel(BaseChannel):
         if not msg_type:
             msg_type = "text" if msg.format == MessageFormat.TEXT else "markdown"
 
+        image_payloads: List[Dict[str, Any]] = []
+        fallback_attachments: List[MediaAttachment] = []
+        for att in msg.attachments or []:
+            if att.kind == "image":
+                resolved = resolve_attachment_bytes(att)
+                if resolved is not None:
+                    raw_bytes, _, _ = resolved
+                    b64_str = base64.b64encode(raw_bytes).decode("ascii")
+                    md5_hex = hashlib.md5(raw_bytes).hexdigest()
+                    image_payloads.append(
+                        {
+                            "msgtype": "image",
+                            "image": {
+                                "base64": b64_str,
+                                "md5": md5_hex,
+                            },
+                        }
+                    )
+                    continue
+            fallback_attachments.append(att)
+
+        effective_content = (
+            append_media_fallback_links(msg.content, fallback_attachments)
+            if fallback_attachments
+            else msg.content
+        )
+
         if msg_type == "markdown":
-            md_content = f"### {msg.title}\n{msg.content}" if msg.title else msg.content
+            md_content = f"### {msg.title}\n{effective_content}" if msg.title else effective_content
             if is_safe_url(msg.url):
                 md_content += f"\n\n> [查看详情]({msg.url})"
             payload: Dict[str, Any] = {
@@ -394,7 +632,7 @@ class WeComWebhookChannel(BaseChannel):
                 "markdown": {"content": md_content},
             }
         else:
-            plain = markdown_to_plain_text(msg.content)
+            plain = markdown_to_plain_text(effective_content)
             full_text = f"【{msg.title}】\n{plain}" if msg.title else plain
             if msg.url:
                 full_text += f"\n{msg.url}"
@@ -413,13 +651,39 @@ class WeComWebhookChannel(BaseChannel):
                 and isinstance(body, dict)
                 and body.get("errcode") == 0
             )
+            if not image_payloads:
+                return ChannelDeliveryResult(
+                    channel_id=channel_id,
+                    channel_type=self.channel_type,
+                    success=ok,
+                    status_code=resp.status_code,
+                    error=None if ok else f"WeCom Webhook error: {body}",
+                    raw_response=body,
+                )
+
+            responses: List[Any] = [body]
+            all_ok = ok
+            last_status = resp.status_code
+            for img_payload in image_payloads:
+                img_resp = await http.post(url, json=img_payload)
+                last_status = img_resp.status_code
+                img_body = self.safe_json(img_resp)
+                responses.append(img_body)
+                img_ok = (
+                    img_resp.status_code == 200
+                    and isinstance(img_body, dict)
+                    and img_body.get("errcode") == 0
+                )
+                if not img_ok:
+                    all_ok = False
+
             return ChannelDeliveryResult(
                 channel_id=channel_id,
                 channel_type=self.channel_type,
-                success=ok,
-                status_code=resp.status_code,
-                error=None if ok else f"WeCom Webhook error: {body}",
-                raw_response=body,
+                success=all_ok,
+                status_code=last_status,
+                error=None if all_ok else f"WeCom Webhook error: {responses}",
+                raw_response=responses,
             )
 
 
@@ -536,6 +800,8 @@ class WeComAppChannel(BaseChannel):
             agentid = str(raw_agentid).strip()
 
         touser = str(config.get("touser") or config.get("wecom_touser") or "@all").strip()
+        toparty = str(config.get("toparty") or config.get("wecom_toparty") or "").strip()
+        totag = str(config.get("totag") or config.get("wecom_totag") or "").strip()
         base_url = str(
             config.get("base_url")
             or config.get("wecom_base_url")
@@ -543,8 +809,25 @@ class WeComAppChannel(BaseChannel):
         ).rstrip("/")
         msg_type = str(config.get("msg_type") or "text").strip().lower()
 
+        native_images: List[Tuple[bytes, str, str]] = []
+        fallback_attachments: List[MediaAttachment] = []
+        for att in msg.attachments or []:
+            resolved = resolve_attachment_bytes(att)
+            if resolved is not None:
+                raw_bytes, fname, mtype = resolved
+                if att.kind == "image" or str(mtype).lower().startswith("image/"):
+                    native_images.append((raw_bytes, fname, mtype))
+                    continue
+            fallback_attachments.append(att)
+
+        effective_content = (
+            append_media_fallback_links(msg.content, fallback_attachments)
+            if fallback_attachments
+            else msg.content
+        )
+
         if msg_type == "markdown":
-            md_body = f"### {msg.title}\n{msg.content}" if msg.title else msg.content
+            md_body = f"### {msg.title}\n{effective_content}" if msg.title else effective_content
             if is_safe_url(msg.url):
                 md_body += f"\n[查看详情]({msg.url})"
             payload: Dict[str, Any] = {
@@ -560,13 +843,13 @@ class WeComAppChannel(BaseChannel):
                 "agentid": agentid,
                 "textcard": {
                     "title": msg.title or "系统通知",
-                    "description": markdown_to_plain_text(msg.content)[:512],
+                    "description": markdown_to_plain_text(effective_content)[:512],
                     "url": msg.url or "https://work.weixin.qq.com",
                     "btntxt": "详情",
                 },
             }
         else:
-            plain = markdown_to_plain_text(msg.content)
+            plain = markdown_to_plain_text(effective_content)
             full_text = f"【{msg.title}】\n{plain}" if msg.title else plain
             if msg.url:
                 full_text += f"\n{msg.url}"
@@ -576,6 +859,11 @@ class WeComAppChannel(BaseChannel):
                 "agentid": agentid,
                 "text": {"content": full_text},
             }
+
+        if toparty:
+            payload["toparty"] = toparty
+        if totag:
+            payload["totag"] = totag
 
         timeout = float(config.get("timeout", 10.0))
         async with self.get_http_client(client, timeout=timeout) as http:
@@ -603,13 +891,94 @@ class WeComAppChannel(BaseChannel):
                 and isinstance(body, dict)
                 and body.get("errcode") == 0
             )
+            if not native_images:
+                return ChannelDeliveryResult(
+                    channel_id=channel_id,
+                    channel_type=self.channel_type,
+                    success=ok,
+                    status_code=resp.status_code,
+                    error=None if ok else f"WeCom App API error: {body}",
+                    raw_response=body,
+                )
+
+            responses: List[Any] = [body]
+            all_ok = ok
+            last_status = resp.status_code
+
+            for raw_bytes, fname, mtype in native_images:
+                up_resp = await http.post(
+                    f"{base_url}/cgi-bin/media/upload",
+                    params={"access_token": access_token, "type": "image"},
+                    files={"media": (fname, raw_bytes, mtype)},
+                )
+                up_body = self.safe_json(up_resp)
+                if isinstance(up_body, dict) and up_body.get("errcode") in (40014, 42001):
+                    access_token = await self._get_access_token(
+                        http, base_url, corpid, corpsecret, force_refresh=True
+                    )
+                    up_resp = await http.post(
+                        f"{base_url}/cgi-bin/media/upload",
+                        params={"access_token": access_token, "type": "image"},
+                        files={"media": (fname, raw_bytes, mtype)},
+                    )
+                    up_body = self.safe_json(up_resp)
+
+                responses.append(up_body)
+                last_status = up_resp.status_code
+                media_id = (
+                    str(up_body.get("media_id") or "").strip()
+                    if isinstance(up_body, dict) and up_body.get("errcode", 0) == 0
+                    else ""
+                )
+                if not (up_resp.status_code == 200 and media_id):
+                    all_ok = False
+                    continue
+
+                img_payload: Dict[str, Any] = {
+                    "touser": touser,
+                    "msgtype": "image",
+                    "agentid": agentid,
+                    "image": {"media_id": media_id},
+                }
+                if toparty:
+                    img_payload["toparty"] = toparty
+                if totag:
+                    img_payload["totag"] = totag
+
+                img_resp = await http.post(
+                    f"{base_url}/cgi-bin/message/send",
+                    params={"access_token": access_token},
+                    json=img_payload,
+                )
+                img_body = self.safe_json(img_resp)
+                if isinstance(img_body, dict) and img_body.get("errcode") in (40014, 42001):
+                    access_token = await self._get_access_token(
+                        http, base_url, corpid, corpsecret, force_refresh=True
+                    )
+                    img_resp = await http.post(
+                        f"{base_url}/cgi-bin/message/send",
+                        params={"access_token": access_token},
+                        json=img_payload,
+                    )
+                    img_body = self.safe_json(img_resp)
+
+                responses.append(img_body)
+                last_status = img_resp.status_code
+                img_ok = (
+                    img_resp.status_code == 200
+                    and isinstance(img_body, dict)
+                    and img_body.get("errcode") == 0
+                )
+                if not img_ok:
+                    all_ok = False
+
             return ChannelDeliveryResult(
                 channel_id=channel_id,
                 channel_type=self.channel_type,
-                success=ok,
-                status_code=resp.status_code,
-                error=None if ok else f"WeCom App API error: {body}",
-                raw_response=body,
+                success=all_ok,
+                status_code=last_status,
+                error=None if all_ok else f"WeCom App API error: {responses}",
+                raw_response=responses,
             )
 
 
@@ -664,17 +1033,40 @@ class PushPlusChannel(BaseChannel):
                 error="Missing PushPlus token",
             )
 
+        inline_images, remaining_attachments = _partition_inline_html_images(
+            msg.attachments
+        )
+        effective_content = (
+            append_media_fallback_links(msg.content, remaining_attachments)
+            if remaining_attachments
+            else msg.content
+        )
         template = str(config.get("template") or "markdown").strip().lower()
-        if template == "html":
-            content = (
-                msg.content
+        if inline_images:
+            template = "html"
+            html_body = (
+                effective_content
                 if msg.format == MessageFormat.HTML
-                else markdown_to_html(msg.title, msg.content, level=msg.level, url=msg.url)
+                else render_markdown_fragment(effective_content)
+            )
+            if is_safe_url(msg.url):
+                safe_href = html.escape(str(msg.url).strip(), quote=True)
+                html_body = (
+                    f'{html_body}\n<p style="margin-top:12px;">'
+                    f'<a href="{safe_href}" target="_blank" rel="noopener noreferrer">查看详情</a></p>'
+                )
+            img_html = _build_inline_data_uri_images_html(inline_images)
+            content = f"{html_body}\n{img_html}" if html_body else img_html
+        elif template == "html":
+            content = (
+                effective_content
+                if msg.format == MessageFormat.HTML
+                else markdown_to_html(msg.title, effective_content, level=msg.level, url=msg.url)
             )
         elif template == "txt":
-            content = markdown_to_plain_text(msg.content)
+            content = markdown_to_plain_text(effective_content)
         else:
-            content = msg.content
+            content = effective_content
             if is_safe_url(msg.url):
                 content = f"{content}\n\n[查看详情]({msg.url})"
 
@@ -747,7 +1139,13 @@ class ServerChanTurboChannel(BaseChannel):
             )
 
         url = f"https://sctapi.ftqq.com/{token}.send"
-        desp = msg.content
+        desp = (
+            append_media_fallback_links(
+                msg.content, msg.attachments, embed_markdown_image=True
+            )
+            if msg.attachments
+            else msg.content
+        )
         if is_safe_url(msg.url):
             desp = f"{desp}\n\n[查看详情]({msg.url})"
 
@@ -830,7 +1228,13 @@ class ServerChan3Channel(BaseChannel):
             )
 
         url = self.resolve_endpoint(sendkey, str(config.get("api_url") or ""))
-        desp = msg.content
+        desp = (
+            append_media_fallback_links(
+                msg.content, msg.attachments, embed_markdown_image=True
+            )
+            if msg.attachments
+            else msg.content
+        )
         if is_safe_url(msg.url):
             desp = f"{desp}\n\n[查看详情]({msg.url})"
 
@@ -932,9 +1336,29 @@ class WxPusherChannel(BaseChannel):
         else:
             content_type = 3
 
+        inline_images, remaining_attachments = _partition_inline_html_images(
+            msg.attachments
+        )
+        effective_content = (
+            append_media_fallback_links(msg.content, remaining_attachments)
+            if remaining_attachments
+            else msg.content
+        )
+        if inline_images:
+            content_type = 2
+            html_body = (
+                effective_content
+                if msg.format == MessageFormat.HTML
+                else render_markdown_fragment(effective_content)
+            )
+            img_html = _build_inline_data_uri_images_html(inline_images)
+            final_content = f"{html_body}\n{img_html}" if html_body else img_html
+        else:
+            final_content = effective_content
+
         payload: Dict[str, Any] = {
             "appToken": app_token,
-            "content": msg.content,
+            "content": final_content,
             "summary": (msg.title or "系统通知")[:96],
             "contentType": content_type,
         }
@@ -1009,7 +1433,15 @@ class PushDeerChannel(BaseChannel):
 
         server = str(config.get("server") or "https://api2.pushdeer.com").rstrip("/")
         msg_type = "text" if msg.format == MessageFormat.TEXT else "markdown"
-        desp = msg.content
+        desp = (
+            append_media_fallback_links(
+                msg.content,
+                msg.attachments,
+                embed_markdown_image=(msg_type == "markdown"),
+            )
+            if msg.attachments
+            else msg.content
+        )
         if is_safe_url(msg.url):
             desp = f"{desp}\n\n[查看详情]({msg.url})"
 
@@ -1121,10 +1553,32 @@ class OneBotChannel(BaseChannel):
         if access_token:
             headers["Authorization"] = f"Bearer {access_token}"
 
-        plain = markdown_to_plain_text(msg.content)
+        non_image_atts = [att for att in (msg.attachments or []) if att.kind != "image"]
+        content_for_text = (
+            append_media_fallback_links(msg.content, non_image_atts)
+            if non_image_atts
+            else msg.content
+        )
+        plain = markdown_to_plain_text(content_for_text)
         full_text = f"【{msg.title}】\n{plain}" if msg.title else plain
         if msg.url:
             full_text += f"\n🔗 {msg.url}"
+
+        cq_parts: List[str] = []
+        for att in msg.attachments or []:
+            if att.kind != "image":
+                continue
+            resolved = resolve_attachment_bytes(att)
+            if resolved is not None:
+                raw_bytes, _, _ = resolved
+                b64_str = base64.b64encode(raw_bytes).decode("ascii")
+                cq_parts.append(f"[CQ:image,file=base64://{b64_str}]")
+            else:
+                img_url = att.url or att.preview_url
+                if img_url and is_safe_url(img_url):
+                    cq_parts.append(f"[CQ:image,file={img_url.strip()}]")
+        if cq_parts:
+            full_text = f"{full_text}\n" + "\n".join(cq_parts)
 
         targets: List[Dict[str, Any]] = []
         if user_id:
@@ -1165,3 +1619,167 @@ class OneBotChannel(BaseChannel):
             error=None if all_ok else f"OneBot API error: {responses}",
             raw_response=responses[0] if len(responses) == 1 else responses,
         )
+
+
+@register_channel
+class WeChatClawBotChannel(BaseChannel):
+    """个人微信官方 ClawBot (ilinkai) 免公网直推渠道（需在会话活跃期内携带有效 context_token）。"""
+
+    spec: ClassVar[ChannelSpec] = ChannelSpec(
+        channel_type="wechat_clawbot",
+        display_name="个人微信 (WeChat ClawBot)",
+        aliases=["clawbot", "wechat_bot"],
+        category="domestic",
+        description="对接微信内置官方插件「微信 ClawBot」(ilinkai)，在会话活跃期内直接推送至个人微信。",
+        supports_markdown=False,
+        supports_rich_card=False,
+        config_fields=[
+            ConfigFieldSpec(
+                key="bot_token",
+                label="Bot Token (ilink_bot_token)",
+                field_type="password",
+                required=True,
+                placeholder="通过微信 ClawBot 扫码登录获取的 bot_token",
+            ),
+            ConfigFieldSpec(
+                key="to_user_id",
+                label="接收者微信 ID (to_user_id)",
+                field_type="text",
+                required=True,
+                placeholder="扫码确认后获得的 ilink_user_id",
+            ),
+            ConfigFieldSpec(
+                key="context_token",
+                label="会话 Context Token（可选）",
+                field_type="password",
+                required=False,
+                placeholder="留空时可由双向桥或 msg.extra 自动注入",
+            ),
+            ConfigFieldSpec(
+                key="base_url",
+                label="ilinkai 接口地址",
+                field_type="text",
+                required=False,
+                default="https://ilinkai.weixin.qq.com",
+            ),
+        ],
+    )
+
+    @staticmethod
+    def build_wechat_uin() -> str:
+        """Generate random uint32 encoded with Base64 for `X-WECHAT-UIN` header."""
+        rand_u32 = str(secrets.randbelow(2**32))
+        return base64.b64encode(rand_u32.encode("ascii")).decode("ascii")
+
+    async def _do_send(
+        self,
+        msg: PushMessage,
+        config: Dict[str, Any],
+        client: Optional[httpx.AsyncClient],
+        channel_id: str,
+    ) -> ChannelDeliveryResult:
+        bot_token = str(
+            config.get("bot_token") or config.get("token") or ""
+        ).strip()
+        extra = msg.extra if isinstance(msg.extra, dict) else {}
+        to_user_id = str(
+            config.get("to_user_id")
+            or config.get("ilink_user_id")
+            or extra.get("to_user_id")
+            or ""
+        ).strip()
+        context_token = str(
+            config.get("context_token")
+            or extra.get("context_token")
+            or ""
+        ).strip()
+
+        if not (bot_token and to_user_id):
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=False,
+                error="Missing WeChat ClawBot bot_token or to_user_id",
+            )
+
+        if not context_token:
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=False,
+                error=(
+                    "WeChat ClawBot session is inactive or expired: missing context_token. "
+                    "Please message ClawBot on WeChat to wake up the session."
+                ),
+            )
+
+        base_url = str(
+            config.get("base_url")
+            or config.get("baseurl")
+            or "https://ilinkai.weixin.qq.com"
+        ).strip().rstrip("/")
+
+        effective_content = (
+            append_media_fallback_links(msg.content, msg.attachments)
+            if msg.attachments
+            else msg.content
+        )
+        plain = markdown_to_plain_text(effective_content)
+        full_text = f"【{msg.title}】\n{plain}" if msg.title else plain
+        if msg.url:
+            full_text += f"\n🔗 {msg.url}"
+
+        headers = {
+            "Content-Type": "application/json",
+            "AuthorizationType": "ilink_bot_token",
+            "Authorization": f"Bearer {bot_token}",
+            "X-WECHAT-UIN": self.build_wechat_uin(),
+        }
+        payload: Dict[str, Any] = {
+            "client_id": str(uuid.uuid4()),
+            "to_user_id": to_user_id,
+            "context_token": context_token,
+            "message_type": 2,
+            "message_state": 2,
+            "item_list": [
+                {
+                    "type": 1,
+                    "text_item": {"text": full_text},
+                }
+            ],
+            "base_info": {"channel_version": "2.4.6"},
+        }
+
+        timeout = float(config.get("timeout", 15.0))
+        async with self.get_http_client(client, timeout=timeout) as http:
+            resp = await http.post(
+                f"{base_url}/ilink/bot/sendmessage",
+                json=payload,
+                headers=headers,
+            )
+            body = self.safe_json(resp)
+            if isinstance(body, dict) and body.get("ret") == -2:
+                return ChannelDeliveryResult(
+                    channel_id=channel_id,
+                    channel_type=self.channel_type,
+                    success=False,
+                    status_code=resp.status_code,
+                    error=(
+                        "WeChat ClawBot session is inactive or expired (ret=-2). "
+                        "Please reply to ClawBot on WeChat to refresh context_token."
+                    ),
+                    raw_response=body,
+                )
+
+            ok = resp.status_code == 200 and (
+                not isinstance(body, dict)
+                or (body.get("ret", 0) == 0 and body.get("errcode", 0) == 0)
+            )
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=ok,
+                status_code=resp.status_code,
+                error=None if ok else f"WeChat ClawBot API error: {body}",
+                raw_response=body,
+            )

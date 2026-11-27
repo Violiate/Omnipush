@@ -1,16 +1,20 @@
 from __future__ import annotations
 
+from collections import deque
 import hmac
 import ipaddress
 import json
+import math
 import os
+import threading
+import time
 import urllib.parse
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from fastapi import HTTPException, Request, status
 
 from omnipush.channels import get_channel_plugin
-from omnipush.models import ChannelInstance
+from omnipush.models import AppToken, ChannelInstance
 from omnipush.storage import OmniPushStorage
 
 SECRET_MASK = "********"
@@ -21,6 +25,9 @@ SENSITIVE_SETTING_KEYS: frozenset[str] = frozenset(
         "agent_api_key",
         "openai_api_key",
         "llm_api_key",
+        "secret_pin",
+        "email_password",
+        "media_cloud_relay_token",
     }
 )
 
@@ -39,7 +46,7 @@ def is_sensitive_setting_key(key: str) -> bool:
     """Determine whether a global setting key stores a secret credential."""
     key_lower = str(key).strip().lower()
     return key_lower in SENSITIVE_SETTING_KEYS or key_lower.endswith(
-        ("_api_key", "_secret", "_password", "_token")
+        ("_api_key", "_secret", "_password", "_token", "_pin")
     ) or key_lower == "bot_token"
 
 
@@ -335,24 +342,180 @@ def resolve_target_routing(
     return None, (channels or None)
 
 
+def mask_app_token_value(token: str) -> str:
+    """Return a masked representation of an AppToken secret value (e.g. `opk_****abcd`)."""
+    cleaned = str(token or "")
+    if len(cleaned) >= 8:
+        return f"opk_****{cleaned[-4:]}"
+    return "opk_****"
+
+
+def mask_app_token(app_token: AppToken, reveal_secret: bool = False) -> AppToken:
+    """Mask `app_token.token` unless `reveal_secret=True`."""
+    if reveal_secret:
+        return app_token
+    return app_token.model_copy(
+        update={"token": mask_app_token_value(app_token.token)}
+    )
+
+
+class AppTokenRateLimiter:
+    """
+    Thread-safe in-memory 60-second sliding-window rate limiter keyed by `AppToken.id`.
+    """
+
+    WINDOW_SECONDS: float = 60.0
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._buckets: Dict[str, deque[float]] = {}
+
+    def check_and_record(
+        self,
+        token_id: str,
+        limit_per_minute: int,
+        now: Optional[float] = None,
+    ) -> Tuple[bool, int]:
+        """
+        Check whether `token_id` is within `limit_per_minute` requests over the last 60s.
+        Returns `(allowed, retry_after_seconds)`. `limit_per_minute <= 0` means unlimited.
+        """
+        limit = int(limit_per_minute or 0)
+        if limit <= 0:
+            return True, 0
+
+        ts = float(now) if now is not None else time.time()
+        cutoff = ts - self.WINDOW_SECONDS
+        with self._lock:
+            dq = self._buckets.setdefault(token_id, deque())
+            while dq and dq[0] <= cutoff:
+                dq.popleft()
+            if len(dq) >= limit:
+                retry_after = max(
+                    1, int(math.ceil(self.WINDOW_SECONDS - (ts - dq[0])))
+                )
+                return False, retry_after
+            dq.append(ts)
+            return True, 0
+
+    def reset(self) -> None:
+        """Clear all recorded rate-limit timestamps (primarily for unit tests)."""
+        with self._lock:
+            self._buckets.clear()
+
+
+_APP_TOKEN_LIMITER = AppTokenRateLimiter()
+
+
+def reset_app_token_rate_limiter() -> None:
+    """Reset the module-level `AppTokenRateLimiter` singleton."""
+    _APP_TOKEN_LIMITER.reset()
+
+
+def _lookup_app_token(
+    storage: OmniPushStorage, candidate: str
+) -> Tuple[Optional[AppToken], Optional[str]]:
+    """
+    Look up an `AppToken` matching `candidate` either verbatim or with `<opk_token>@<target>`.
+    Returns `(app_token, target_selector)`.
+    """
+    cand = str(candidate or "").strip()
+    if not cand:
+        return None, None
+
+    matched = storage.get_app_token_by_value(cand)
+    if matched is not None and hmac.compare_digest(
+        cand.encode("utf-8"), matched.token.encode("utf-8")
+    ):
+        return matched, None
+
+    if "@" in cand:
+        key_part, target_part = cand.rsplit("@", 1)
+        target_clean = target_part.strip() or None
+        if key_part:
+            matched = storage.get_app_token_by_value(key_part)
+            if matched is not None and hmac.compare_digest(
+                key_part.encode("utf-8"), matched.token.encode("utf-8")
+            ):
+                return matched, target_clean
+
+    return None, None
+
+
 async def verify_api_auth(request: Request) -> None:
     """
-    FastAPI dependency enforcing OmniPush dual-mode local/remote authentication:
-    - Local loopback requests bypass auth when `allow_local_no_auth=True`.
-    - If no `api_key` is configured in DB or environment, requests are allowed.
-    - Otherwise, remote requests (or all requests when `allow_local_no_auth=False`)
-      must provide a matching API key (in Header, Query, or Body) compared via `hmac.compare_digest`.
-    - Also supports `key@profile_or_channel` syntax, storing any extracted selector on `request.state.auth_target`.
+    FastAPI dependency enforcing OmniPush multi-tenant & dual-mode local/remote authentication:
+    - Always initializes `request.state.app_token = None` and `request.state.auth_target = None`.
+    - Scoped sub-application `AppToken` keys (`opk_...`, with optional `@target` suffix) are
+      evaluated even on localhost when presented, enforcing `enabled`, per-minute sliding-window
+      rate limits (HTTP 429 + `Retry-After`), and usage accounting.
+    - Otherwise falls back to master `api_key` + `allow_local_no_auth` loopback bypass logic
+      with 100% backward compatibility.
     """
+    request.state.app_token = None
+    request.state.auth_target = None
+
     storage: Optional[OmniPushStorage] = getattr(request.app.state, "storage", None)
     allow_local = is_allow_local_no_auth(storage)
     bypass = allow_local and is_loopback_request(request)
-    if bypass and request.method not in ("POST", "PUT", "PATCH", "DELETE") and not request.query_params:
-        request.state.auth_target = None
+
+    has_auth_header = bool(
+        request.headers.get("authorization", "").strip()
+        or request.headers.get("x-api-key", "").strip()
+        or request.headers.get("x-gotify-key", "").strip()
+    )
+    if (
+        bypass
+        and not has_auth_header
+        and request.method not in ("POST", "PUT", "PATCH", "DELETE")
+        and not request.query_params
+    ):
         return
 
     configured_key = resolve_configured_api_key(storage)
     candidate = await extract_request_api_key(request)
+
+    if storage is not None and candidate:
+        app_token, token_target = _lookup_app_token(storage, candidate)
+        if app_token is not None:
+            if not app_token.enabled:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Sub-application token is disabled.",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            allowed, retry_after = _APP_TOKEN_LIMITER.check_and_record(
+                app_token.id, app_token.rate_limit_per_minute
+            )
+            if not allowed:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=(
+                        f"Rate limit exceeded for app token '{app_token.name}' "
+                        f"({app_token.rate_limit_per_minute}/min)."
+                    ),
+                    headers={"Retry-After": str(retry_after)},
+                )
+            storage.record_app_token_usage(app_token.id)
+            request.state.app_token = app_token.model_copy(
+                update={"total_calls": app_token.total_calls + 1}
+            )
+            request.state.auth_target = token_target
+            return
+
+        if candidate.startswith("opk_"):
+            master_valid, master_target = parse_token_and_target(
+                candidate, configured_key, bypass_auth=False
+            )
+            if configured_key and master_valid:
+                request.state.auth_target = master_target
+                return
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Unauthorized: invalid or revoked sub-application token.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
     is_valid, target = parse_token_and_target(
         candidate,
         configured_key,
