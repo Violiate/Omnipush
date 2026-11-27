@@ -83,12 +83,20 @@ def send_cli_push(
 
 
 def build_parser() -> argparse.ArgumentParser:
+    from omnipush import __version__
+
     parser = argparse.ArgumentParser(
         prog="omnipush",
         description=(
             "OmniPush — Universal Notification Gateway, Desktop Console, "
             "Remote Human Approval & Dual-Engine AI Diagnostic Hub"
         ),
+    )
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
     )
     subparsers = parser.add_subparsers(dest="command")
 
@@ -285,6 +293,40 @@ def build_parser() -> argparse.ArgumentParser:
         help="Command and arguments to execute (place after `--`, e.g. `-- python train.py`)",
     )
 
+    # 6. `mcp-proxy` subcommand (zero-code MCP Security Guard Proxy over stdio)
+    proxy_parser = subparsers.add_parser(
+        "mcp-proxy",
+        help="Run MCP Security Guard Proxy over stdio to intercept high-risk upstream MCP tools",
+    )
+    proxy_parser.add_argument(
+        "--upstream",
+        dest="upstream_id",
+        default=None,
+        help="Configured MCP guard upstream ID stored in SQLite (mcp_guard_upstreams)",
+    )
+    proxy_parser.add_argument(
+        "--db",
+        dest="db_path",
+        default=None,
+        help="SQLite database path (default: data/omnipush.db)",
+    )
+    proxy_parser.add_argument(
+        "--timeout",
+        type=int,
+        default=300,
+        help="Human approval timeout in seconds for zero-config stdio wrapping (default: 300)",
+    )
+    proxy_parser.add_argument(
+        "--profile",
+        default=None,
+        help="Optional routing profile for approval notifications in zero-config stdio mode",
+    )
+    proxy_parser.add_argument(
+        "upstream_command",
+        nargs=argparse.REMAINDER,
+        help="Zero-config upstream stdio MCP command after `--` (e.g. `-- npx -y @modelcontextprotocol/server-postgres`)",
+    )
+
     return parser
 
 
@@ -305,7 +347,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     explicit_wrapped_cmd: Optional[List[str]] = None
     parse_args_input = args_list
-    if args_list and args_list[0] == "run" and "--" in args_list:
+    if args_list and args_list[0] in ("run", "mcp-proxy") and "--" in args_list:
         sep_idx = args_list.index("--")
         parse_args_input = args_list[:sep_idx]
         explicit_wrapped_cmd = args_list[sep_idx + 1 :]
@@ -399,6 +441,46 @@ def main(argv: Optional[list[str]] = None) -> int:
             api_key=parsed.api_key,
             db_path=parsed.db_path,
         )
+
+    if parsed.command == "mcp-proxy":
+        from omnipush.mcp.guard_proxy import run_stdio_mcp_proxy
+        from omnipush.mcp.stdio_server import configure_stderr_only_logging
+
+        configure_stderr_only_logging(os.environ.get("OMNIPUSH_LOG_LEVEL", "WARNING"))
+
+        cmd_tokens = (
+            explicit_wrapped_cmd
+            if explicit_wrapped_cmd is not None
+            else list(parsed.upstream_command or [])
+        )
+        if cmd_tokens and cmd_tokens[0] == "--":
+            cmd_tokens = cmd_tokens[1:]
+
+        if not parsed.upstream_id and not cmd_tokens:
+            _safe_print(
+                "[OmniPush CLI Error] 请指定 `--upstream <upstream_id>` 或在 `--` 后指定上游 MCP 命令，"
+                "例如: python -m omnipush mcp-proxy -- npx -y @modelcontextprotocol/server-postgres",
+                stream=sys.stderr,
+            )
+            return 2
+
+        try:
+            asyncio.run(
+                run_stdio_mcp_proxy(
+                    upstream_id=parsed.upstream_id,
+                    command_tokens=cmd_tokens or None,
+                    db_path=parsed.db_path,
+                    timeout_seconds=parsed.timeout,
+                    profile=parsed.profile,
+                )
+            )
+            return 0
+        except KeyError as exc:
+            _safe_print(f"[OmniPush MCP Proxy Error] {exc}", stream=sys.stderr)
+            return 1
+        except ValueError as exc:
+            _safe_print(f"[OmniPush MCP Proxy Error] {exc}", stream=sys.stderr)
+            return 2
 
     parser.print_help()
     return 0

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 from typing import Any, Dict, Optional, Set, Tuple, Union
 
@@ -37,6 +38,7 @@ INTERNAL_EXEMPT_SOURCES: frozenset[str] = frozenset(
         "dnd_flush",
         "channel_test",
         "channel_test_draft",
+        "runbook_report",
     }
 )
 
@@ -58,10 +60,14 @@ class AgentOrchestrator:
         engine: Optional[OmniPushEngine] = None,
         http_client: Optional[httpx.AsyncClient] = None,
         attach_to_engine: bool = True,
+        approval_manager: Optional[Any] = None,
+        runbook_executor: Optional[Any] = None,
     ) -> None:
         self.engine = engine
         self.storage = storage if storage is not None else (engine.storage if engine else None)
         self.http_client = http_client
+        self.approval_manager = approval_manager
+        self.runbook_executor = runbook_executor
         self._background_tasks: Set[asyncio.Task[Any]] = set()
         self._attached = False
 
@@ -294,6 +300,115 @@ class AgentOrchestrator:
                 followup_report = await self.engine.dispatch(followup_msg)
                 result.followup_message_id = followup_report.message_id
 
+            if (
+                cfg.agent_suggest_runbooks
+                and result.recommended_runbook_id
+                and self.storage is not None
+            ):
+                rb = self.storage.get_runbook(result.recommended_runbook_id)
+                if rb is not None and rb.enabled:
+                    reason_text = result.recommended_runbook_reason or "AI 诊断推荐该白名单自愈动作"
+                    if rb.require_approval and self.approval_manager is not None:
+                        desc_lines = [
+                            f"- **触发告警**: {msg.title} (`{msg.id}`)",
+                            f"- **推荐动作**: {rb.name} (`{rb.id}`)",
+                            f"- **动作说明**: {rb.description or '无'}",
+                            f"- **AI 推荐理由**: {reason_text}",
+                            f"- **执行类型**: `{rb.action_type}`",
+                        ]
+                        if rb.action_type == "exec_argv" and rb.exec_argv:
+                            desc_lines.append(
+                                f"- **白名单命令**: `{' '.join(rb.exec_argv)}`"
+                            )
+                        elif rb.action_type == "http_request" and rb.http_config.get("url"):
+                            desc_lines.append(
+                                f"- **白名单接口**: `{rb.http_config.get('method', 'POST')} {rb.http_config.get('url')}`"
+                            )
+                        if rb.verify_url:
+                            desc_lines.append(f"- **复测接口**: `{rb.verify_url}`")
+                        desc_lines.extend(
+                            [
+                                "",
+                                "### AI 诊断摘要",
+                                result.analysis[:1500],
+                            ]
+                        )
+
+                        create_kwargs: Dict[str, Any] = {
+                            "title": f"🛠️ AI 建议执行自愈动作：{rb.name}",
+                            "description": "\n".join(desc_lines),
+                            "options": ["approve_runbook", "ignore"],
+                            "requester": "ai_agent",
+                            "channels": msg.channels,
+                            "profile": msg.profile,
+                            "metadata": {
+                                "runbook_id": rb.id,
+                                "origin_message_id": msg.id,
+                                "reason": result.recommended_runbook_reason or "",
+                            },
+                        }
+                        try:
+                            sig = inspect.signature(self.approval_manager.create_approval)
+                            accepts_metadata = "metadata" in sig.parameters or any(
+                                p.kind == inspect.Parameter.VAR_KEYWORD
+                                for p in sig.parameters.values()
+                            )
+                        except (TypeError, ValueError):
+                            accepts_metadata = True
+                        if not accepts_metadata:
+                            create_kwargs.pop("metadata", None)
+
+                        try:
+                            apr_rec, _apr_url, _apr_rep = (
+                                await self.approval_manager.create_approval(**create_kwargs)
+                            )
+                            self.storage.add_agent_log(
+                                event_type="agent.runbook_suggested",
+                                summary=(
+                                    f"AI suggested whitelisted runbook '{rb.name}' ({rb.id}) "
+                                    f"and created approval '{apr_rec.id}'"
+                                ),
+                                message_id=msg.id,
+                                detail={
+                                    "runbook_id": rb.id,
+                                    "runbook_name": rb.name,
+                                    "reason": result.recommended_runbook_reason or "",
+                                    "require_approval": True,
+                                    "approval_id": apr_rec.id,
+                                },
+                            )
+                        except Exception as exc:  # pragma: no cover
+                            logger.warning(
+                                f"Failed to create runbook approval for '{rb.id}': {exc}"
+                            )
+                    elif not rb.require_approval:
+                        self.storage.add_agent_log(
+                            event_type="agent.runbook_suggested",
+                            summary=(
+                                f"AI suggested auto-executable runbook '{rb.name}' ({rb.id})"
+                            ),
+                            message_id=msg.id,
+                            detail={
+                                "runbook_id": rb.id,
+                                "runbook_name": rb.name,
+                                "reason": result.recommended_runbook_reason or "",
+                                "require_approval": False,
+                                "auto_executed": self.runbook_executor is not None,
+                            },
+                        )
+                        if self.runbook_executor is not None:
+                            try:
+                                await self.runbook_executor.execute(
+                                    rb.id,
+                                    triggered_by="ai_agent_auto",
+                                    origin_message_id=msg.id,
+                                    push_report=True,
+                                )
+                            except Exception as exc:  # pragma: no cover
+                                logger.warning(
+                                    f"Auto-execution of runbook '{rb.id}' failed: {exc}"
+                                )
+
             if self.storage is not None:
                 self.storage.add_agent_log(
                     event_type="agent.completed",
@@ -305,6 +420,7 @@ class AgentOrchestrator:
                         "latency_ms": result.latency_ms,
                         "tool_calls_count": len(result.tool_calls),
                         "followup_message_id": result.followup_message_id,
+                        "recommended_runbook_id": result.recommended_runbook_id,
                     },
                 )
 

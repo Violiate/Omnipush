@@ -25,7 +25,7 @@ from omnipush.storage import OmniPushStorage
 
 MAX_LOG_READ_BYTES = 16 * 1024  # 16 KB tail cap
 
-BLOCKED_METADATA_HOSTS: frozenset[str] = frozenset(
+_ALWAYS_BLOCKED_METADATA_HOSTS: frozenset[str] = frozenset(
     {
         "169.254.169.254",
         "100.100.100.200",
@@ -34,35 +34,75 @@ BLOCKED_METADATA_HOSTS: frozenset[str] = frozenset(
         "metadata.google.internal",
         "metadata.goog",
         "metadata.azure.com",
-        "localhost",
-        "localhost.localdomain",
         "0.0.0.0",
     }
 )
 
+_LOOPBACK_HOSTS: frozenset[str] = frozenset(
+    {
+        "localhost",
+        "localhost.localdomain",
+    }
+)
+
+BLOCKED_METADATA_HOSTS: frozenset[str] = (
+    _ALWAYS_BLOCKED_METADATA_HOSTS | _LOOPBACK_HOSTS
+)
+
 _CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
 _AWS_V6_METADATA_NET = ipaddress.ip_network("fd00:ec2::/32")
+_THIS_V4_NETWORK = ipaddress.ip_network("0.0.0.0/8")
+_RFC1918_NETWORKS: tuple[ipaddress.IPv4Network, ...] = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+)
+_ULA_V6_NETWORK = ipaddress.ip_network("fc00::/7")
 
 
 def _is_blocked_ip(
-    addr: Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
+    addr: Union[ipaddress.IPv4Address, ipaddress.IPv6Address],
+    allow_lan: bool = False,
 ) -> Tuple[bool, str]:
-    """Return `(is_blocked, reason)` for cloud metadata, loopback, link-local, or private IPs."""
+    """
+    Return `(is_blocked, reason)` for cloud metadata, loopback, link-local, or private IPs.
+    When `allow_lan=True`, RFC1918 / IPv6 ULA private LAN ranges and loopback (`127.0.0.0/8`, `::1`)
+    are permitted, while cloud metadata (`169.254.169.254`, `100.64.0.0/10`, `fd00:ec2::/32`),
+    link-local, multicast, unspecified, and reserved ranges remain strictly blocked.
+    """
     if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
-        return _is_blocked_ip(addr.ipv4_mapped)
+        return _is_blocked_ip(addr.ipv4_mapped, allow_lan=allow_lan)
 
     if addr.is_link_local:
         return True, f"Link-local / cloud metadata IP '{addr}' is forbidden."
-    if addr.is_loopback:
-        return True, f"Loopback IP '{addr}' is forbidden."
-    if addr.is_private:
-        return True, f"Private internal network IP '{addr}' is forbidden."
-    if addr.is_multicast or addr.is_unspecified or addr.is_reserved:
-        return True, f"Reserved/non-routable IP '{addr}' is forbidden."
     if isinstance(addr, ipaddress.IPv4Address) and addr in _CGNAT_NETWORK:
         return True, f"Carrier-grade NAT / cloud metadata IP '{addr}' is forbidden."
     if isinstance(addr, ipaddress.IPv6Address) and addr in _AWS_V6_METADATA_NET:
         return True, f"Cloud metadata IPv6 '{addr}' is forbidden."
+    if (
+        addr.is_multicast
+        or addr.is_unspecified
+        or (isinstance(addr, ipaddress.IPv4Address) and addr in _THIS_V4_NETWORK)
+    ):
+        return True, f"Reserved/non-routable IP '{addr}' is forbidden."
+
+    if addr.is_loopback:
+        if allow_lan:
+            return False, ""
+        return True, f"Loopback IP '{addr}' is forbidden."
+
+    if addr.is_reserved:
+        return True, f"Reserved/non-routable IP '{addr}' is forbidden."
+
+    if addr.is_private:
+        if allow_lan:
+            if isinstance(addr, ipaddress.IPv4Address) and any(
+                addr in net for net in _RFC1918_NETWORKS
+            ):
+                return False, ""
+            if isinstance(addr, ipaddress.IPv6Address) and addr in _ULA_V6_NETWORK:
+                return False, ""
+        return True, f"Private internal network IP '{addr}' is forbidden."
 
     return False, ""
 
@@ -90,10 +130,13 @@ def _try_parse_ip_literal(host: str) -> Optional[Union[ipaddress.IPv4Address, ip
 async def validate_safe_probe_url(
     url: str,
     resolve_dns: bool = True,
+    allow_lan: bool = False,
 ) -> Tuple[bool, str]:
     """
     Validate that `url` uses `http://` or `https://` and does NOT target cloud metadata
     (`169.254.169.254`, `metadata.google.internal`, `100.100.100.200`, etc.) or private internal subnets.
+    When `allow_lan=True`, opt-in private RFC1918 LAN and loopback addresses are permitted while
+    all cloud metadata, link-local, CGNAT, multicast, unspecified, and reserved targets remain blocked.
     """
     raw = str(url or "").strip()
     if not raw:
@@ -113,15 +156,19 @@ async def validate_safe_probe_url(
         return False, "URL is missing a valid hostname."
 
     if (
-        hostname in BLOCKED_METADATA_HOSTS
-        or hostname.endswith(".localhost")
+        hostname in _ALWAYS_BLOCKED_METADATA_HOSTS
         or hostname.endswith(".google.internal")
+    ):
+        return False, f"Security policy blocked sensitive/metadata host: '{hostname}'."
+
+    if not allow_lan and (
+        hostname in _LOOPBACK_HOSTS or hostname.endswith(".localhost")
     ):
         return False, f"Security policy blocked sensitive/metadata host: '{hostname}'."
 
     ip_obj = _try_parse_ip_literal(hostname)
     if ip_obj is not None:
-        blocked, reason = _is_blocked_ip(ip_obj)
+        blocked, reason = _is_blocked_ip(ip_obj, allow_lan=allow_lan)
         if blocked:
             return False, f"Security policy blocked target IP: {reason}"
         return True, ""
@@ -144,7 +191,7 @@ async def validate_safe_probe_url(
                 resolved_ip = ipaddress.ip_address(resolved_ip_str)
             except ValueError:
                 continue
-            blocked, reason = _is_blocked_ip(resolved_ip)
+            blocked, reason = _is_blocked_ip(resolved_ip, allow_lan=allow_lan)
             if blocked:
                 return (
                     False,

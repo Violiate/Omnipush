@@ -663,7 +663,7 @@ class TestStage3MCPTransportsAndHumanApproval(_Stage3TestBase):
         )
         self.assertEqual(notif_resp.status_code, 202)
 
-        # 3) tools/list -> all 6 tools present
+        # 3) tools/list -> all 7 tools present (Stage 3 6 tools + Stage 8 ask_human_input)
         tools_resp = await self.local_client.post(
             "/mcp",
             json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
@@ -674,6 +674,7 @@ class TestStage3MCPTransportsAndHumanApproval(_Stage3TestBase):
             {
                 "send_notification",
                 "ask_human_decision",
+                "ask_human_input",
                 "list_push_channels",
                 "get_recent_notifications",
                 "flush_dnd_digest",
@@ -1071,7 +1072,7 @@ class TestStage3MCPTransportsAndHumanApproval(_Stage3TestBase):
         self.assertEqual(
             parsed_by_id[1]["result"]["serverInfo"]["name"], "omnipush-mcp"
         )
-        self.assertEqual(len(parsed_by_id[2]["result"]["tools"]), 6)
+        self.assertEqual(len(parsed_by_id[2]["result"]["tools"]), 7)
         ch_tool_out = json.loads(parsed_by_id[3]["result"]["content"][0]["text"])
         self.assertEqual(ch_tool_out["channels_count"], 1)
         self.assertEqual(ch_tool_out["channels"][0]["config"]["secret"], SECRET_MASK)

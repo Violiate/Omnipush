@@ -6,12 +6,13 @@ import logging
 import sys
 import urllib.parse
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, AsyncIterator, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, AsyncIterator, Dict, List, Literal, Optional, Tuple, Union
 
-from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Query, Request, Response, WebSocket, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 try:
@@ -24,21 +25,38 @@ from omnipush.agent import AgentOrchestrator
 from omnipush.backup import BackupManager
 from omnipush.channels import get_channel_plugin, list_channel_specs, resolve_channel_type
 from omnipush.engine import OmniPushEngine
+from omnipush.escalation import EscalationManager, render_ack_html
+from omnipush.inboxes import InboxManager
+from omnipush.media import MediaManager
 from omnipush.rules import MessageRule, RuleManager
+from omnipush.runbooks import RunbookExecutor
 from omnipush.server.remote_bridge import RemoteAccessBridge
+from omnipush.topics import TopicManager, render_subscribe_html, render_unsubscribe_html
 from omnipush.watchdog import WatchdogItem, WatchdogManager
+from omnipush.watchers import WatcherManager
 
 if TYPE_CHECKING:
+    from omnipush.mcp.guard_proxy import MCPGuardManager
     from omnipush.mcp.protocol import OmniPushMCPServer
 from omnipush.models import (
+    AppToken,
+    ApprovalInputField,
     ChannelDeliveryResult,
     ChannelInstance,
     ChannelSpec,
+    EscalationRecord,
+    MCPGuardRule,
+    MCPUpstreamConfig,
+    MediaAttachment,
     MessageFormat,
     MessageLevel,
     PushDispatchReport,
     PushMessage,
     RoutingProfile,
+    RunbookItem,
+    TopicItem,
+    TopicSubscriber,
+    WatcherItem,
     utc_now_iso,
 )
 from omnipush.server.approvals import (
@@ -50,7 +68,10 @@ from omnipush.server.approvals import (
     render_approval_not_found_html,
 )
 from omnipush.server.auth import (
+    SECRET_MASK,
     apply_settings_update,
+    mask_app_token,
+    mask_app_token_value,
     mask_channel_instance,
     mask_settings_dict,
     parse_token_and_target,
@@ -90,6 +111,9 @@ class PushAPIRequest(BaseModel):
     tags: List[str] = Field(default_factory=list)
     channels: Optional[List[str]] = None
     profile: Optional[str] = None
+    attachments: List[MediaAttachment] = Field(default_factory=list)
+    topic: Optional[str] = None
+    require_ack: bool = False
     analyze: bool = False
     extra: Dict[str, Any] = Field(default_factory=dict)
     source: str = "rest_api"
@@ -106,6 +130,15 @@ class PushAPIRequest(BaseModel):
                 patched["channels"] = _parse_csv_list(patched["channels"])
             if isinstance(patched.get("tags"), str):
                 patched["tags"] = _parse_csv_list(patched["tags"]) or []
+            if isinstance(patched.get("attachments"), str):
+                raw_att = patched["attachments"].strip()
+                if raw_att.startswith("["):
+                    try:
+                        parsed_att = json.loads(raw_att)
+                        if isinstance(parsed_att, list):
+                            patched["attachments"] = parsed_att
+                    except json.JSONDecodeError:
+                        pass
             if not patched.get("source"):
                 patched["source"] = "rest_api"
             return patched
@@ -166,7 +199,11 @@ class ProfileCreateRequest(BaseModel):
     channel_ids: List[str] = Field(default_factory=list)
     failover_channel_ids: List[str] = Field(default_factory=list)
     dedup_window_seconds: int = Field(default=0, ge=0)
+    dedup_mode: Literal["smart", "exact"] = "smart"
     respect_dnd: bool = True
+    escalation_enabled: bool = False
+    escalation_ack_timeout_seconds: int = Field(default=180, ge=10)
+    escalation_channel_ids: List[str] = Field(default_factory=list)
     trigger_agent_on_levels: List[MessageLevel] = Field(
         default_factory=lambda: [MessageLevel.ERROR, MessageLevel.CRITICAL]
     )
@@ -179,7 +216,11 @@ class ProfileUpdateRequest(BaseModel):
     channel_ids: Optional[List[str]] = None
     failover_channel_ids: Optional[List[str]] = None
     dedup_window_seconds: Optional[int] = Field(default=None, ge=0)
+    dedup_mode: Optional[Literal["smart", "exact"]] = None
     respect_dnd: Optional[bool] = None
+    escalation_enabled: Optional[bool] = None
+    escalation_ack_timeout_seconds: Optional[int] = Field(default=None, ge=10)
+    escalation_channel_ids: Optional[List[str]] = None
     trigger_agent_on_levels: Optional[List[MessageLevel]] = None
 
 
@@ -203,6 +244,32 @@ class ApprovalCreateRequest(BaseModel):
     profile: Optional[str] = None
     wait: bool = False
     wait_timeout: float = Field(default=30.0, gt=0.0, le=600.0)
+    input_fields: List[ApprovalInputField] = Field(default_factory=list)
+    attachment_tokens: List[str] = Field(default_factory=list)
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AppTokenCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: Optional[str] = None
+    name: str
+    enabled: bool = True
+    default_profile: Optional[str] = None
+    allowed_channels: List[str] = Field(default_factory=list)
+    allowed_topics: List[str] = Field(default_factory=list)
+    rate_limit_per_minute: int = Field(default=60, ge=0)
+
+
+class AppTokenUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: Optional[str] = None
+    enabled: Optional[bool] = None
+    default_profile: Optional[str] = None
+    allowed_channels: Optional[List[str]] = None
+    allowed_topics: Optional[List[str]] = None
+    rate_limit_per_minute: Optional[int] = Field(default=None, ge=0)
 
 
 class AgentAnalyzeRequest(BaseModel):
@@ -218,10 +285,181 @@ class AgentAnalyzeRequest(BaseModel):
     push_followup: bool = False
 
 
-async def _extract_decision_fields(request: Request) -> Tuple[str, Optional[str]]:
-    """Extract `(decision, comment)` from either JSON body or HTML form submission."""
+def _is_sensitive_mcp_key(key: str) -> bool:
+    """Identify secret keys inside MCP upstream `env` / `http_headers` mappings."""
+    kl = str(key or "").strip().lower()
+    if not kl:
+        return False
+    if kl.endswith(("_key", "-key", "_secret", "-secret", "_token", "-token", "_password", "-password")):
+        return True
+    return any(
+        marker in kl
+        for marker in (
+            "secret",
+            "token",
+            "password",
+            "passwd",
+            "api_key",
+            "apikey",
+            "api-key",
+            "auth",
+            "credential",
+            "private_key",
+            "cookie",
+            "dsn",
+        )
+    )
+
+
+def _mask_mcp_mapping(
+    mapping: Optional[Dict[str, str]], reveal_secrets: bool = False
+) -> Dict[str, str]:
+    if not mapping:
+        return {}
+    if reveal_secrets:
+        return dict(mapping)
+    out: Dict[str, str] = {}
+    for k, v in mapping.items():
+        if _is_sensitive_mcp_key(k) and v not in (None, ""):
+            out[k] = SECRET_MASK
+        else:
+            out[k] = v
+    return out
+
+
+def _restore_masked_mcp_mapping(
+    incoming: Optional[Dict[str, Any]], existing: Optional[Dict[str, str]]
+) -> Dict[str, str]:
+    """Restore any entry submitted as `SECRET_MASK` from `existing`."""
+    if not isinstance(incoming, dict):
+        return dict(existing or {})
+    prev = existing or {}
+    merged: Dict[str, str] = {}
+    for k, v in incoming.items():
+        key_str = str(k)
+        if v == SECRET_MASK and key_str in prev:
+            merged[key_str] = str(prev[key_str])
+        elif v is not None:
+            merged[key_str] = str(v)
+    return merged
+
+
+def _mask_mcp_upstream(
+    upstream: MCPUpstreamConfig, reveal_secrets: bool = False
+) -> MCPUpstreamConfig:
+    if reveal_secrets:
+        return upstream
+    return upstream.model_copy(
+        update={
+            "env": _mask_mcp_mapping(upstream.env, reveal_secrets=False),
+            "http_headers": _mask_mcp_mapping(
+                upstream.http_headers, reveal_secrets=False
+            ),
+        }
+    )
+
+
+def _assemble_subscriber_config(
+    data: Dict[str, Any], channel_type: str
+) -> Dict[str, Any]:
+    """Assemble subscriber channel config from nested `config` dict and/or flat form/JSON keys."""
+    meta_keys = {"subscriber_name", "channel_type", "invite_code", "config"}
+    cfg: Dict[str, Any] = {}
+
+    raw_cfg = data.get("config")
+    if isinstance(raw_cfg, dict):
+        cfg.update(raw_cfg)
+    elif isinstance(raw_cfg, str) and raw_cfg.strip().startswith("{"):
+        try:
+            parsed = json.loads(raw_cfg)
+            if isinstance(parsed, dict):
+                cfg.update(parsed)
+        except json.JSONDecodeError:
+            pass
+
+    for k, v in data.items():
+        if k in meta_keys or k in cfg or v is None:
+            continue
+        if isinstance(v, str):
+            stripped = v.strip()
+            if stripped == "":
+                continue
+            cfg[k] = stripped
+        else:
+            cfg[k] = v
+
+    canonical = (
+        resolve_channel_type(channel_type) or str(channel_type or "").strip().lower()
+    )
+    if canonical in ("bark", "wecom_webhook"):
+        if "token" not in cfg and cfg.get("key"):
+            cfg["token"] = cfg["key"]
+    elif canonical in ("feishu", "dingtalk"):
+        if "token" not in cfg and cfg.get("webhook_url"):
+            cfg["token"] = cfg["webhook_url"]
+    elif canonical == "custom_webhook":
+        if "url" not in cfg and cfg.get("webhook_url"):
+            cfg["url"] = cfg["webhook_url"]
+    elif canonical == "smtp":
+        alias_map = {
+            "smtp_host": "host",
+            "mail_host": "host",
+            "smtp_port": "port",
+            "mail_port": "port",
+            "smtp_user": "user",
+            "mail_user": "user",
+            "smtp_password": "password",
+            "mail_pass": "password",
+            "to_addrs": "receivers",
+        }
+        for alias, target_key in alias_map.items():
+            if target_key not in cfg and alias in cfg and cfg[alias] not in (None, ""):
+                cfg[target_key] = cfg[alias]
+        if "port" in cfg and isinstance(cfg["port"], str) and cfg["port"].isdigit():
+            cfg["port"] = int(cfg["port"])
+
+    return cfg
+
+
+def _mask_subscriber_config(
+    channel_type: str, config: Dict[str, Any], reveal_secrets: bool = False
+) -> Dict[str, Any]:
+    if reveal_secrets or not config:
+        return dict(config or {})
+    dummy = ChannelInstance(
+        id="sub_mask_tmp", channel_type=channel_type, config=dict(config)
+    )
+    masked = dict(mask_channel_instance(dummy, reveal_secrets=False).config)
+    for k, v in list(masked.items()):
+        kl = str(k).strip().lower()
+        if v not in (None, "") and (
+            kl
+            in (
+                "token",
+                "secret",
+                "password",
+                "passwd",
+                "mail_pass",
+                "smtp_password",
+                "key",
+                "api_key",
+                "access_token",
+                "bot_token",
+            )
+            or kl.endswith(("_secret", "_password", "_token", "_api_key"))
+        ):
+            masked[k] = SECRET_MASK
+    return masked
+
+
+async def _extract_decision_fields(
+    request: Request,
+) -> Tuple[str, Optional[str], Optional[Dict[str, Any]]]:
+    """Extract `(decision, comment, input_values)` from either JSON body or HTML form submission."""
     content_type = request.headers.get("content-type", "").lower()
     data: Dict[str, Any] = {}
+    extracted_inputs: Dict[str, Any] = {}
+    has_explicit_inputs = False
 
     if "application/json" in content_type:
         try:
@@ -233,12 +471,28 @@ async def _extract_decision_fields(request: Request) -> Tuple[str, Optional[str]
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Invalid JSON payload: {exc}",
             ) from exc
-    elif "multipart/form-data" in content_type or "application/x-www-form-urlencoded" in content_type:
+    elif (
+        "multipart/form-data" in content_type
+        or "application/x-www-form-urlencoded" in content_type
+    ):
         form = await request.form()
         data = {
             "decision": form.get("decision"),
             "comment": form.get("comment"),
         }
+        raw_iv = form.get("input_values")
+        if isinstance(raw_iv, str) and raw_iv.strip().startswith("{"):
+            try:
+                parsed_iv = json.loads(raw_iv)
+                if isinstance(parsed_iv, dict):
+                    extracted_inputs.update(parsed_iv)
+                    has_explicit_inputs = True
+            except json.JSONDecodeError:
+                pass
+        for k, v in form.items():
+            if k != "input_values" and k.startswith("input_") and len(k) > 6 and isinstance(v, str):
+                extracted_inputs[k[6:]] = v.strip()
+                has_explicit_inputs = True
     else:
         raw_bytes = await request.body()
         if raw_bytes:
@@ -257,6 +511,27 @@ async def _extract_decision_fields(request: Request) -> Tuple[str, Optional[str]
                         "decision": (qs.get("decision") or [""])[0],
                         "comment": (qs.get("comment") or [None])[0],
                     }
+                    raw_iv_list = qs.get("input_values")
+                    if raw_iv_list and raw_iv_list[0].strip().startswith("{"):
+                        try:
+                            parsed_iv = json.loads(raw_iv_list[0])
+                            if isinstance(parsed_iv, dict):
+                                extracted_inputs.update(parsed_iv)
+                                has_explicit_inputs = True
+                        except json.JSONDecodeError:
+                            pass
+                    for k, vals in qs.items():
+                        if k != "input_values" and k.startswith("input_") and len(k) > 6 and vals:
+                            extracted_inputs[k[6:]] = str(vals[0]).strip()
+                            has_explicit_inputs = True
+
+    if isinstance(data.get("input_values"), dict):
+        extracted_inputs.update(data["input_values"])
+        has_explicit_inputs = True
+    for k, v in data.items():
+        if k != "input_values" and k.startswith("input_") and len(k) > 6:
+            extracted_inputs[k[6:]] = v.strip() if isinstance(v, str) else v
+            has_explicit_inputs = True
 
     decision = str(data.get("decision") or "").strip()
     if not decision:
@@ -271,7 +546,10 @@ async def _extract_decision_fields(request: Request) -> Tuple[str, Optional[str]
         if raw_comment is not None and str(raw_comment).strip()
         else None
     )
-    return decision, comment
+    input_values: Optional[Dict[str, Any]] = (
+        extracted_inputs if has_explicit_inputs else None
+    )
+    return decision, comment, input_values
 
 
 # ---------------------------------------------------------------------------
@@ -325,14 +603,54 @@ def create_app(
         resolved_engine = OmniPushEngine(storage=resolved_storage)
 
     from omnipush.mcp import OmniPushMCPServer, mount_mcp_routes
+    from omnipush.mcp.guard_proxy import MCPGuardManager
+
+    resolved_media = MediaManager(storage=resolved_storage)
+    resolved_engine.media_manager = resolved_media
+
+    resolved_escalation = EscalationManager(
+        storage=resolved_storage,
+        engine=resolved_engine,
+    )
+    resolved_engine.escalation_manager = resolved_escalation
+
+    resolved_topics = TopicManager(
+        storage=resolved_storage,
+        engine=resolved_engine,
+    )
+    resolved_engine.topic_manager = resolved_topics
 
     resolved_approvals = approval_manager or ApprovalManager(
         storage=resolved_storage,
         engine=resolved_engine,
     )
-    resolved_orchestrator = agent_orchestrator or AgentOrchestrator(
+    resolved_runbooks = RunbookExecutor(
         storage=resolved_storage,
         engine=resolved_engine,
+        approval_manager=resolved_approvals,
+    )
+    if agent_orchestrator is not None:
+        resolved_orchestrator = agent_orchestrator
+        if getattr(resolved_orchestrator, "approval_manager", None) is None:
+            resolved_orchestrator.approval_manager = resolved_approvals
+        if getattr(resolved_orchestrator, "runbook_executor", None) is None:
+            resolved_orchestrator.runbook_executor = resolved_runbooks
+    else:
+        resolved_orchestrator = AgentOrchestrator(
+            storage=resolved_storage,
+            engine=resolved_engine,
+            approval_manager=resolved_approvals,
+            runbook_executor=resolved_runbooks,
+        )
+
+    resolved_watchers = WatcherManager(
+        storage=resolved_storage,
+        engine=resolved_engine,
+        agent_orchestrator=resolved_orchestrator,
+    )
+    resolved_mcp_guard = MCPGuardManager(
+        storage=resolved_storage,
+        approval_manager=resolved_approvals,
     )
     resolved_mcp = mcp_server or OmniPushMCPServer(
         storage=resolved_storage,
@@ -357,6 +675,16 @@ def create_app(
         engine=resolved_engine,
         approval_manager=resolved_approvals,
     )
+    resolved_remote_bridge.attach_managers(
+        runbook_executor=resolved_runbooks,
+        watchdog_manager=resolved_watchdogs,
+        watcher_manager=resolved_watchers,
+    )
+    resolved_inboxes = InboxManager(
+        storage=resolved_storage,
+        engine=resolved_engine,
+        agent_orchestrator=resolved_orchestrator,
+    )
     sse_hub = SSEEventHub(engine=resolved_engine)
 
     @asynccontextmanager
@@ -364,11 +692,19 @@ def create_app(
         logger.debug("OmniPush FastAPI gateway starting up...")
         resolved_watchdogs.start(poll_interval_seconds=15.0)
         resolved_remote_bridge.start()
+        resolved_escalation.start()
+        resolved_watchers.start()
+        resolved_inboxes.start()
         try:
             yield
         finally:
+            await resolved_inboxes.shutdown()
             await resolved_remote_bridge.shutdown()
+            await resolved_watchers.shutdown()
+            await resolved_escalation.shutdown()
             await resolved_watchdogs.shutdown()
+            await resolved_runbooks.shutdown()
+            await resolved_mcp_guard.shutdown()
             await resolved_orchestrator.shutdown()
             mcp_hub = getattr(app_instance.state, "mcp_sse_hub", None)
             if mcp_hub is not None:
@@ -399,18 +735,25 @@ def create_app(
 
     app.state.storage = resolved_storage
     app.state.engine = resolved_engine
+    app.state.media_manager = resolved_media
+    app.state.escalation_manager = resolved_escalation
+    app.state.topic_manager = resolved_topics
     app.state.approval_manager = resolved_approvals
+    app.state.runbook_executor = resolved_runbooks
     app.state.agent_orchestrator = resolved_orchestrator
+    app.state.watcher_manager = resolved_watchers
+    app.state.mcp_guard_manager = resolved_mcp_guard
     app.state.mcp_server = resolved_mcp
     app.state.rule_manager = resolved_rules
     app.state.watchdog_manager = resolved_watchdogs
     app.state.backup_manager = resolved_backup
     app.state.remote_bridge = resolved_remote_bridge
+    app.state.inbox_manager = resolved_inboxes
     app.state.sse_hub = sse_hub
     app.state.owns_storage = owns_storage
 
     # ------------------------------------------------------------------
-    # 1. Public Endpoints (Health Probe & Mobile Token Approval Pages)
+    # 1. Public Endpoints (Health Probe, Media, Ack, Topics, Mobile Approvals, OneBot WS)
     # ------------------------------------------------------------------
 
     @app.get("/api/v1/health", tags=["system"])
@@ -420,6 +763,246 @@ def create_app(
             "version": __version__,
             "service": "omnipush",
         }
+
+    @app.get("/media/{token}", tags=["media-public"])
+    async def public_media_preview(token: str, request: Request) -> Response:
+        mm: MediaManager = request.app.state.media_manager
+        located = mm.get_media_file(token)
+        if located is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Media not found or expired.",
+            )
+        file_path, filename, mime_type = located
+        try:
+            content = file_path.read_bytes()
+        except OSError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Media file is unavailable.",
+            ) from exc
+
+        ascii_name = (
+            filename.encode("ascii", "ignore")
+            .decode("ascii")
+            .replace('"', "")
+            .replace("\\", "")
+            .strip()
+            or "attachment"
+        )
+        utf8_name = urllib.parse.quote(filename, safe="")
+        content_disp = f'inline; filename="{ascii_name}"; filename*=UTF-8\'\'{utf8_name}'
+        return Response(
+            content=content,
+            media_type=mime_type or "application/octet-stream",
+            headers={
+                "Content-Disposition": content_disp,
+                "Cache-Control": "private, max-age=3600",
+            },
+        )
+
+    @app.get("/ack/{token}", response_class=HTMLResponse, tags=["escalations-public"])
+    async def public_escalation_ack_page(token: str, request: Request) -> HTMLResponse:
+        em: EscalationManager = request.app.state.escalation_manager
+        rec = em.get_escalation_by_token(token)
+        return HTMLResponse(
+            content=render_ack_html(rec),
+            status_code=status.HTTP_200_OK if rec is not None else status.HTTP_404_NOT_FOUND,
+        )
+
+    @app.post("/ack/{token}", tags=["escalations-public"])
+    async def public_escalation_ack_submit(token: str, request: Request) -> Response:
+        em: EscalationManager = request.app.state.escalation_manager
+        accept = request.headers.get("accept", "").lower()
+        wants_json = "application/json" in accept and "text/html" not in accept
+
+        updated = em.ack_by_token(token)
+        if updated is None:
+            if wants_json:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Escalation token not found.",
+                )
+            return HTMLResponse(
+                content=render_ack_html(None),
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        if wants_json:
+            return JSONResponse(
+                content={"ok": True, "escalation": updated.model_dump(mode="json")},
+                status_code=status.HTTP_200_OK,
+            )
+        return HTMLResponse(
+            content=render_ack_html(updated, just_acked=True),
+            status_code=status.HTTP_200_OK,
+        )
+
+    @app.get("/subscribe/{slug}", response_class=HTMLResponse, tags=["topics-public"])
+    async def public_topic_subscribe_page(slug: str, request: Request) -> HTMLResponse:
+        tm: TopicManager = request.app.state.topic_manager
+        topic = tm.get_topic(slug)
+        if topic is None or not topic.enabled or not topic.allow_public_subscribe:
+            return HTMLResponse(
+                content=render_subscribe_html(None),
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        return HTMLResponse(
+            content=render_subscribe_html(topic),
+            status_code=status.HTTP_200_OK,
+        )
+
+    @app.post("/subscribe/{slug}", tags=["topics-public"])
+    async def public_topic_subscribe_submit(slug: str, request: Request) -> Response:
+        tm: TopicManager = request.app.state.topic_manager
+        content_type = request.headers.get("content-type", "").lower()
+        accept = request.headers.get("accept", "").lower()
+        is_json_body = "application/json" in content_type
+        wants_json = is_json_body or (
+            "application/json" in accept and "text/html" not in accept
+        )
+
+        data: Dict[str, Any] = {}
+        if is_json_body:
+            try:
+                parsed = await request.json()
+                if isinstance(parsed, dict):
+                    data = parsed
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Invalid JSON payload: {exc}",
+                ) from exc
+        elif (
+            "multipart/form-data" in content_type
+            or "application/x-www-form-urlencoded" in content_type
+        ):
+            form = await request.form()
+            for k, v in form.items():
+                if isinstance(v, str):
+                    data[k] = v
+        else:
+            raw_bytes = await request.body()
+            if raw_bytes:
+                raw_text = raw_bytes.decode("utf-8", errors="replace").strip()
+                if raw_text.startswith("{"):
+                    try:
+                        parsed = json.loads(raw_text)
+                        if isinstance(parsed, dict):
+                            data = parsed
+                            wants_json = True
+                    except json.JSONDecodeError:
+                        pass
+                if not data:
+                    qs = urllib.parse.parse_qs(raw_text, keep_blank_values=True)
+                    for k, vals in qs.items():
+                        data[k] = vals[0] if len(vals) == 1 else vals
+
+        subscriber_name = str(data.get("subscriber_name") or "").strip()
+        channel_type = str(data.get("channel_type") or "").strip()
+        raw_invite = data.get("invite_code")
+        invite_code = (
+            str(raw_invite).strip()
+            if raw_invite is not None and str(raw_invite).strip()
+            else None
+        )
+        config = _assemble_subscriber_config(data, channel_type)
+
+        topic = tm.get_topic(slug)
+        try:
+            sub = tm.subscribe(
+                slug,
+                channel_type=channel_type,
+                config=config,
+                subscriber_name=subscriber_name,
+                invite_code=invite_code,
+                require_public=True,
+            )
+        except KeyError as exc:
+            if wants_json:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+                ) from exc
+            return HTMLResponse(
+                content=render_subscribe_html(None),
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        except PermissionError as exc:
+            if wants_json:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+                ) from exc
+            return HTMLResponse(
+                content=render_subscribe_html(topic, error_msg=str(exc)),
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+        except ValueError as exc:
+            if wants_json:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+                ) from exc
+            return HTMLResponse(
+                content=render_subscribe_html(topic, error_msg=str(exc)),
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        req_base = str(request.base_url).rstrip("/")
+        base_url = tm.resolve_base_url(req_base)
+        unsub_url = f"{base_url}/unsubscribe/{sub.unsubscribe_token}"
+
+        if wants_json:
+            return JSONResponse(
+                content={
+                    "ok": True,
+                    "subscriber": sub.model_dump(mode="json"),
+                    "unsubscribe_url": unsub_url,
+                    "unsubscribe_token": sub.unsubscribe_token,
+                },
+                status_code=status.HTTP_200_OK,
+            )
+        return HTMLResponse(
+            content=render_subscribe_html(
+                topic,
+                success_msg="订阅成功！您已加入本主题的推送接收列表。",
+                unsub_url=unsub_url,
+            ),
+            status_code=status.HTTP_200_OK,
+        )
+
+    @app.api_route(
+        "/unsubscribe/{token}",
+        methods=["GET", "POST"],
+        tags=["topics-public"],
+    )
+    async def public_topic_unsubscribe(token: str, request: Request) -> Response:
+        tm: TopicManager = request.app.state.topic_manager
+        sub = tm.unsubscribe_by_token(token)
+        accept = request.headers.get("accept", "").lower()
+        wants_json = "application/json" in accept and "text/html" not in accept
+
+        if wants_json:
+            if sub is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Unsubscribe token not found or already unsubscribed.",
+                )
+            return JSONResponse(
+                content={
+                    "ok": True,
+                    "unsubscribed": True,
+                    "subscriber": sub.model_dump(mode="json"),
+                },
+                status_code=status.HTTP_200_OK,
+            )
+
+        return HTMLResponse(
+            content=render_unsubscribe_html(sub),
+            status_code=status.HTTP_200_OK if sub is not None else status.HTTP_404_NOT_FOUND,
+        )
+
+    @app.websocket("/api/v1/bridges/onebot/ws")
+    async def onebot_reverse_ws_endpoint(websocket: WebSocket) -> None:
+        await websocket.app.state.remote_bridge.onebot_ws.handle_reverse_ws(websocket)
 
     @app.api_route("/ping/{slug}", methods=["GET", "POST"], tags=["watchdogs-public"])
     async def public_watchdog_ping(
@@ -475,13 +1058,14 @@ def create_app(
     @app.post("/approve/{token}/decide", tags=["approvals-mobile"])
     async def mobile_approval_decide(token: str, request: Request) -> Dict[str, Any]:
         mgr: ApprovalManager = request.app.state.approval_manager
-        decision, comment = await _extract_decision_fields(request)
+        decision, comment, input_values = await _extract_decision_fields(request)
         try:
             updated = await mgr.decide(
                 identifier=token,
                 decision=decision,
                 comment=comment,
                 by_token=True,
+                input_values=input_values,
             )
         except ApprovalNotFoundError as exc:
             raise HTTPException(
@@ -534,10 +1118,44 @@ def create_app(
 
         rm: RuleManager = request.app.state.rule_manager
         wm: WatchdogManager = request.app.state.watchdog_manager
+        watcher_mgr: WatcherManager = request.app.state.watcher_manager
+        rb: RemoteAccessBridge = request.app.state.remote_bridge
+
         all_rules = rm.list_rules()
         all_watchdogs = wm.list_watchdogs()
         watchdogs_overdue_count = sum(
             1 for w in all_watchdogs if w.enabled and w.status == "overdue"
+        )
+
+        all_watchers = watcher_mgr.list_watchers(enabled_only=False)
+        watchers_count = len(all_watchers)
+        watchers_active_count = sum(1 for w in all_watchers if w.enabled)
+
+        bridges_online_count = 1 if rb.telegram_poller.is_running else 0
+        for br in rb._interactive_bridges.values():
+            if br.is_connected or br.is_running:
+                bridges_online_count += 1
+
+        today_utc_prefix = datetime.now(timezone.utc).date().isoformat()
+        dedup_suppressed_today = 0
+        try:
+            with st._lock:
+                conn = st._require_conn()
+                row = conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM push_history "
+                    "WHERE suppressed_by_dedup = 1 AND created_at LIKE ?",
+                    (f"{today_utc_prefix}%",),
+                ).fetchone()
+                dedup_suppressed_today = int(row["cnt"]) if row else 0
+        except Exception:
+            dedup_suppressed_today = 0
+
+        runbooks_count = len(st.list_runbooks(enabled_only=False))
+        topics_count = len(st.list_topics())
+        app_tokens_count = len(st.list_app_tokens())
+        mcp_upstreams_count = len(st.list_mcp_upstreams(enabled_only=False))
+        escalations_pending_count = len(
+            st.list_escalations(status="pending", limit=10000)
         )
 
         return {
@@ -555,6 +1173,15 @@ def create_app(
             "rules_enabled_count": sum(1 for r in all_rules if r.enabled),
             "watchdogs_count": len(all_watchdogs),
             "watchdogs_overdue_count": watchdogs_overdue_count,
+            "watchers_count": watchers_count,
+            "watchers_active_count": watchers_active_count,
+            "bridges_online_count": bridges_online_count,
+            "dedup_suppressed_today": dedup_suppressed_today,
+            "runbooks_count": runbooks_count,
+            "topics_count": topics_count,
+            "app_tokens_count": app_tokens_count,
+            "mcp_upstreams_count": mcp_upstreams_count,
+            "escalations_pending_count": escalations_pending_count,
         }
 
     # --- Push Dispatch Endpoints ---
@@ -638,6 +1265,84 @@ def create_app(
                     target, st
                 )
 
+        # Enforce scoped sub-application AppToken routing boundaries
+        app_token: Optional[AppToken] = getattr(request.state, "app_token", None)
+        if app_token is not None:
+            if (
+                not effective_profile
+                and not effective_channels
+                and not payload.topic
+                and app_token.default_profile
+            ):
+                effective_profile = app_token.default_profile
+
+            if app_token.allowed_channels:
+                allowed_ch_set = set(app_token.allowed_channels)
+                if effective_channels:
+                    disallowed = [
+                        sel for sel in effective_channels if sel not in allowed_ch_set
+                    ]
+                    if disallowed:
+                        raise HTTPException(
+                            status_code=status.HTTP_403_FORBIDDEN,
+                            detail=(
+                                f"App token '{app_token.name}' is not permitted to push to "
+                                f"channels: {disallowed}"
+                            ),
+                        )
+                elif not effective_profile and not payload.topic:
+                    effective_channels = list(app_token.allowed_channels)
+
+            if (
+                app_token.allowed_topics
+                and payload.topic
+                and payload.topic not in app_token.allowed_topics
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=(
+                        f"App token '{app_token.name}' is not permitted to push to "
+                        f"topic '{payload.topic}'."
+                    ),
+                )
+
+        # Strictly guard local_path attachments over REST even if caller spoofs `source`
+        if payload.attachments:
+            mm: MediaManager = request.app.state.media_manager
+            for att in payload.attachments:
+                if att.local_path:
+                    raw_lp = str(att.local_path).strip()
+                    if "\x00" in raw_lp:
+                        raise HTTPException(
+                            status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Invalid NUL byte in local_path",
+                        )
+                    permitted_dirs = mm._get_allowed_dirs(None)
+                    try:
+                        resolved_lp = Path(raw_lp).expanduser().resolve()
+                    except OSError as exc:
+                        raise HTTPException(
+                            status_code=status.HTTP_403_FORBIDDEN,
+                            detail=f"Access denied for local_path '{raw_lp}': {exc}",
+                        ) from exc
+                    if not permitted_dirs or not any(
+                        resolved_lp != d and resolved_lp.is_relative_to(d)
+                        for d in permitted_dirs
+                    ):
+                        raise HTTPException(
+                            status_code=status.HTTP_403_FORBIDDEN,
+                            detail=(
+                                f"Access denied for local_path '{raw_lp}': "
+                                "not in media_allowed_dirs"
+                            ),
+                        )
+
+        req_base = str(request.base_url).rstrip("/")
+        msg_extra = {
+            **payload.extra,
+            "_base_url": req_base,
+            "_trusted_local_media": False,
+        }
         msg = PushMessage(
             title=payload.title,
             content=payload.content,
@@ -647,11 +1352,30 @@ def create_app(
             tags=payload.tags,
             channels=effective_channels,
             profile=effective_profile,
-            extra=payload.extra,
+            attachments=payload.attachments,
+            topic=payload.topic,
+            require_ack=payload.require_ack,
+            extra=msg_extra,
             analyze=payload.analyze,
             source=payload.source or "rest_api",
         )
-        return await eng.dispatch(msg, adhoc_channels=payload.adhoc_channels)
+        try:
+            return await eng.dispatch(msg, adhoc_channels=payload.adhoc_channels)
+        except PermissionError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=str(exc),
+            ) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=str(exc),
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=str(exc),
+            ) from exc
 
     async def _handle_bark_get_push(
         request: Request,
@@ -1518,6 +2242,9 @@ def create_app(
             base_url=req_base,
             wait=payload.wait,
             wait_timeout=payload.wait_timeout,
+            input_fields=payload.input_fields,
+            attachment_tokens=payload.attachment_tokens,
+            metadata=payload.metadata,
         )
         return {
             **record.model_dump(mode="json"),
@@ -1564,13 +2291,14 @@ def create_app(
         approval_id: str, request: Request
     ) -> Dict[str, Any]:
         mgr: ApprovalManager = request.app.state.approval_manager
-        decision, comment = await _extract_decision_fields(request)
+        decision, comment, input_values = await _extract_decision_fields(request)
         try:
             updated = await mgr.decide(
                 identifier=approval_id,
                 decision=decision,
                 comment=comment,
                 by_token=False,
+                input_values=input_values,
             )
         except ApprovalNotFoundError as exc:
             raise HTTPException(
@@ -1750,6 +2478,13 @@ def create_app(
         except (ValidationError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         rb.telegram_poller.stop()
+        for br in rb._interactive_bridges.values():
+            br.stop()
+        closing_tasks = list(rb.telegram_poller._closing_tasks)
+        for br in rb._interactive_bridges.values():
+            closing_tasks.extend(br._closing_tasks)
+        if closing_tasks:
+            await asyncio.gather(*closing_tasks, return_exceptions=True)
         rb.start()
         return {"imported": True, "mode": mode, "counts": counts}
 
@@ -1809,6 +2544,879 @@ def create_app(
             "tunnel": tunnel_res,
             "status": rb.get_status(),
         }
+
+    # --- Stage 7: Multimodal Media, Storm Guard, Escalations, App Tokens, Topics ---
+
+    @protected.post("/api/v1/media/upload", tags=["media"])
+    async def upload_media_endpoint(request: Request) -> Dict[str, Any]:
+        mm: MediaManager = request.app.state.media_manager
+        mgr: ApprovalManager = request.app.state.approval_manager
+        content_type = request.headers.get("content-type", "").lower()
+
+        try:
+            if "multipart/form-data" in content_type:
+                form = await request.form()
+                upload = form.get("file")
+                if upload is None or not hasattr(upload, "read"):
+                    raise HTTPException(
+                        status_code=422,
+                        detail="Multipart field 'file' is required.",
+                    )
+                raw_bytes = await upload.read()
+                fname = str(
+                    form.get("filename")
+                    or getattr(upload, "filename", None)
+                    or "upload.bin"
+                )
+                mtype_raw = form.get("mime_type") or getattr(upload, "content_type", None)
+                mtype = str(mtype_raw).strip() if mtype_raw and str(mtype_raw).strip() else None
+                raw_ttl = form.get("ttl_hours")
+                ttl_val = int(raw_ttl) if raw_ttl not in (None, "") else None
+                meta = mm.save_bytes(
+                    raw_bytes, filename=fname, mime_type=mtype, ttl_hours=ttl_val
+                )
+            else:
+                try:
+                    data = await request.json()
+                except Exception as exc:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Invalid JSON payload: {exc}",
+                    ) from exc
+                if not isinstance(data, dict):
+                    raise HTTPException(
+                        status_code=422,
+                        detail="JSON payload must be an object.",
+                    )
+                b64_data = data.get("base64_data")
+                if not isinstance(b64_data, str) or not b64_data.strip():
+                    raise HTTPException(
+                        status_code=422,
+                        detail="Field 'base64_data' is required.",
+                    )
+                fname = str(data.get("filename") or "attachment.png")
+                mtype_raw = data.get("mime_type")
+                mtype = str(mtype_raw).strip() if mtype_raw and str(mtype_raw).strip() else None
+                raw_ttl = data.get("ttl_hours")
+                ttl_val = int(raw_ttl) if raw_ttl not in (None, "") else None
+                meta = mm.save_base64(
+                    b64_data, filename=fname, mime_type=mtype, ttl_hours=ttl_val
+                )
+        except HTTPException:
+            raise
+        except PermissionError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+            ) from exc
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        req_base = str(request.base_url).rstrip("/")
+        base_url = mgr.resolve_base_url(req_base)
+        token = meta["token"]
+        return {
+            "token": token,
+            "filename": meta["filename"],
+            "mime_type": meta["mime_type"],
+            "size_bytes": meta["size_bytes"],
+            "expires_at": meta["expires_at"],
+            "preview_url": f"{base_url}/media/{token}",
+        }
+
+    @protected.post("/api/v1/storm/flush", tags=["storm"])
+    async def flush_storm_buffer_endpoint(
+        request: Request,
+        payload: Optional[Dict[str, Any]] = Body(default=None),
+    ) -> Dict[str, Any]:
+        eng: OmniPushEngine = request.app.state.engine
+        source = (
+            str(payload.get("source")).strip()
+            if isinstance(payload, dict) and payload.get("source")
+            else None
+        )
+        report = await eng.flush_storm_buffer(source=source)
+        if report is None:
+            return {
+                "flushed": False,
+                "message_id": "",
+                "title": "告警风暴缓冲区为空",
+                "suppressed_by_dedup": False,
+                "dedup_count": 0,
+                "queued_by_dnd": False,
+                "storm_buffered": False,
+                "results": {},
+                "overall_success": True,
+                "agent_analysis": None,
+                "created_at": utc_now_iso(),
+            }
+        return {
+            "flushed": True,
+            **report.model_dump(mode="json"),
+        }
+
+    @protected.get("/api/v1/escalations", tags=["escalations"])
+    async def list_escalations_endpoint(
+        request: Request,
+        status_filter: Optional[str] = Query(default=None, alias="status"),
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> List[Dict[str, Any]]:
+        em: EscalationManager = request.app.state.escalation_manager
+        req_base = str(request.base_url).rstrip("/")
+        base_url = em.resolve_base_url(req_base)
+        records = em.list_escalations(status=status_filter, limit=limit)
+        return [
+            {
+                **r.model_dump(mode="json"),
+                "ack_url": f"{base_url}/ack/{r.token}",
+            }
+            for r in records
+        ]
+
+    @protected.post("/api/v1/escalations/{escalation_id}/ack", tags=["escalations"])
+    async def ack_escalation_by_id_endpoint(
+        escalation_id: str, request: Request
+    ) -> Dict[str, Any]:
+        em: EscalationManager = request.app.state.escalation_manager
+        updated = em.ack_by_id(escalation_id)
+        if updated is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Escalation '{escalation_id}' not found.",
+            )
+        req_base = str(request.base_url).rstrip("/")
+        base_url = em.resolve_base_url(req_base)
+        return {
+            **updated.model_dump(mode="json"),
+            "ok": True,
+            "ack_url": f"{base_url}/ack/{updated.token}",
+        }
+
+    @protected.get(
+        "/api/v1/app-tokens", response_model=List[AppToken], tags=["app-tokens"]
+    )
+    async def list_app_tokens_endpoint(
+        request: Request,
+        reveal_secrets: bool = Query(default=False),
+    ) -> List[AppToken]:
+        st: OmniPushStorage = request.app.state.storage
+        return [
+            mask_app_token(t, reveal_secret=reveal_secrets)
+            for t in st.list_app_tokens()
+        ]
+
+    @protected.post(
+        "/api/v1/app-tokens", response_model=AppToken, tags=["app-tokens"]
+    )
+    async def create_app_token_endpoint(
+        payload: AppTokenCreateRequest, request: Request
+    ) -> AppToken:
+        st: OmniPushStorage = request.app.state.storage
+        kwargs: Dict[str, Any] = {
+            "name": payload.name,
+            "enabled": payload.enabled,
+            "default_profile": payload.default_profile,
+            "allowed_channels": payload.allowed_channels,
+            "allowed_topics": payload.allowed_topics,
+            "rate_limit_per_minute": payload.rate_limit_per_minute,
+        }
+        if payload.id:
+            kwargs["id"] = payload.id
+        tok = AppToken(**kwargs)
+        # Return full unmasked secret token once upon creation
+        return st.save_app_token(tok)
+
+    @protected.put(
+        "/api/v1/app-tokens/{token_id}", response_model=AppToken, tags=["app-tokens"]
+    )
+    async def update_app_token_endpoint(
+        token_id: str,
+        payload: AppTokenUpdateRequest,
+        request: Request,
+        reveal_secrets: bool = Query(default=False),
+    ) -> AppToken:
+        st: OmniPushStorage = request.app.state.storage
+        existing = st.get_app_token(token_id)
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"AppToken '{token_id}' not found.",
+            )
+        fields_set = payload.model_fields_set
+        updates: Dict[str, Any] = {}
+        if payload.name is not None:
+            updates["name"] = payload.name
+        if payload.enabled is not None:
+            updates["enabled"] = payload.enabled
+        if "default_profile" in fields_set:
+            updates["default_profile"] = payload.default_profile
+        if payload.allowed_channels is not None:
+            updates["allowed_channels"] = payload.allowed_channels
+        if payload.allowed_topics is not None:
+            updates["allowed_topics"] = payload.allowed_topics
+        if payload.rate_limit_per_minute is not None:
+            updates["rate_limit_per_minute"] = payload.rate_limit_per_minute
+
+        updated = existing.model_copy(update=updates)
+        saved = st.save_app_token(updated)
+        return mask_app_token(saved, reveal_secret=reveal_secrets)
+
+    @protected.delete("/api/v1/app-tokens/{token_id}", tags=["app-tokens"])
+    async def delete_app_token_endpoint(
+        token_id: str, request: Request
+    ) -> Dict[str, Any]:
+        st: OmniPushStorage = request.app.state.storage
+        deleted = st.delete_app_token(token_id)
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"AppToken '{token_id}' not found.",
+            )
+        return {"deleted": True, "id": token_id}
+
+    def _serialize_topic(
+        topic: TopicItem, tm: TopicManager, request: Request
+    ) -> Dict[str, Any]:
+        req_base = str(request.base_url).rstrip("/")
+        base_url = tm.resolve_base_url(req_base)
+        subs = tm.list_subscribers(slug=topic.slug, enabled_only=False)
+        return {
+            **topic.model_dump(mode="json"),
+            "subscriber_count": len(subs),
+            "subscribe_url": f"{base_url}/subscribe/{topic.slug}",
+        }
+
+    def _serialize_subscriber(
+        sub: TopicSubscriber,
+        tm: TopicManager,
+        request: Request,
+        reveal_secrets: bool = False,
+    ) -> Dict[str, Any]:
+        req_base = str(request.base_url).rstrip("/")
+        base_url = tm.resolve_base_url(req_base)
+        dumped = sub.model_dump(mode="json")
+        dumped["config"] = _mask_subscriber_config(
+            sub.channel_type, sub.config, reveal_secrets=reveal_secrets
+        )
+        dumped["unsubscribe_url"] = f"{base_url}/unsubscribe/{sub.unsubscribe_token}"
+        return dumped
+
+    @protected.get("/api/v1/topics", tags=["topics"])
+    async def list_topics_endpoint(request: Request) -> List[Dict[str, Any]]:
+        tm: TopicManager = request.app.state.topic_manager
+        return [_serialize_topic(t, tm, request) for t in tm.list_topics()]
+
+    @protected.post("/api/v1/topics", tags=["topics"])
+    async def create_topic_endpoint(
+        payload: Dict[str, Any], request: Request
+    ) -> Dict[str, Any]:
+        tm: TopicManager = request.app.state.topic_manager
+        try:
+            saved = tm.save_topic(payload)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=exc.errors()) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return _serialize_topic(saved, tm, request)
+
+    @protected.put("/api/v1/topics/{slug}", tags=["topics"])
+    async def update_topic_endpoint(
+        slug: str, payload: Dict[str, Any], request: Request
+    ) -> Dict[str, Any]:
+        tm: TopicManager = request.app.state.topic_manager
+        existing = tm.get_topic(slug)
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Topic '{slug}' not found.",
+            )
+        merged = {**existing.model_dump(mode="json"), **payload, "slug": existing.slug}
+        try:
+            saved = tm.save_topic(merged)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=exc.errors()) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return _serialize_topic(saved, tm, request)
+
+    @protected.delete("/api/v1/topics/{slug}", tags=["topics"])
+    async def delete_topic_endpoint(slug: str, request: Request) -> Dict[str, Any]:
+        tm: TopicManager = request.app.state.topic_manager
+        deleted = tm.delete_topic(slug)
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Topic '{slug}' not found.",
+            )
+        return {"deleted": True, "slug": slug}
+
+    @protected.get("/api/v1/topics/{slug}/subscribers", tags=["topics"])
+    async def list_topic_subscribers_endpoint(
+        slug: str,
+        request: Request,
+        enabled_only: bool = Query(default=False),
+        reveal_secrets: bool = Query(default=False),
+    ) -> List[Dict[str, Any]]:
+        tm: TopicManager = request.app.state.topic_manager
+        if tm.get_topic(slug) is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Topic '{slug}' not found.",
+            )
+        subs = tm.list_subscribers(slug=slug, enabled_only=enabled_only)
+        return [
+            _serialize_subscriber(s, tm, request, reveal_secrets=reveal_secrets)
+            for s in subs
+        ]
+
+    @protected.post("/api/v1/topics/{slug}/subscribers", tags=["topics"])
+    async def add_topic_subscriber_endpoint(
+        slug: str,
+        payload: Dict[str, Any],
+        request: Request,
+        reveal_secrets: bool = Query(default=False),
+    ) -> Dict[str, Any]:
+        tm: TopicManager = request.app.state.topic_manager
+        subscriber_name = str(payload.get("subscriber_name") or "").strip()
+        channel_type = str(payload.get("channel_type") or "").strip()
+        config = _assemble_subscriber_config(payload, channel_type)
+        try:
+            sub = tm.subscribe(
+                slug,
+                channel_type=channel_type,
+                config=config,
+                subscriber_name=subscriber_name,
+                require_public=False,
+            )
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+            ) from exc
+        except PermissionError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+            ) from exc
+        return _serialize_subscriber(sub, tm, request, reveal_secrets=reveal_secrets)
+
+    @protected.delete("/api/v1/topics/{slug}/subscribers/{sub_id}", tags=["topics"])
+    async def delete_topic_subscriber_endpoint(
+        slug: str, sub_id: str, request: Request
+    ) -> Dict[str, Any]:
+        tm: TopicManager = request.app.state.topic_manager
+        sub = tm.get_subscriber(sub_id)
+        if sub is None or sub.topic_slug != slug:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Subscriber '{sub_id}' not found under topic '{slug}'.",
+            )
+        tm.delete_subscriber(sub_id)
+        return {"deleted": True, "id": sub_id, "topic_slug": slug}
+
+    # --- Stage 8: Interactive NAT-Free Bridges & ChatOps (Fixed routes BEFORE {bridge_name}) ---
+
+    @protected.get("/api/v1/bridges/status", tags=["bridges"])
+    async def get_all_bridges_status_endpoint(request: Request) -> Dict[str, Any]:
+        rb: RemoteAccessBridge = request.app.state.remote_bridge
+        return await rb.get_status_async()
+
+    @protected.put("/api/v1/bridges/chatops/config", tags=["bridges"])
+    async def update_chatops_config_endpoint(
+        payload: Dict[str, Any], request: Request
+    ) -> Dict[str, Any]:
+        st: OmniPushStorage = request.app.state.storage
+        rb: RemoteAccessBridge = request.app.state.remote_bridge
+        if "chatops_enabled" in payload:
+            st.set_setting("chatops_enabled", bool(payload["chatops_enabled"]))
+        elif "enabled" in payload:
+            st.set_setting("chatops_enabled", bool(payload["enabled"]))
+        return {
+            "chatops_enabled": rb.chatops_router.is_chatops_enabled(),
+            "status": rb.get_status(),
+        }
+
+    @protected.post("/api/v1/bridges/wechat-clawbot/qrcode", tags=["bridges"])
+    async def get_wechat_clawbot_qrcode_endpoint(request: Request) -> Dict[str, Any]:
+        rb: RemoteAccessBridge = request.app.state.remote_bridge
+        return await rb.wechat_clawbot.get_qrcode()
+
+    @protected.get("/api/v1/bridges/wechat-clawbot/qrcode-status", tags=["bridges"])
+    async def poll_wechat_clawbot_qrcode_status_endpoint(
+        request: Request,
+        qrcode: str = Query(...),
+    ) -> Dict[str, Any]:
+        rb: RemoteAccessBridge = request.app.state.remote_bridge
+        return await rb.wechat_clawbot.poll_qrcode_status(qrcode)
+
+    @protected.post("/api/v1/bridges/tailscale/start", tags=["bridges"])
+    async def start_tailscale_funnel_endpoint(
+        request: Request,
+        payload: Optional[Dict[str, Any]] = Body(default=None),
+    ) -> Dict[str, Any]:
+        rb: RemoteAccessBridge = request.app.state.remote_bridge
+        st: OmniPushStorage = request.app.state.storage
+        body_dict = payload if isinstance(payload, dict) else {}
+        raw_port = body_dict.get("port")
+        if raw_port in (None, ""):
+            req_host = (request.url.hostname or "").lower()
+            req_port = request.url.port
+            if (
+                req_port
+                and req_port not in (80, 443)
+                and req_host in ("127.0.0.1", "localhost", "::1")
+            ):
+                port = int(req_port)
+            else:
+                port = 8765
+        else:
+            try:
+                port = int(raw_port)
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="端口号必须是 1~65535 之间的整数。",
+                ) from exc
+        if port < 1 or port > 65535:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="端口号必须在 1~65535 之间。",
+            )
+        custom_bin = str(body_dict.get("custom_bin") or "").strip()
+        try:
+            if custom_bin:
+                ts_st = await rb.tailscale_manager.start(
+                    port=port, custom_bin=custom_bin
+                )
+            else:
+                ts_st = await rb.tailscale_manager.start(port=port)
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+        pub_val = st.get_setting("public_base_url", "")
+        return {
+            "ok": True,
+            "tailscale": ts_st,
+            "public_base_url": "" if pub_val is None else str(pub_val),
+            "status": rb.get_status(),
+        }
+
+    @protected.post("/api/v1/bridges/tailscale/stop", tags=["bridges"])
+    async def stop_tailscale_funnel_endpoint(
+        request: Request,
+        payload: Optional[Dict[str, Any]] = Body(default=None),
+    ) -> Dict[str, Any]:
+        rb: RemoteAccessBridge = request.app.state.remote_bridge
+        st: OmniPushStorage = request.app.state.storage
+        body_dict = payload if isinstance(payload, dict) else {}
+        custom_bin = str(body_dict.get("custom_bin") or "").strip()
+        if custom_bin:
+            ts_st = await rb.tailscale_manager.stop(custom_bin=custom_bin)
+        else:
+            ts_st = await rb.tailscale_manager.stop()
+        pub_val = st.get_setting("public_base_url", "")
+        return {
+            "ok": True,
+            "tailscale": ts_st,
+            "public_base_url": "" if pub_val is None else str(pub_val),
+            "status": rb.get_status(),
+        }
+
+    @protected.put("/api/v1/bridges/{bridge_name}", tags=["bridges"])
+    async def update_interactive_bridge_endpoint(
+        bridge_name: str, payload: Dict[str, Any], request: Request
+    ) -> Dict[str, Any]:
+        rb: RemoteAccessBridge = request.app.state.remote_bridge
+        normalized_name = bridge_name.strip().lower().replace("-", "_")
+        try:
+            return rb.update_bridge_config(normalized_name, payload)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+            ) from exc
+
+    @protected.post("/api/v1/bridges/{bridge_name}/trust-last-sender", tags=["bridges"])
+    async def trust_last_bridge_sender_endpoint(
+        bridge_name: str, request: Request
+    ) -> Dict[str, Any]:
+        rb: RemoteAccessBridge = request.app.state.remote_bridge
+        try:
+            return rb.trust_last_sender(bridge_name)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+            ) from exc
+
+    # --- Stage 9: Zero-Code Active Watchers ---
+
+    @protected.get(
+        "/api/v1/watchers", response_model=List[WatcherItem], tags=["watchers"]
+    )
+    async def list_watchers_endpoint(
+        request: Request,
+        enabled_only: bool = Query(default=False),
+    ) -> List[WatcherItem]:
+        wm: WatcherManager = request.app.state.watcher_manager
+        return wm.list_watchers(enabled_only=enabled_only)
+
+    @protected.post(
+        "/api/v1/watchers", response_model=WatcherItem, tags=["watchers"]
+    )
+    async def create_watcher_endpoint(
+        payload: Dict[str, Any], request: Request
+    ) -> WatcherItem:
+        wm: WatcherManager = request.app.state.watcher_manager
+        try:
+            return wm.save_watcher(payload)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=exc.errors()) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @protected.post("/api/v1/watchers/preview-target", tags=["watchers"])
+    async def preview_watcher_target_endpoint(
+        payload: Dict[str, Any], request: Request
+    ) -> Dict[str, Any]:
+        wm: WatcherManager = request.app.state.watcher_manager
+        body = payload if isinstance(payload, dict) else {}
+        watcher_type = str(body.get("watcher_type") or "").strip()
+        url = str(body.get("url") or "").strip()
+        try:
+            return await wm.preview_target(watcher_type=watcher_type, url=url)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+            ) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"读取目标网址失败：{exc}",
+            ) from exc
+
+    @protected.put(
+        "/api/v1/watchers/{watcher_id}", response_model=WatcherItem, tags=["watchers"]
+    )
+    async def update_watcher_endpoint(
+        watcher_id: str, payload: Dict[str, Any], request: Request
+    ) -> WatcherItem:
+        wm: WatcherManager = request.app.state.watcher_manager
+        existing = wm.get_watcher(watcher_id)
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Watcher '{watcher_id}' not found.",
+            )
+        merged = {**existing.model_dump(mode="json"), **payload, "id": watcher_id}
+        try:
+            return wm.save_watcher(merged)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=exc.errors()) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @protected.delete("/api/v1/watchers/{watcher_id}", tags=["watchers"])
+    async def delete_watcher_endpoint(
+        watcher_id: str, request: Request
+    ) -> Dict[str, Any]:
+        wm: WatcherManager = request.app.state.watcher_manager
+        deleted = wm.delete_watcher(watcher_id)
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Watcher '{watcher_id}' not found.",
+            )
+        return {"deleted": True, "id": watcher_id}
+
+    @protected.post("/api/v1/watchers/{watcher_id}/check", tags=["watchers"])
+    async def check_watcher_now_endpoint(
+        watcher_id: str,
+        request: Request,
+        force_notify: bool = Query(default=False),
+        dry_run: bool = Query(default=False),
+        payload: Optional[Dict[str, Any]] = Body(default=None),
+    ) -> Dict[str, Any]:
+        wm: WatcherManager = request.app.state.watcher_manager
+        body = payload if isinstance(payload, dict) else {}
+        eff_force = bool(body.get("force_notify", force_notify))
+        eff_dry = bool(body.get("dry_run", dry_run))
+        try:
+            return await wm.check_watcher(
+                watcher_id, force_notify=eff_force, dry_run=eff_dry
+            )
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Watcher '{watcher_id}' not found.",
+            ) from exc
+
+    # --- Stage 10.1: Whitelisted Auto-Remediation Runbooks ---
+
+    @protected.get(
+        "/api/v1/runbooks", response_model=List[RunbookItem], tags=["runbooks"]
+    )
+    async def list_runbooks_endpoint(
+        request: Request,
+        enabled_only: bool = Query(default=False),
+    ) -> List[RunbookItem]:
+        re_exec: RunbookExecutor = request.app.state.runbook_executor
+        return re_exec.list_runbooks(enabled_only=enabled_only)
+
+    @protected.post(
+        "/api/v1/runbooks", response_model=RunbookItem, tags=["runbooks"]
+    )
+    async def create_runbook_endpoint(
+        payload: Dict[str, Any], request: Request
+    ) -> RunbookItem:
+        re_exec: RunbookExecutor = request.app.state.runbook_executor
+        try:
+            return re_exec.save_runbook(payload)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=exc.errors()) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @protected.put(
+        "/api/v1/runbooks/{runbook_id}", response_model=RunbookItem, tags=["runbooks"]
+    )
+    async def update_runbook_endpoint(
+        runbook_id: str, payload: Dict[str, Any], request: Request
+    ) -> RunbookItem:
+        re_exec: RunbookExecutor = request.app.state.runbook_executor
+        existing = re_exec.get_runbook(runbook_id)
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Runbook '{runbook_id}' not found.",
+            )
+        merged = {**existing.model_dump(mode="json"), **payload, "id": runbook_id}
+        try:
+            return re_exec.save_runbook(merged)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=exc.errors()) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @protected.delete("/api/v1/runbooks/{runbook_id}", tags=["runbooks"])
+    async def delete_runbook_endpoint(
+        runbook_id: str, request: Request
+    ) -> Dict[str, Any]:
+        re_exec: RunbookExecutor = request.app.state.runbook_executor
+        deleted = re_exec.delete_runbook(runbook_id)
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Runbook '{runbook_id}' not found.",
+            )
+        return {"deleted": True, "id": runbook_id}
+
+    @protected.post("/api/v1/runbooks/{runbook_id}/execute", tags=["runbooks"])
+    async def execute_runbook_endpoint(
+        runbook_id: str,
+        request: Request,
+        payload: Optional[Dict[str, Any]] = Body(default=None),
+    ) -> Dict[str, Any]:
+        re_exec: RunbookExecutor = request.app.state.runbook_executor
+        body = payload if isinstance(payload, dict) else {}
+        triggered_by = str(body.get("triggered_by") or "manual_api").strip() or "manual_api"
+        origin_msg_id = body.get("origin_message_id")
+        push_report = bool(body.get("push_report", True))
+        allow_disabled = bool(body.get("allow_disabled", False))
+        try:
+            result = await re_exec.execute(
+                runbook_id,
+                triggered_by=triggered_by,
+                origin_message_id=str(origin_msg_id) if origin_msg_id else None,
+                push_report=push_report,
+                allow_disabled=allow_disabled,
+            )
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+            ) from exc
+        except PermissionError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return result.model_dump(mode="json")
+
+    # --- Stage 10.2: MCP Security Guard Upstreams ---
+
+    def _serialize_mcp_upstream(
+        upstream: MCPUpstreamConfig,
+        request: Request,
+        reveal_secrets: bool = False,
+    ) -> Dict[str, Any]:
+        mgr: ApprovalManager = request.app.state.approval_manager
+        req_base = str(request.base_url).rstrip("/")
+        base_url = mgr.resolve_base_url(req_base)
+        masked = _mask_mcp_upstream(upstream, reveal_secrets=reveal_secrets)
+        return {
+            **masked.model_dump(mode="json"),
+            "proxy_url": f"{base_url}/mcp/proxy/{upstream.id}",
+        }
+
+    @protected.get("/api/v1/mcp-guard/upstreams", tags=["mcp-guard"])
+    async def list_mcp_guard_upstreams_endpoint(
+        request: Request,
+        enabled_only: bool = Query(default=False),
+        reveal_secrets: bool = Query(default=False),
+    ) -> List[Dict[str, Any]]:
+        guard_mgr: MCPGuardManager = request.app.state.mcp_guard_manager
+        return [
+            _serialize_mcp_upstream(up, request, reveal_secrets=reveal_secrets)
+            for up in guard_mgr.list_upstreams(enabled_only=enabled_only)
+        ]
+
+    @protected.post("/api/v1/mcp-guard/upstreams", tags=["mcp-guard"])
+    async def create_mcp_guard_upstream_endpoint(
+        payload: Dict[str, Any],
+        request: Request,
+        reveal_secrets: bool = Query(default=False),
+    ) -> Dict[str, Any]:
+        guard_mgr: MCPGuardManager = request.app.state.mcp_guard_manager
+        try:
+            saved = guard_mgr.save_upstream(payload)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=exc.errors()) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return _serialize_mcp_upstream(saved, request, reveal_secrets=reveal_secrets)
+
+    @protected.put("/api/v1/mcp-guard/upstreams/{upstream_id}", tags=["mcp-guard"])
+    async def update_mcp_guard_upstream_endpoint(
+        upstream_id: str,
+        payload: Dict[str, Any],
+        request: Request,
+        reveal_secrets: bool = Query(default=False),
+    ) -> Dict[str, Any]:
+        guard_mgr: MCPGuardManager = request.app.state.mcp_guard_manager
+        existing = guard_mgr.get_upstream(upstream_id)
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"MCP guard upstream '{upstream_id}' not found.",
+            )
+        patched = dict(payload)
+        if "env" in patched and isinstance(patched["env"], dict):
+            patched["env"] = _restore_masked_mcp_mapping(patched["env"], existing.env)
+        if "http_headers" in patched and isinstance(patched["http_headers"], dict):
+            patched["http_headers"] = _restore_masked_mcp_mapping(
+                patched["http_headers"], existing.http_headers
+            )
+        merged = {**existing.model_dump(mode="json"), **patched, "id": upstream_id}
+        try:
+            saved = guard_mgr.save_upstream(merged)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=exc.errors()) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return _serialize_mcp_upstream(saved, request, reveal_secrets=reveal_secrets)
+
+    @protected.delete("/api/v1/mcp-guard/upstreams/{upstream_id}", tags=["mcp-guard"])
+    async def delete_mcp_guard_upstream_endpoint(
+        upstream_id: str, request: Request
+    ) -> Dict[str, Any]:
+        guard_mgr: MCPGuardManager = request.app.state.mcp_guard_manager
+        deleted = guard_mgr.delete_upstream(upstream_id)
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"MCP guard upstream '{upstream_id}' not found.",
+            )
+        return {"deleted": True, "id": upstream_id}
+
+    # --- Stage 12: No-Public-IP Permanent Inboxes (Cloud Mailbox & IMAP Email) ---
+
+    @protected.get("/api/v1/inboxes/status", tags=["inboxes"])
+    async def get_inboxes_status_endpoint(request: Request) -> Dict[str, Any]:
+        im: InboxManager = request.app.state.inbox_manager
+        return im.get_status()
+
+    @protected.put("/api/v1/inboxes/cloud-mailbox", tags=["inboxes"])
+    async def update_cloud_mailbox_endpoint(
+        payload: Dict[str, Any], request: Request
+    ) -> Dict[str, Any]:
+        im: InboxManager = request.app.state.inbox_manager
+        try:
+            return im.cloud_mailbox.update_config(payload)
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+
+    @protected.post("/api/v1/inboxes/cloud-mailbox/generate", tags=["inboxes"])
+    async def generate_cloud_mailbox_code_endpoint(request: Request) -> Dict[str, Any]:
+        im: InboxManager = request.app.state.inbox_manager
+        result = im.cloud_mailbox.generate_inbox_code()
+        if isinstance(result, dict):
+            return result
+        return {"ok": True, "inbox_code": str(result)}
+
+    @protected.put("/api/v1/inboxes/imap", tags=["inboxes"])
+    async def update_imap_inbox_endpoint(
+        payload: Dict[str, Any], request: Request
+    ) -> Dict[str, Any]:
+        im: InboxManager = request.app.state.inbox_manager
+        try:
+            return im.imap_email.update_config(payload)
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+
+    @protected.post("/api/v1/inboxes/imap/test", tags=["inboxes"])
+    async def test_imap_inbox_connection_endpoint(
+        request: Request,
+        payload: Optional[Dict[str, Any]] = Body(default=None),
+    ) -> Dict[str, Any]:
+        im: InboxManager = request.app.state.inbox_manager
+        body_dict = payload if isinstance(payload, dict) else {}
+        try:
+            result = await im.imap_email.test_connection(body_dict)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raw_err = str(exc).strip()
+            if raw_err and any("\u4e00" <= ch <= "\u9fff" for ch in raw_err):
+                detail = raw_err
+            elif raw_err:
+                detail = f"邮箱连接测试失败，请检查服务器地址、端口或授权码：{raw_err}"
+            else:
+                detail = "邮箱连接测试失败，请检查服务器地址、端口或授权码。"
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=detail,
+            ) from exc
+
+        if isinstance(result, dict) and result.get("ok") is False:
+            raw_err = str(
+                result.get("detail")
+                or result.get("error")
+                or result.get("message")
+                or ""
+            ).strip()
+            if raw_err and any("\u4e00" <= ch <= "\u9fff" for ch in raw_err):
+                detail = raw_err
+            elif raw_err:
+                detail = f"邮箱连接测试失败：{raw_err}"
+            else:
+                detail = "邮箱连接测试失败，请检查邮箱账号、授权码和网络状态。"
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=detail,
+            )
+        return result
 
     # --- Server-Sent Events (SSE) Real-Time Event Stream ---
 

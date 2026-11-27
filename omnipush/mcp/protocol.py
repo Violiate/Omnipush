@@ -19,6 +19,7 @@ from omnipush.agent.orchestrator import AgentOrchestrator
 from omnipush.channels.base import get_shared_ssl_context
 from omnipush.engine import OmniPushEngine
 from omnipush.models import (
+    ApprovalInputField,
     MessageFormat,
     MessageLevel,
     PushMessage,
@@ -160,6 +161,29 @@ class _EphemeralApprovalHTTPServer:
         body_bytes: bytes,
     ) -> None:
         parts = [p for p in path.strip("/").split("/") if p]
+        if len(parts) == 2 and parts[0] == "media" and method == "GET":
+            token = urllib.parse.unquote(parts[1])
+            try:
+                from omnipush.media import MediaManager
+
+                mm = MediaManager(storage=self.approval_manager.storage)
+                located = mm.get_media_file(token)
+            except Exception:
+                located = None
+            if located is None:
+                await self._write_response(
+                    writer,
+                    404,
+                    "application/json; charset=utf-8",
+                    b'{"detail":"Media not found"}',
+                )
+                return
+            file_path, _fname, mime_type = located
+            await self._write_response(
+                writer, 200, mime_type or "application/octet-stream", file_path.read_bytes()
+            )
+            return
+
         if len(parts) == 2 and parts[0] == "approve" and method == "GET":
             token = urllib.parse.unquote(parts[1])
             record = self.approval_manager.get_approval_by_token(token)
@@ -182,12 +206,16 @@ class _EphemeralApprovalHTTPServer:
             ctype = headers.get("content-type", "").lower()
             decision = ""
             comment: Optional[str] = None
+            input_values: Optional[Dict[str, Any]] = None
 
             if "application/json" in ctype or raw_text.startswith("{"):
                 parsed_body = json.loads(raw_text or "{}")
                 decision = str(parsed_body.get("decision") or "").strip()
                 raw_c = parsed_body.get("comment")
                 comment = str(raw_c).strip() if raw_c else None
+                raw_iv = parsed_body.get("input_values")
+                if isinstance(raw_iv, dict):
+                    input_values = raw_iv
             else:
                 qs = urllib.parse.parse_qs(raw_text, keep_blank_values=True)
                 decision = str((qs.get("decision") or [""])[0]).strip()
@@ -209,6 +237,7 @@ class _EphemeralApprovalHTTPServer:
                     decision=decision,
                     comment=comment,
                     by_token=True,
+                    input_values=input_values,
                 )
                 await self._write_response(
                     writer,
@@ -227,6 +256,13 @@ class _EphemeralApprovalHTTPServer:
                 await self._write_response(
                     writer,
                     409,
+                    "application/json; charset=utf-8",
+                    json.dumps({"detail": str(exc)}).encode("utf-8"),
+                )
+            except ValueError as exc:
+                await self._write_response(
+                    writer,
+                    422,
                     "application/json; charset=utf-8",
                     json.dumps({"detail": str(exc)}).encode("utf-8"),
                 )
@@ -468,7 +504,95 @@ MCP_TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "ask_human_input",
+        "description": (
+            "向人类手机网页或免公网双向聊天框发送带动态表单与可选截图/二维码的交互请求，并异步挂起等待人类填写提交"
+            "（Human-in-the-Loop structured input & captcha relay: sends optional images and input form fields, "
+            "suspending until the human fills and submits values or times out）。"
+            "适用于自动化登录验证码接力、二维码扫码确认、生产配置参数回填等场景。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "title": {
+                    "type": "string",
+                    "description": "请求人类填写的事项标题（Request title）",
+                },
+                "description": {
+                    "type": "string",
+                    "description": "背景说明，支持 Markdown（Context description in Markdown）",
+                    "default": "",
+                },
+                "input_fields": {
+                    "type": "array",
+                    "description": (
+                        "期望人类填写的表单字段列表，每项包含 {key, label, field_type?, required?, placeholder?, options?}；"
+                        "若省略则默认生成单个回复输入框 {key: 'answer', label: '回复内容', field_type: 'text', required: true}。"
+                    ),
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "key": {"type": "string"},
+                            "label": {"type": "string"},
+                            "field_type": {
+                                "type": "string",
+                                "enum": ["text", "password", "number", "select"],
+                                "default": "text",
+                            },
+                            "required": {"type": "boolean", "default": True},
+                            "placeholder": {"type": "string", "default": ""},
+                            "options": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                            },
+                        },
+                        "required": ["key", "label"],
+                    },
+                },
+                "options": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "提交按钮选项列表（默认 ['submit', 'reject']）",
+                    "default": ["submit", "reject"],
+                },
+                "requester": {
+                    "type": "string",
+                    "description": "发起方标识（Requester identifier）",
+                    "default": "mcp-agent",
+                },
+                "attachment_base64": {
+                    "description": (
+                        "可选：Base64 图片字符串（支持 data URI），或对象列表 "
+                        "[{base64_data, filename?, mime_type?}]，用于在审批页居中展示验证码/二维码大图。"
+                    ),
+                },
+                "attachment_paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "可选：本机图片文件路径列表（仅在本地 stdio 模式或 media_allowed_dirs 白名单内允许读取）。",
+                },
+                "timeout_seconds": {
+                    "type": "number",
+                    "description": "最长挂起等待秒数（默认 300）",
+                    "default": 300,
+                },
+                "channels": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "可选：指定推送渠道列表",
+                },
+                "profile": {
+                    "type": "string",
+                    "description": "可选：指定路由策略组名称",
+                },
+            },
+            "required": ["title"],
+        },
+    },
 ]
+
+TOOLS_DEFINITIONS: List[Dict[str, Any]] = MCP_TOOLS_SCHEMA
 
 MCP_RESOURCES_LIST: List[Dict[str, Any]] = [
     {
@@ -856,6 +980,8 @@ class OmniPushMCPServer:
                 return await self._tool_send_notification(args)
             if tool_name == "ask_human_decision":
                 return await self._tool_ask_human_decision(args, context=context)
+            if tool_name == "ask_human_input":
+                return await self._tool_ask_human_input(args, context=context)
             if tool_name == "list_push_channels":
                 return self._tool_list_push_channels(args)
             if tool_name == "get_recent_notifications":
@@ -930,6 +1056,8 @@ class OmniPushMCPServer:
         channels: Optional[List[str]],
         profile: Optional[str],
         timeout_seconds: float,
+        input_fields: Optional[List[Dict[str, Any]]] = None,
+        attachment_tokens: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         headers: Dict[str, str] = {"Content-Type": "application/json"}
         api_key = resolve_configured_api_key(self.storage)
@@ -937,7 +1065,7 @@ class OmniPushMCPServer:
             headers["Authorization"] = f"Bearer {api_key}"
 
         clamped_wait = max(0.1, min(float(timeout_seconds), 600.0))
-        req_payload = {
+        req_payload: Dict[str, Any] = {
             "title": title,
             "description": description,
             "options": options,
@@ -948,6 +1076,10 @@ class OmniPushMCPServer:
             "wait": True,
             "wait_timeout": clamped_wait,
         }
+        if input_fields:
+            req_payload["input_fields"] = input_fields
+        if attachment_tokens:
+            req_payload["attachment_tokens"] = attachment_tokens
         url = f"{gateway_url.rstrip('/')}/api/v1/approvals"
 
         if self.http_client is not None:
@@ -970,7 +1102,7 @@ class OmniPushMCPServer:
             )
         data = resp.json()
         status_val = data.get("status", "pending")
-        return {
+        out: Dict[str, Any] = {
             "approval_id": data.get("id"),
             "status": status_val,
             "approved": status_val == "approved",
@@ -981,6 +1113,210 @@ class OmniPushMCPServer:
             "approval_url": data.get("approval_url"),
             "via": "gateway",
         }
+        if input_fields or "input_values" in data:
+            out["input_values"] = data.get("input_values") or {}
+        return out
+
+    def _persist_input_attachments(
+        self,
+        attachment_base64: Any = None,
+        attachment_paths: Any = None,
+    ) -> List[str]:
+        """Persist base64 images and/or authorized local paths via MediaManager, returning media tokens."""
+        tokens: List[str] = []
+        if not attachment_base64 and not attachment_paths:
+            return tokens
+
+        from omnipush.media import MediaManager
+
+        media_mgr = MediaManager(storage=self.storage)
+
+        b64_items: List[Dict[str, Any]] = []
+        if isinstance(attachment_base64, str) and attachment_base64.strip():
+            b64_items.append({"base64_data": attachment_base64.strip()})
+        elif isinstance(attachment_base64, dict):
+            b64_items.append(attachment_base64)
+        elif isinstance(attachment_base64, list):
+            for item in attachment_base64:
+                if isinstance(item, str) and item.strip():
+                    b64_items.append({"base64_data": item.strip()})
+                elif isinstance(item, dict):
+                    b64_items.append(item)
+
+        for idx, item in enumerate(b64_items):
+            b64_val = str(
+                item.get("base64_data") or item.get("data") or ""
+            ).strip()
+            if not b64_val:
+                continue
+            fname = str(item.get("filename") or f"input_image_{idx + 1}.png")
+            mtype = item.get("mime_type")
+            meta = media_mgr.save_base64(
+                b64_val,
+                filename=fname,
+                mime_type=str(mtype) if mtype else None,
+            )
+            tok = str(meta.get("token") or "").strip()
+            if tok:
+                tokens.append(tok)
+
+        path_items: List[str] = []
+        if isinstance(attachment_paths, str) and attachment_paths.strip():
+            path_items.append(attachment_paths.strip())
+        elif isinstance(attachment_paths, list):
+            for p in attachment_paths:
+                ps = str(p or "").strip()
+                if ps:
+                    path_items.append(ps)
+
+        for local_path in path_items:
+            meta = media_mgr.save_local_file(
+                local_path,
+                trusted_local=self.standalone_stdio,
+            )
+            tok = str(meta.get("token") or "").strip()
+            if tok:
+                tokens.append(tok)
+
+        return tokens
+
+    async def _tool_ask_human_input(
+        self,
+        args: Dict[str, Any],
+        context: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        title = str(args.get("title") or "").strip()
+        if not title:
+            return self._tool_response(
+                {"ok": False, "error": "Field 'title' is required."},
+                is_error=True,
+            )
+
+        description = str(args.get("description") or "")
+        raw_fields = args.get("input_fields")
+        parsed_fields: List[ApprovalInputField] = []
+        if isinstance(raw_fields, list) and raw_fields:
+            for item in raw_fields:
+                if isinstance(item, ApprovalInputField):
+                    parsed_fields.append(item)
+                elif isinstance(item, dict):
+                    parsed_fields.append(ApprovalInputField.model_validate(item))
+        if not parsed_fields:
+            parsed_fields = [
+                ApprovalInputField(
+                    key="answer",
+                    label="回复内容",
+                    field_type="text",
+                    required=True,
+                )
+            ]
+
+        raw_options = args.get("options")
+        options = (
+            [str(x).strip() for x in raw_options if str(x).strip()]
+            if isinstance(raw_options, list) and raw_options
+            else ["submit", "reject"]
+        )
+        requester = str(args.get("requester") or "mcp-agent").strip() or "mcp-agent"
+        channels = args.get("channels")
+        if isinstance(channels, str):
+            channels = [c.strip() for c in channels.split(",") if c.strip()]
+        profile = args.get("profile")
+        timeout_seconds = max(0.05, float(args.get("timeout_seconds") or 300.0))
+        expires_in = max(60, int(timeout_seconds) + 120)
+
+        attachment_tokens = self._persist_input_attachments(
+            attachment_base64=args.get("attachment_base64"),
+            attachment_paths=args.get("attachment_paths"),
+        )
+
+        if self.standalone_stdio:
+            candidate_gateway = (
+                os.environ.get("OMNIPUSH_SERVER_URL", "").strip()
+                or DEFAULT_GATEWAY_URL
+            ).rstrip("/")
+            if await self._probe_live_gateway(candidate_gateway):
+                gw_result = await self._delegate_approval_to_gateway(
+                    gateway_url=candidate_gateway,
+                    title=title,
+                    description=description,
+                    options=options,
+                    requester=requester,
+                    channels=channels,
+                    profile=profile,
+                    timeout_seconds=timeout_seconds,
+                    input_fields=[f.model_dump(mode="json") for f in parsed_fields],
+                    attachment_tokens=attachment_tokens,
+                )
+                gw_result.setdefault("input_values", {})
+                return self._tool_response(gw_result, is_error=False)
+
+            async with _EphemeralApprovalHTTPServer(self.approval_manager) as temp_http:
+                record, approval_url, push_report = (
+                    await self.approval_manager.create_approval(
+                        title=title,
+                        description=description,
+                        options=options,
+                        requester=requester,
+                        expires_in_seconds=expires_in,
+                        channels=channels,
+                        profile=profile,
+                        base_url=temp_http.base_url,
+                        wait=True,
+                        wait_timeout=timeout_seconds,
+                        input_fields=parsed_fields,
+                        attachment_tokens=attachment_tokens,
+                    )
+                )
+                return self._tool_response(
+                    {
+                        "approval_id": record.id,
+                        "status": record.status,
+                        "approved": record.status == "approved",
+                        "decision": record.decision,
+                        "comment": record.comment,
+                        "input_values": record.input_values,
+                        "attachment_tokens": record.attachment_tokens,
+                        "timed_out": record.status in ("pending", "expired"),
+                        "decided_at": record.decided_at,
+                        "approval_url": approval_url,
+                        "push_overall_success": push_report.overall_success,
+                        "via": "ephemeral_local_http",
+                    },
+                    is_error=False,
+                )
+
+        req_base = str((context or {}).get("base_url") or DEFAULT_GATEWAY_URL).rstrip("/")
+        record, approval_url, push_report = await self.approval_manager.create_approval(
+            title=title,
+            description=description,
+            options=options,
+            requester=requester,
+            expires_in_seconds=expires_in,
+            channels=channels,
+            profile=profile,
+            base_url=req_base,
+            wait=True,
+            wait_timeout=timeout_seconds,
+            input_fields=parsed_fields,
+            attachment_tokens=attachment_tokens,
+        )
+        return self._tool_response(
+            {
+                "approval_id": record.id,
+                "status": record.status,
+                "approved": record.status == "approved",
+                "decision": record.decision,
+                "comment": record.comment,
+                "input_values": record.input_values,
+                "attachment_tokens": record.attachment_tokens,
+                "timed_out": record.status in ("pending", "expired"),
+                "decided_at": record.decided_at,
+                "approval_url": approval_url,
+                "push_overall_success": push_report.overall_success,
+            },
+            is_error=False,
+        )
 
     async def _tool_ask_human_decision(
         self,

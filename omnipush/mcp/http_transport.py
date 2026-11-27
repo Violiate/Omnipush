@@ -15,6 +15,7 @@ try:
 except ImportError:  # pragma: no cover
     logger = logging.getLogger("omnipush.mcp.http_transport")
 
+from omnipush.mcp.guard_proxy import MCPGuardManager
 from omnipush.mcp.protocol import JSONRPC_PARSE_ERROR, OmniPushMCPServer
 from omnipush.server.auth import verify_api_auth
 
@@ -122,6 +123,12 @@ def mount_mcp_routes(
 
     sse_hub = MCPSSEHub()
     app.state.mcp_sse_hub = sse_hub
+
+    if getattr(app.state, "mcp_guard_manager", None) is None:
+        app.state.mcp_guard_manager = MCPGuardManager(
+            storage=app.state.storage,
+            approval_manager=resolved_mcp.approval_manager,
+        )
 
     router = APIRouter(dependencies=[Depends(verify_api_auth)], tags=["mcp"])
 
@@ -238,6 +245,64 @@ def mount_mcp_routes(
         return JSONResponse(
             status_code=status.HTTP_202_ACCEPTED,
             content={"status": "accepted", "session_id": session_id},
+        )
+
+    @router.post("/mcp/proxy/{upstream_id}")
+    async def mcp_guard_proxy_http(
+        upstream_id: str,
+        request: Request,
+    ) -> Response:
+        guard_mgr: Optional[MCPGuardManager] = getattr(
+            request.app.state, "mcp_guard_manager", None
+        )
+        if guard_mgr is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="MCP Guard Manager is not configured.",
+            )
+
+        upstream = guard_mgr.get_upstream(upstream_id)
+        if upstream is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"MCP guard upstream '{upstream_id}' not found.",
+            )
+        if not upstream.enabled:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"MCP guard upstream '{upstream_id}' is disabled.",
+            )
+
+        try:
+            payload = await request.json()
+        except Exception as exc:
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {
+                        "code": JSONRPC_PARSE_ERROR,
+                        "message": f"Parse error: {exc}",
+                    },
+                },
+            )
+
+        proxy = guard_mgr.get_proxy(upstream_id)
+        if proxy is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"MCP guard upstream '{upstream_id}' not found.",
+            )
+
+        req_base = str(request.base_url).rstrip("/")
+        result_payload = await proxy.handle_jsonrpc(payload, base_url=req_base)
+        if result_payload is None:
+            return Response(status_code=status.HTTP_202_ACCEPTED)
+
+        return JSONResponse(
+            status_code=status.HTTP_200_OK,
+            content=result_payload,
         )
 
     app.include_router(router)

@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 import urllib.parse
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Set, Tuple, Union
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -23,7 +23,7 @@ except ImportError:  # pragma: no cover
 
 from omnipush.agent.tools import DiagnosticToolkit
 from omnipush.channels.base import get_shared_ssl_context
-from omnipush.models import PushMessage, utc_now_iso
+from omnipush.models import PushMessage, RunbookItem, utc_now_iso
 from omnipush.storage import OmniPushStorage
 
 SECRET_MASK = "********"
@@ -43,6 +43,7 @@ AGENT_SETTING_KEYS: tuple[str, ...] = (
     "agent_mode",
     "agent_dispatch_strategy",
     "agent_push_followup",
+    "agent_suggest_runbooks",
     "agent_base_url",
     "agent_api_key",
     "agent_model",
@@ -57,6 +58,15 @@ AGENT_SETTING_KEYS: tuple[str, ...] = (
 )
 
 _PLACEHOLDER_PATTERN = re.compile(r"\{(prompt|title|content|level|message_id)\}")
+_RECOMMENDED_RUNBOOK_LINE_RE = re.compile(
+    r"(?im)^\s*(?:[-*]\s*)?(?:\*\*)?RECOMMENDED_RUNBOOK(?:\*\*)?\s*[:：]\s*`?([A-Za-z0-9_\-]+)`?(?:\s*[|｜\-–—]\s*(.+?))?\s*$"
+)
+_RECOMMENDED_RUNBOOK_JSON_ID_RE = re.compile(
+    r'"recommended_runbook_id"\s*:\s*"([A-Za-z0-9_\-]+)"'
+)
+_RECOMMENDED_RUNBOOK_JSON_REASON_RE = re.compile(
+    r'"recommended_runbook_reason"\s*:\s*"([^"]*)"'
+)
 
 
 class AgentConfig(BaseModel):
@@ -68,6 +78,7 @@ class AgentConfig(BaseModel):
     agent_mode: Literal["llm_api", "cli", "auto"] = "auto"
     agent_dispatch_strategy: Literal["async_followup", "inline_enrich"] = "async_followup"
     agent_push_followup: bool = True
+    agent_suggest_runbooks: bool = False
 
     # LLM API Engine Parameters
     agent_base_url: str = "https://api.openai.com/v1"
@@ -98,6 +109,8 @@ class AgentAnalysisResult(BaseModel):
     error: Optional[str] = None
     tool_calls: List[Dict[str, Any]] = Field(default_factory=list)
     followup_message_id: Optional[str] = None
+    recommended_runbook_id: Optional[str] = None
+    recommended_runbook_reason: Optional[str] = None
     latency_ms: float = 0.0
     created_at: str = Field(default_factory=utc_now_iso)
 
@@ -201,6 +214,7 @@ def load_agent_config(storage: Optional[OmniPushStorage] = None) -> AgentConfig:
         "agent_mode": "OMNIPUSH_AGENT_MODE",
         "agent_dispatch_strategy": "OMNIPUSH_AGENT_DISPATCH_STRATEGY",
         "agent_push_followup": "OMNIPUSH_AGENT_PUSH_FOLLOWUP",
+        "agent_suggest_runbooks": "OMNIPUSH_AGENT_SUGGEST_RUNBOOKS",
         "agent_base_url": "OMNIPUSH_AGENT_BASE_URL",
         "agent_api_key": "OMNIPUSH_AGENT_API_KEY",
         "agent_model": "OMNIPUSH_AGENT_MODEL",
@@ -213,7 +227,11 @@ def load_agent_config(storage: Optional[OmniPushStorage] = None) -> AgentConfig:
             continue
         existing = raw_data.get(field_key)
         if existing is None or existing == "":
-            if field_key in ("agent_enabled", "agent_push_followup"):
+            if field_key in (
+                "agent_enabled",
+                "agent_push_followup",
+                "agent_suggest_runbooks",
+            ):
                 raw_data[field_key] = _parse_bool_env(env_val)
             else:
                 raw_data[field_key] = env_val
@@ -302,6 +320,60 @@ def build_alert_user_prompt(msg: PushMessage) -> str:
     return "\n".join(parts)
 
 
+def build_runbook_catalog_prompt(runbooks: List[RunbookItem]) -> str:
+    """Build a prompt appendix listing administrator-whitelisted Runbooks for AI suggestion."""
+    if not runbooks:
+        return ""
+    lines = [
+        "",
+        "### 可用白名单自愈动作库 (Whitelisted Runbooks)",
+        "以下为管理员预先批准且已启用的自愈动作清单（严禁编造清单之外的 ID 或任意 Shell 命令）：",
+    ]
+    for rb in runbooks:
+        desc = (rb.description or "无补充说明").strip()
+        lines.append(f"- `{rb.id}` | 名称: {rb.name} | 说明: {desc}")
+    lines.extend(
+        [
+            "",
+            "如果上述白名单中存在能高置信度修复当前故障的动作，请在诊断报告末尾单独输出一行：",
+            "RECOMMENDED_RUNBOOK: <runbook_id> | <简短推荐理由>",
+            "若无完全匹配的自愈动作，请勿输出该行。",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def extract_recommended_runbook(
+    text: str,
+    valid_runbook_ids: Set[str],
+) -> Tuple[Optional[str], Optional[str]]:
+    """
+    Parse `RECOMMENDED_RUNBOOK: <id> | <reason>` or JSON `"recommended_runbook_id"`
+    from AI output, strictly enforcing membership in `valid_runbook_ids`.
+    """
+    if not text or not valid_runbook_ids:
+        return None, None
+
+    # 1. Line marker format: RECOMMENDED_RUNBOOK: <runbook_id> | <brief reason>
+    matches = list(_RECOMMENDED_RUNBOOK_LINE_RE.finditer(text))
+    for match in reversed(matches):
+        cand_id = (match.group(1) or "").strip()
+        if cand_id in valid_runbook_ids:
+            raw_reason = (match.group(2) or "").strip()
+            return cand_id, (raw_reason or None)
+
+    # 2. Fallback JSON format: {"recommended_runbook_id": "...", "recommended_runbook_reason": "..."}
+    id_match = _RECOMMENDED_RUNBOOK_JSON_ID_RE.search(text)
+    if id_match:
+        cand_id = id_match.group(1).strip()
+        if cand_id in valid_runbook_ids:
+            reason_match = _RECOMMENDED_RUNBOOK_JSON_REASON_RE.search(text)
+            raw_reason = reason_match.group(1).strip() if reason_match else ""
+            return cand_id, (raw_reason or None)
+
+    return None, None
+
+
 class LLMApiAnalyzer:
     """
     OpenAI-compatible Chat Completions diagnostic engine supporting ReAct multi-round
@@ -338,9 +410,19 @@ class LLMApiAnalyzer:
             current_message_id=msg.id,
         )
 
+        enabled_runbooks: List[RunbookItem] = []
+        valid_runbook_ids: Set[str] = set()
+        if config.agent_suggest_runbooks and self.storage is not None:
+            enabled_runbooks = self.storage.list_runbooks(enabled_only=True)
+            valid_runbook_ids = {rb.id for rb in enabled_runbooks}
+
+        user_prompt = build_alert_user_prompt(msg)
+        if enabled_runbooks:
+            user_prompt = f"{user_prompt}\n{build_runbook_catalog_prompt(enabled_runbooks)}"
+
         messages: List[Dict[str, Any]] = [
             {"role": "system", "content": config.agent_system_prompt},
-            {"role": "user", "content": build_alert_user_prompt(msg)},
+            {"role": "user", "content": user_prompt},
         ]
         tool_call_records: List[Dict[str, Any]] = []
         tools_enabled = bool(
@@ -473,6 +555,9 @@ class LLMApiAnalyzer:
                         latency_ms=elapsed,
                     )
 
+                rec_rb_id, rec_rb_reason = extract_recommended_runbook(
+                    final_text, valid_runbook_ids
+                )
                 return AgentAnalysisResult(
                     message_id=msg.id,
                     success=True,
@@ -480,6 +565,8 @@ class LLMApiAnalyzer:
                     model=config.agent_model,
                     analysis=final_text,
                     tool_calls=tool_call_records,
+                    recommended_runbook_id=rec_rb_id,
+                    recommended_runbook_reason=rec_rb_reason,
                     latency_ms=elapsed,
                 )
 
@@ -563,7 +650,16 @@ class CLIAgentAnalyzer:
                 error="CLI Agent command (agent_cli_command) is empty.",
             )
 
-        full_prompt = f"{config.agent_system_prompt}\n\n{build_alert_user_prompt(msg)}"
+        enabled_runbooks: List[RunbookItem] = []
+        valid_runbook_ids: Set[str] = set()
+        if config.agent_suggest_runbooks and self.storage is not None:
+            enabled_runbooks = self.storage.list_runbooks(enabled_only=True)
+            valid_runbook_ids = {rb.id for rb in enabled_runbooks}
+
+        user_prompt = build_alert_user_prompt(msg)
+        if enabled_runbooks:
+            user_prompt = f"{user_prompt}\n{build_runbook_catalog_prompt(enabled_runbooks)}"
+        full_prompt = f"{config.agent_system_prompt}\n\n{user_prompt}"
         replacements: Dict[str, str] = {
             "prompt": full_prompt,
             "title": msg.title,
@@ -654,12 +750,17 @@ class CLIAgentAnalyzer:
                     latency_ms=elapsed,
                 )
 
+            rec_rb_id, rec_rb_reason = extract_recommended_runbook(
+                stdout_text, valid_runbook_ids
+            )
             return AgentAnalysisResult(
                 message_id=msg.id,
                 success=True,
                 engine="cli",
                 model=cli_label,
                 analysis=stdout_text,
+                recommended_runbook_id=rec_rb_id,
+                recommended_runbook_reason=rec_rb_reason,
                 latency_ms=elapsed,
             )
 
