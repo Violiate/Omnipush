@@ -30,6 +30,8 @@ __pycache__
 desktop/electron/node_modules
 desktop/electron/dist
 
-# 单元测试与旧版兼容单脚本
+# 单元测试、文档媒体资产、CI 配置与旧版兼容单脚本
 tests
+docs
+.github
 push.py

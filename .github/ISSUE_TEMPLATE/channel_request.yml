@@ -1,0 +1,39 @@
+name: 📡 许愿新推送渠道 / Webhook / 双向桥
+description: 希望 OmniPush 支持新的推送平台、Webhook 或免公网双向桥 / Request a new channel, webhook, or bridge
+title: "[Integration]: "
+labels: ["enhancement", "integration"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 接入类型 / Integration Type
+      options:
+        - 推送渠道 (Push Channel)
+        - 生态 Webhook 适配器 (Webhook Adapter)
+        - 老协议零改代码兼容层 (Drop-in Legacy Protocol)
+        - 免公网双向机器人桥 (NAT-Free Bidirectional Bridge)
+        - 零代码主动感知器 (Active Watcher)
+    validations:
+      required: true
+
+  - type: input
+    id: platform
+    attributes:
+      label: 平台或服务名称 / Platform Name
+      placeholder: 例如：Mattermost / Matrix / Microsoft Teams / 阿里云监控 / 1Panel
+    validations:
+      required: true
+
+  - type: input
+    id: docs_url
+    attributes:
+      label: 官方接口文档链接 / Official API Documentation URL
+      placeholder: https://...
+
+  - type: textarea
+    id: use_case
+    attributes:
+      label: 你的使用场景与期望效果 / Use Case & Details
+      placeholder: 简单说说你打算怎么用它，比如是否需要支持图片附件、卡片排版或双向按钮审批？
+    validations:
+      required: true

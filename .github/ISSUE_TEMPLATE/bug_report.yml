@@ -1,0 +1,49 @@
+name: 🐛 Bug 反馈 / Bug Report
+description: 反馈软件故障或不符合预期的行为 / Report a bug or unexpected behavior
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请确认**不要包含任何真实 API Key、Bot Token 或隐私数据**。
+        Thanks for reporting! Please make sure **not to include real API keys, bot tokens, or private data**.
+
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: 运行方式 / Deployment Mode
+      options:
+        - Windows 桌面端 (python -m omnipush desktop / start_desktop.bat)
+        - Electron 独立桌面客户端
+        - Docker / Docker Compose (NAS / Linux)
+        - MCP Server (Claude Code / Cursor / Codex / DeepSeek Harness)
+        - MCP Guard Proxy (python -m omnipush mcp-proxy)
+        - 纯 Python 服务端 / CLI
+    validations:
+      required: true
+
+  - type: input
+    id: env
+    attributes:
+      label: 系统与版本 / OS & Python Version
+      placeholder: 例如：Windows 11 + Python 3.12 / 飞牛 fnOS Docker
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述与复现步骤 / Description & Steps to Reproduce
+      placeholder: |
+        1. 进入哪个页面或运行了什么命令
+        2. 填写了什么配置（请脱敏）
+        3. 实际发生了什么，预期应该发生什么
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 报错日志（可选，请先脱敏）/ Error Logs (Optional, redacted)
+      render: shell

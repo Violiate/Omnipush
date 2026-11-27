@@ -98,12 +98,16 @@ async function waitForGatewayReady(maxWaitMs = 18000) {
 function spawnPythonBackend() {
   const pyCmd = resolvePythonExecutable();
   const args = ["-m", "omnipush", "serve", "--host", HOST, "--port", String(PORT)];
+  const childEnv = Object.assign({}, process.env, {
+    PYTHONUTF8: "1",
+    PYTHONIOENCODING: "utf-8",
+  });
+  if (app.isPackaged && !childEnv.OMNIPUSH_VERSION) {
+    childEnv.OMNIPUSH_VERSION = app.getVersion();
+  }
   const child = spawn(pyCmd, args, {
     cwd: PROJECT_ROOT,
-    env: Object.assign({}, process.env, {
-      PYTHONUTF8: "1",
-      PYTHONIOENCODING: "utf-8",
-    }),
+    env: childEnv,
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });

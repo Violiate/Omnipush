@@ -9,13 +9,16 @@ venv/
 env/
 
 # Runtime data & local secrets
+omnipush/_build_version.txt
 data/*.db
 data/*.db-journal
 data/*.db-wal
 data/*.db-shm
+data/media/
 data/config.local.json
 data/desktop_profile/
 data/chrome_app_profile/
+.gemini/
 .env
 *.log
 

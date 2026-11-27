@@ -1,0 +1,20 @@
+name: ✨ 功能建议 / Feature Request
+description: 提出新点子或体验优化建议 / Suggest a new feature or UX improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你遇到了什么痛点？/ What problem does this solve?
+      placeholder: 描述一下你遇到的真实使用场景...
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: 你希望怎么实现？/ Proposed Solution
+      placeholder: 描述你期望的交互方式、CLI 命令或界面表现...
+    validations:
+      required: true
