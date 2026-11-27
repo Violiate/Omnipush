@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#09090b" />
+  <meta name="theme-color" content="#f7f7f8" />
   <title>OmniPush — 通用消息推送客户端</title>
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="manifest" href="/manifest.json" />
@@ -419,7 +419,7 @@
                   <label class="form-label" for="pg-title">
                     <span>消息标题 <span class="tag-required">必填</span></span>
                   </label>
-                  <input type="text" class="input" id="pg-title" value="任务运行完成提醒" required />
+                  <input type="text" class="input" id="pg-title" value="任务完成" required />
                 </div>
                 <div class="form-group">
                   <label class="form-label" for="pg-level">重要程度</label>
@@ -439,7 +439,7 @@
                   <span>消息正文 <span class="tag-required">必填</span></span>
                   <span class="form-hint">直接写普通文字或 Markdown 都可以</span>
                 </label>
-                <textarea class="textarea" id="pg-content" rows="5" required>数据备份已经顺利完成，共处理 128 个文件，耗时 18 秒。</textarea>
+                <textarea class="textarea" id="pg-content" rows="5" required>数据已顺利保存</textarea>
               </div>
 
               <div class="form-group">

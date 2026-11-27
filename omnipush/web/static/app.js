@@ -3,7 +3,7 @@
   "use strict";
 
   const STORAGE_KEY_API = "omnipush_api_key";
-  const STORAGE_KEY_THEME = "omnipush_theme";
+  const STORAGE_KEY_THEME = "omnipush_theme_v2";
   const STORAGE_KEY_HIDE_GUIDE = "omnipush_hide_onboarding";
   const SECRET_MASK = "********";
 
@@ -443,16 +443,16 @@
   // Theme, Desktop Shell & Session Key
   // -------------------------------------------------------------------------
   function initTheme() {
-    const saved = localStorage.getItem(STORAGE_KEY_THEME) || "dark";
+    const saved = localStorage.getItem(STORAGE_KEY_THEME) || "light";
     applyTheme(saved);
     $("btn-theme-toggle").addEventListener("click", function () {
-      const curr = document.documentElement.getAttribute("data-theme") || "dark";
+      const curr = document.documentElement.getAttribute("data-theme") || "light";
       applyTheme(curr === "dark" ? "light" : "dark");
     });
   }
 
   function applyTheme(theme) {
-    const normalized = theme === "light" ? "light" : "dark";
+    const normalized = theme === "dark" ? "dark" : "light";
     document.documentElement.setAttribute("data-theme", normalized);
     localStorage.setItem(STORAGE_KEY_THEME, normalized);
     const btn = $("btn-theme-toggle");
@@ -635,7 +635,7 @@
       { label: "快捷操作：一键开启本机右下角弹窗", hint: "零配置体验", run: function () { quickEnableDesktopToast(); } },
       { label: "快捷操作：添加新的接收方式", hint: "动作", run: function () { switchView("channels"); openChannelModal(null, null); } },
       { label: "快捷操作：切换深色 / 浅色界面", hint: "外观", run: function () {
-        const curr = document.documentElement.getAttribute("data-theme") || "dark";
+        const curr = document.documentElement.getAttribute("data-theme") || "light";
         applyTheme(curr === "dark" ? "light" : "dark");
       } },
     ];
@@ -2066,6 +2066,21 @@
     return payload;
   }
 
+  function encodeReadableUrlSegment(raw, maxLen) {
+    let clean = String(raw || "").replace(/\r?\n+/g, " ").trim();
+    if (maxLen && clean.length > maxLen) {
+      clean = clean.slice(0, maxLen) + "...";
+    }
+    return clean
+      .replace(/%/g, "%25")
+      .replace(/\//g, "%2F")
+      .replace(/\?/g, "%3F")
+      .replace(/#/g, "%23")
+      .replace(/&/g, "%26")
+      .replace(/"/g, "%22")
+      .replace(/ /g, "%20");
+  }
+
   function updatePlaygroundSnippets() {
     const codeEl = $("pg-generated-code");
     if (!codeEl) return;
@@ -2078,13 +2093,13 @@
 
     if (state.pgCodeTab === "python") {
       codeEl.textContent =
-        "# 方法 A：请求当前运行中的推送软件（推荐，会自动发往你在界面配好的所有设备）\n" +
+        "# 方法 1：用 requests 发送（支持长图文、Markdown 排版与多选渠道）\n" +
         "import requests\n\n" +
         'requests.post(\n    "' + origin + '/api/v1/push",\n' +
         "    json=" + JSON.stringify(payloadWithToken, null, 4) + "\n)\n\n" +
-        "# 方法 B：不启动桌面端，直接把根目录 push.py 导入你的脚本使用（兼容旧写法）\n" +
-        "from push import send_push\n" +
-        "send_push(" + JSON.stringify(p.content) + ", title=" + JSON.stringify(p.title) + ")";
+        "# 方法 2：连 requests 库都不想装？Python 自带标准库一行搞定（适合简短通知）\n" +
+        "import urllib.request, urllib.parse\n" +
+        'urllib.request.urlopen("' + origin + '/push/" + urllib.parse.quote(' + JSON.stringify(p.title) + ') + "/" + urllib.parse.quote(' + JSON.stringify(p.content.replace(/\r?\n+/g, " ").slice(0, 60)) + "))";
       return;
     }
 
@@ -2110,19 +2125,26 @@
     if (p.profile) qs.set("profile", p.profile);
     if (bodyToken) qs.set("token", bodyToken);
     const queryStr = qs.toString() ? "?" + qs.toString() : "";
+    const isLongOrMultiline = p.content.length > 36 || /\r|\n/.test(p.content);
     const barkUrl =
       origin +
       "/push/" +
-      encodeURIComponent(p.title) +
+      encodeReadableUrlSegment(p.title || "任务完成", 24) +
       "/" +
-      encodeURIComponent(p.content) +
+      encodeReadableUrlSegment(p.content || "数据已顺利保存", 36) +
       queryStr;
+
+    const longHint = isLongOrMultiline
+      ? "\n# （提示：你刚才写的正文比较长或包含换行，一行网址适合发简短提醒；发长文请点上方「Python 脚本」或「通用 POST 请求」）"
+      : "";
 
     codeEl.textContent =
       "# 最省事的方法：直接用浏览器打开、或者任何语言请求下面这行网址就能发通知！\n" +
-      "# （把网址最后两段换成你自己的「标题」和「内容」即可）\n\n" +
+      "# 格式就是：软件地址/push/你的标题/你的内容" +
+      longHint +
+      "\n\n" +
       barkUrl +
-      "\n\n# 如果在命令行或脚本里用 curl 调用：\n" +
+      "\n\n# 如果在终端或 Shell 脚本里调用：\n" +
       'curl "' + barkUrl + '"';
   }
 

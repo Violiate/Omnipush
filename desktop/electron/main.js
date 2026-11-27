@@ -202,7 +202,7 @@ function createMainWindow() {
     minHeight: 640,
     show: false,
     title: "OmniPush — 通用推送与智能排障中枢",
-    backgroundColor: "#090d16",
+    backgroundColor: "#f7f7f8",
     autoHideMenuBar: true,
     icon: appIcon,
     webPreferences: {

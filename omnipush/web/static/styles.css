@@ -4,8 +4,7 @@
    Zero External Dependencies
    ========================================================================== */
 
-:root,
-[data-theme="dark"] {
+html[data-theme="dark"] {
   --bg-canvas: #09090b;
   --bg-sidebar: #0c0c0f;
   --bg-topbar: rgba(9, 9, 11, 0.84);
@@ -68,6 +67,7 @@
   color-scheme: dark;
 }
 
+:root,
 [data-theme="light"] {
   --bg-canvas: #f7f7f8;
   --bg-sidebar: #f1f1f3;

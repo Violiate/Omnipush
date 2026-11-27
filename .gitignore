@@ -30,3 +30,7 @@ desktop/electron/out/
 Thumbs.db
 .idea/
 .vscode/
+
+# Personal local legacy script (not part of open-source repository)
+/push.py
+

@@ -17,7 +17,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 
-import push as legacy_push
+try:
+    import push as legacy_push
+except ImportError:
+    legacy_push = None
 from omnipush import (
     ApprovalRecord,
     CHANNEL_REGISTRY,
@@ -865,6 +868,7 @@ class TestEngineAndStoragePipeline(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await self.engine.flush_dnd_queue())
 
 
+@unittest.skipIf(legacy_push is None, "Local-only push.py is excluded from open-source repository")
 class TestLegacyPushBackwardCompatibility(unittest.TestCase):
     """5. Verify 100% compatibility of root `push.py` (env vars, 6 legacy methods, new channels, and standalone fallback)."""
 
