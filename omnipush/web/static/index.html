@@ -33,7 +33,7 @@
       </button>
 
       <nav class="nav-list" id="sidebar-nav">
-        <div class="nav-section-label">日常使用</div>
+        <div class="nav-section-label">日常收发</div>
         <button type="button" class="nav-item active" data-view="dashboard">
           <span class="nav-item-left">
             <span class="nav-icon">
@@ -67,48 +67,59 @@
             <span class="nav-icon">
               <svg class="ico" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
             </span>
-            <span class="nav-label">群发分组与免打扰</span>
+            <span class="nav-label">免打扰·分组·多人订阅</span>
           </span>
           <span class="nav-badge" id="nav-badge-dnd" style="display:none;">0</span>
         </button>
 
+        <div class="nav-section-label">自动盯梢（免写代码）</div>
         <button type="button" class="nav-item" data-view="watchdog">
           <span class="nav-item-left">
             <span class="nav-icon">
               <svg class="ico" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
             </span>
-            <span class="nav-label">防失联看门狗</span>
+            <span class="nav-label">自动盯网页 / 显卡 / 任务</span>
           </span>
           <span class="nav-badge warn" id="nav-badge-watchdog" style="display:none;">0</span>
         </button>
 
-        <div class="nav-section-label">AI 进阶功能（选配）</div>
+        <div class="nav-section-label">手机互动与 AI 助手（选配）</div>
+        <button type="button" class="nav-item" data-view="bridges">
+          <span class="nav-item-left">
+            <span class="nav-icon">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            </span>
+            <span class="nav-label">在微信 / 飞书回消息控机</span>
+          </span>
+          <span class="nav-badge online" id="nav-badge-bridges" style="display:none;">0</span>
+        </button>
+
         <button type="button" class="nav-item" data-view="agent">
           <span class="nav-item-left">
             <span class="nav-icon">
               <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3"/></svg>
             </span>
-            <span class="nav-label">AI 自动帮看报错</span>
+            <span class="nav-label">AI 看报错与自动修复</span>
           </span>
         </button>
 
         <button type="button" class="nav-item" data-view="mcp">
           <span class="nav-item-left">
             <span class="nav-icon">
-              <svg class="ico" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg>
+              <svg class="ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
             </span>
-            <span class="nav-label">连接编程 AI 与审批</span>
+            <span class="nav-label">连接编程 AI 与安全锁</span>
           </span>
           <span class="nav-badge warn" id="nav-badge-approvals" style="display:none;">0</span>
         </button>
 
-        <div class="nav-section-label">记录与设置</div>
+        <div class="nav-section-label">记录与安全</div>
         <button type="button" class="nav-item" data-view="history">
           <span class="nav-item-left">
             <span class="nav-icon">
               <svg class="ico" viewBox="0 0 24 24"><path d="M12 8v4l2.5 2.5"/><circle cx="12" cy="12" r="9"/></svg>
             </span>
-            <span class="nav-label">发送记录与密码设置</span>
+            <span class="nav-label">发送记录·密码·换机备份</span>
           </span>
         </button>
       </nav>
@@ -265,6 +276,48 @@
             </div>
           </div>
 
+          <!-- OmniPush 2.0 System Overview Badges Strip -->
+          <div class="overview-strip">
+            <button type="button" class="overview-chip" id="chip-jump-watchers" data-jump="watchdog">
+              <div class="overview-chip-left">
+                <span class="overview-chip-icon info">
+                  <svg class="ico" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                </span>
+                <div>
+                  <div class="overview-chip-label">正在帮我盯的任务</div>
+                  <div class="overview-chip-sub">自动盯网页、显卡、文件夹与定时任务</div>
+                </div>
+              </div>
+              <span class="overview-chip-num" id="stat-watchers-active">0</span>
+            </button>
+
+            <button type="button" class="overview-chip" data-jump="bridges">
+              <div class="overview-chip-left">
+                <span class="overview-chip-icon success">
+                  <svg class="ico" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                </span>
+                <div>
+                  <div class="overview-chip-label">已连上的聊天机器人</div>
+                  <div class="overview-chip-sub">微信 / 飞书 / 钉钉 / 企业微信 / QQ / Telegram</div>
+                </div>
+              </div>
+              <span class="overview-chip-num" id="stat-bridges-online">0</span>
+            </button>
+
+            <button type="button" class="overview-chip" data-jump="routing">
+              <div class="overview-chip-left">
+                <span class="overview-chip-icon brand">
+                  <svg class="ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                </span>
+                <div>
+                  <div class="overview-chip-label">今日挡掉的重复消息</div>
+                  <div class="overview-chip-sub">相似内容不重复发，自动省心防刷屏</div>
+                </div>
+              </div>
+              <span class="overview-chip-num" id="stat-dedup-today">0</span>
+            </button>
+          </div>
+
           <!-- Live Feed + Summary -->
           <div class="two-col-grid">
             <div class="card">
@@ -319,11 +372,11 @@
               </div>
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                 <div class="segmented-tabs" id="channel-category-tabs">
-                  <button type="button" class="seg-tab active" data-cat="recommended">新手推荐 (7)</button>
-                  <button type="button" class="seg-tab" data-cat="domestic">国内平台 (10)</button>
-                  <button type="button" class="seg-tab" data-cat="international">国外与自建 (7)</button>
-                  <button type="button" class="seg-tab" data-cat="system">邮箱与弹窗 (3)</button>
-                  <button type="button" class="seg-tab" data-cat="all">全部 (20)</button>
+                  <button type="button" class="seg-tab active" data-cat="recommended">新手推荐 (<span id="tab-count-recommended">7</span>)</button>
+                  <button type="button" class="seg-tab" data-cat="domestic">国内平台 (<span id="tab-count-domestic">11</span>)</button>
+                  <button type="button" class="seg-tab" data-cat="international">国外与自建 (<span id="tab-count-international">7</span>)</button>
+                  <button type="button" class="seg-tab" data-cat="system">电话·短信·邮箱·弹窗 (<span id="tab-count-system">4</span>)</button>
+                  <button type="button" class="seg-tab" data-cat="all">全部 (<span id="tab-count-all">22</span>)</button>
                 </div>
                 <div class="search-box">
                   <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -335,14 +388,21 @@
           </div>
         </section>
 
-        <!-- ==================== 3. ROUTING & DND VIEW ==================== -->
+        <!-- ==================== 3. DND, GROUPS & SUBSCRIPTION CHANNELS VIEW ==================== -->
         <section class="view-pane" id="view-routing">
-          <div class="two-col-grid">
+          <div class="subview-bar" id="routing-subtabs">
+            <button type="button" class="subview-btn active" data-rtab="dnd">1. 睡觉免打扰与防漏接</button>
+            <button type="button" class="subview-btn" data-rtab="groups">2. 群发分组与废话屏蔽</button>
+            <button type="button" class="subview-btn" data-rtab="topics">3. 多人订阅频道</button>
+          </div>
+
+          <!-- Tab 1: DND, Dedup & Anti-Miss -->
+          <div id="rt-pane-dnd" class="two-col-grid">
             <div class="card">
               <div class="card-header">
                 <div>
-                  <h2 class="card-title">夜间免打扰与防刷屏</h2>
-                  <p class="card-desc">睡觉时间自动帮你把普通通知攒起来静音，但遇到「紧急呼叫」级别的严重故障依然会照常响铃提醒你</p>
+                  <h2 class="card-title">睡觉免打扰、防重复与防漏接</h2>
+                  <p class="card-desc">睡觉时先存着不吵你、自动挡掉重复刷屏消息，还可按需开启消息合并和没点“收到”自动再催</p>
                 </div>
               </div>
 
@@ -371,15 +431,78 @@
                   </div>
                 </div>
 
-                <div class="form-group">
-                  <label class="form-label" for="global-dedup-input">防重复刷屏间隔（秒）</label>
-                  <input type="number" min="0" step="1" class="input mono" id="global-dedup-input" value="0" />
-                  <span class="form-hint">防止脚本死循环狂震手机：比如填 300，代表 5 分钟内一模一样的消息只发第 1 条（填 0 表示不限制）</span>
+                <div class="form-grid" style="margin-bottom:12px;">
+                  <div class="form-group">
+                    <label class="form-label" for="global-dedup-input">防重复刷屏间隔（秒）</label>
+                    <input type="number" min="0" step="1" class="input mono" id="global-dedup-input" value="0" />
+                    <span class="form-hint">填 300 代表 5 分钟内同类消息只发第 1 条（0 表示关闭）</span>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="global-dedup-mode">防重复判断方式</label>
+                    <select class="select" id="global-dedup-mode">
+                      <option value="smart" selected>相似内容不重复发（自动忽略时间、编号等变化）</option>
+                      <option value="exact">内容一字不差才算重复</option>
+                    </select>
+                    <span class="form-hint">推荐默认选项，防止同一报错因时间或编号不同反复刷屏</span>
+                  </div>
                 </div>
 
-                <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:16px;">
+                <!-- Opt-In: Message Burst Merge -->
+                <div class="optin-box">
+                  <div class="optin-box-head">
+                    <div>
+                      <strong>短时间消息太多时，自动合并成一条发给我<span class="optin-tag">选配·默认关闭</span></strong>
+                      <div class="form-hint">开启后，如果短时间内连续冒出很多条提醒，软件会自动攒起来合成一条发给你，防止手机响个不停</div>
+                    </div>
+                    <label class="switch">
+                      <input type="checkbox" id="storm-guard-enabled" />
+                      <span class="switch-slider"></span>
+                    </label>
+                  </div>
+                  <div class="optin-box-body" id="storm-guard-body" style="display:none;">
+                    <div class="form-grid">
+                      <div class="form-group">
+                        <label class="form-label" for="storm-window-seconds">统计时间范围（秒）</label>
+                        <input type="number" min="10" step="1" class="input mono" id="storm-window-seconds" value="60" />
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label" for="storm-threshold">超过多少条就开始合并</label>
+                        <input type="number" min="2" step="1" class="input mono" id="storm-threshold" value="10" />
+                      </div>
+                    </div>
+                    <div style="display:flex;justify-content:flex-end;">
+                      <button type="button" class="btn btn-sm" id="btn-flush-storm">立即发出攒下的合并消息</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Opt-In: Important Notice Re-Reminder -->
+                <div class="optin-box">
+                  <div class="optin-box-head">
+                    <div>
+                      <strong>重要通知没点“收到”时，自动换备用方式再催我<span class="optin-tag">选配·默认关闭</span></strong>
+                      <div class="form-hint">开启后，发送“紧急呼叫”或勾选“需要我点收到确认”的通知时会附带确认链接；超时没点“收到”，就自动改用你选好的备用方式（如电话/短信）再催一次</div>
+                    </div>
+                    <label class="switch">
+                      <input type="checkbox" id="escalation-enabled" />
+                      <span class="switch-slider"></span>
+                    </label>
+                  </div>
+                  <div class="optin-box-body" id="escalation-body" style="display:none;">
+                    <div class="form-group" style="margin-bottom:6px;">
+                      <label class="form-label" for="escalation-timeout-seconds">超过多久没点“收到”就再催我（秒）</label>
+                      <input type="number" min="10" step="1" class="input mono" id="escalation-timeout-seconds" value="180" />
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                      <label class="form-label">没点“收到”时，换用哪些备用方式再催我？</label>
+                      <div class="pill-selector" id="escalation-channels-pills"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:14px;">
                   <button type="button" class="btn" id="btn-routing-flush-dnd">把暂存的消息立即汇总发出</button>
-                  <button type="submit" class="btn btn-primary">保存免打扰设置</button>
+                  <button type="submit" class="btn btn-primary">保存免打扰与防漏接设置</button>
                 </div>
               </form>
             </div>
@@ -387,8 +510,22 @@
             <div class="card">
               <div class="card-header">
                 <div>
+                  <h2 class="card-title">等待你点“收到”的重要通知 (<span id="escalations-count">0</span>)</h2>
+                  <p class="card-desc">开启“重要通知没点收到自动再催我”后，等待你确认的通知会显示在这里，点「我已收到，不用再催」即可停止后续催促</p>
+                </div>
+                <button type="button" class="btn btn-sm" id="btn-refresh-escalations">刷新</button>
+              </div>
+              <div id="escalations-list-container" style="display:flex;flex-direction:column;gap:8px;"></div>
+            </div>
+          </div>
+
+          <!-- Tab 2: Broadcast Groups & Keyword Filter Rules -->
+          <div id="rt-pane-groups" class="stack-col" style="display:none;">
+            <div class="card">
+              <div class="card-header">
+                <div>
                   <h2 class="card-title">群发分组（平时可不建，默认全发）</h2>
-                  <p class="card-desc">如果你配了好几种接收方式，可以建个分组：比如「工作通知」只发飞书，「重要故障」同时发手机和邮箱，还能设备用通道</p>
+                  <p class="card-desc">如果你配了好几种接收方式，可以建个分组：比如「工作通知」只发飞书，「重要故障」同时发手机和邮箱，还能给分组单独配防重复和没点“收到”再催</p>
                 </div>
                 <button type="button" class="btn btn-primary" id="btn-new-profile">
                   <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
@@ -397,51 +534,554 @@
               </div>
               <div id="profiles-list-container" style="display:flex;flex-direction:column;gap:10px;"></div>
             </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">关键词屏蔽与紧急提醒规则</h2>
+                  <p class="card-desc">专治第三方软件废话多：包含「测试 / 广告」的通知可直接静默拦下；包含「磁盘已满 / 宕机 / 欠费」的通知可自动升级为「紧急呼叫」，半夜也能穿透免打扰响铃叫醒你</p>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm" id="btn-rule-preset-drop">+ 快捷模板：屏蔽测试废话</button>
+                  <button type="button" class="btn btn-sm" id="btn-rule-preset-critical">+ 快捷模板：危险词强制响铃</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-new-rule">添加规则</button>
+                </div>
+              </div>
+              <div id="rules-list-container" style="display:flex;flex-direction:column;gap:10px;"></div>
+            </div>
           </div>
 
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h2 class="card-title">关键词屏蔽与紧急升级规则</h2>
-                <p class="card-desc">专治第三方软件废话多：包含「测试 / 广告」的通知可直接静默拦下；包含「磁盘已满 / 宕机 / 欠费」的通知可自动升级为「紧急呼叫」，半夜也能穿透免打扰响铃叫醒你</p>
+          <!-- Tab 3: Multi-User Subscription Channels -->
+          <div id="rt-pane-topics" style="display:none;">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">多人订阅频道（发个链接让别人自己订阅）<span class="optin-tag">多人群发·自助退订</span></h2>
+                  <p class="card-desc">创建公开或带邀请码的订阅频道（如「实验室显卡空闲提醒」「新版本发布通知」），同事或朋友打开订阅链接自助填入自己的 Bark / 邮箱 / 飞书即可接收群发，每条通知自动附带一键退订链接</p>
+                </div>
+                <button type="button" class="btn btn-primary" id="btn-new-topic">
+                  <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                  <span>新建订阅频道</span>
+                </button>
               </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button type="button" class="btn btn-sm" id="btn-rule-preset-drop">+ 快捷模板：屏蔽测试废话</button>
-                <button type="button" class="btn btn-sm" id="btn-rule-preset-critical">+ 快捷模板：危险词强制响铃</button>
-                <button type="button" class="btn btn-primary btn-sm" id="btn-new-rule">添加规则</button>
-              </div>
+              <div class="three-col-grid" id="topics-list-container"></div>
             </div>
-            <div id="rules-list-container" style="display:flex;flex-direction:column;gap:10px;"></div>
           </div>
         </section>
 
-        <!-- ==================== 3B. HEARTBEAT WATCHDOG VIEW ==================== -->
+        <!-- ==================== 3B. SCHEDULED HEARTBEAT & AUTO MONITORS VIEW ==================== -->
         <section class="view-pane" id="view-watchdog">
-          <div class="card">
+          <div class="subview-bar" id="watchdog-subtabs">
+            <button type="button" class="subview-btn active" data-wdtab="passive">1. 定时任务防失联（没按时打卡就提醒）</button>
+            <button type="button" class="subview-btn" data-wdtab="active">2. 自动盯梢任务（盯网页 / 显卡 / 文件夹 / 报错）</button>
+          </div>
+
+          <!-- Tab 1: Scheduled Heartbeat Check -->
+          <div id="wd-pane-passive" class="card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">防失联看门狗（定时任务断电 / 卡死主动报警）</h2>
-                <p class="card-desc">普通通知只有在脚本还活着时才能发报错。万一电脑死机、NAS 断电、或者每天凌晨的备份任务根本没启动，看门狗发现它超时没访问「报到网址」，就会主动发紧急警报提醒你！</p>
+                <h2 class="card-title">定时任务防失联（断电 / 卡死 / 没按时跑就主动提醒）</h2>
+                <p class="card-desc">普通通知只有在脚本还活着时才能发报错。万一电脑死机、NAS 断电、或者每天凌晨的备份任务根本没启动，这里发现它超时没访问「打卡网址」，就会主动发紧急提醒通知你！</p>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button type="button" class="btn btn-sm" id="btn-wd-preset-daily">+ 快捷创建：每日备份检查</button>
                 <button type="button" class="btn btn-primary" id="btn-new-watchdog">
                   <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-                  <span>添加看门狗任务</span>
+                  <span>添加定时打卡任务</span>
                 </button>
               </div>
             </div>
             <div class="three-col-grid" id="watchdogs-list-container"></div>
           </div>
+
+          <!-- Tab 2: No-Code Auto Monitors -->
+          <div id="wd-pane-active" class="card" style="display:none;">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">自动盯梢任务<span class="optin-tag">选配·默认关闭</span></h2>
+                <p class="card-desc">不用写爬虫和脚本！支持盯网页变化（可让 AI 帮你看懂内容）、盯数据接口里的数字、盯网站文章更新、盯显卡空闲/高温、文件夹有新图片自动发手机、盯着软件日志文件一出现报错就发给我，以及网站证书到期提醒</p>
+              </div>
+              <button type="button" class="btn btn-primary" id="btn-new-watcher">
+                <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                <span>添加自动盯梢任务</span>
+              </button>
+            </div>
+
+            <div class="switch-row" style="margin-bottom:14px;">
+              <div>
+                <strong>允许监控家里或公司局域网里的设备（如路由器、群晖/飞牛 NAS） <span class="optin-tag">安全选配·默认关闭</span></strong>
+                <div class="form-hint">默认只允许访问公网网址。如果需要盯家里或公司内网的路由器、NAS 等设备，请打开此开关。</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="watcher-allow-lan-input" />
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+
+            <div class="three-col-grid" id="watchers-list-container"></div>
+          </div>
+        </section>
+
+        <!-- ==================== 3C. CHAT BOT REMOTE CONTROL WORKBENCH ==================== -->
+        <section class="view-pane" id="view-bridges">
+          <!-- Global Remote Command Control Bar -->
+          <div class="card">
+            <div class="card-header" style="margin-bottom:10px;">
+              <div>
+                <h2 class="card-title">在微信 / 飞书里回消息控机<span class="optin-tag">免公网 IP</span></h2>
+                <p class="card-desc">家里宽带、宿舍网、公司内网没有公网 IP 也能用！选好下面任意一个聊天软件连上，出门在外直接发中文就能批复、填验证码、查电脑状态或执行修复。</p>
+              </div>
+              <button type="button" class="btn btn-sm" id="btn-refresh-bridges">刷新连接状态</button>
+            </div>
+
+            <div class="switch-row">
+              <div>
+                <strong>允许在聊天框发消息查电脑状态、改设置</strong>
+                <div class="form-hint">仅响应你绑定的本人账号；关闭后仍可在手机里点同意或拒绝，但暂停响应查状态、改免打扰或执行修复等控机指令</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="chatops-enabled-input" checked />
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+
+            <div class="chatops-chips">
+              <span class="chatops-chip">发 <code>1</code> 或 <code>同意</code> 批准待办</span>
+              <span class="chatops-chip">发 <code>2</code> 或 <code>拒绝</code> 驳回待办</span>
+              <span class="chatops-chip">发 <code>验证码 123456</code> 自动填入</span>
+              <span class="chatops-chip">发 <code>状态</code> 看电脑情况</span>
+              <span class="chatops-chip">发 <code>待办</code> 看有哪些事等你拍板</span>
+              <span class="chatops-chip">发 <code>最近报错</code> 看最新故障</span>
+              <span class="chatops-chip">发 <code>开启免打扰</code> / <code>关闭免打扰</code></span>
+              <span class="chatops-chip">发 <code>修复 动作名</code> 执行修复</span>
+            </div>
+          </div>
+
+          <!-- Single-Platform Picker Tabs -->
+          <div class="bridge-picker-tabs" id="bridge-picker-tabs">
+            <button type="button" class="bridge-picker-btn active" data-brtab="wechat_clawbot">
+              <span class="bridge-picker-dot" id="bridge-dot-wechat_clawbot"></span>
+              <span>个人微信扫一扫（最推荐）</span>
+            </button>
+            <button type="button" class="bridge-picker-btn" data-brtab="feishu_ws">
+              <span class="bridge-picker-dot" id="bridge-dot-feishu_ws"></span>
+              <span>飞书</span>
+            </button>
+            <button type="button" class="bridge-picker-btn" data-brtab="dingtalk_stream">
+              <span class="bridge-picker-dot" id="bridge-dot-dingtalk_stream"></span>
+              <span>钉钉</span>
+            </button>
+            <button type="button" class="bridge-picker-btn" data-brtab="wecom_aibot">
+              <span class="bridge-picker-dot" id="bridge-dot-wecom_aibot"></span>
+              <span>企业微信</span>
+            </button>
+            <button type="button" class="bridge-picker-btn" data-brtab="onebot_ws">
+              <span class="bridge-picker-dot" id="bridge-dot-onebot_ws"></span>
+              <span>QQ</span>
+            </button>
+            <button type="button" class="bridge-picker-btn" data-brtab="telegram">
+              <span class="bridge-picker-dot" id="bridge-dot-telegram"></span>
+              <span>Telegram</span>
+            </button>
+            <button type="button" class="bridge-picker-btn" data-brtab="tunnel">
+              <span class="bridge-picker-dot" id="bridge-dot-tunnel"></span>
+              <span>手机流量外网开关</span>
+            </button>
+          </div>
+
+          <div class="bridge-panels-wrap" id="bridge-panels-wrap">
+            <!-- 1. Personal WeChat QR Scan -->
+            <div class="bridge-card bridge-panel" data-brpanel="wechat_clawbot">
+              <div class="bridge-card-head">
+                <div>
+                  <h3 class="bridge-card-title">
+                    <span>个人微信扫一扫（最推荐·免公网 IP）</span>
+                    <span class="badge" id="bridge-status-wechat_clawbot">未启用</span>
+                  </h3>
+                  <p class="bridge-card-desc">用个人微信扫一下屏幕上的二维码即可绑定，不用申请公众号也不用公网 IP，直接在微信聊天框里收发通知、批复和发指令</p>
+                </div>
+                <label class="switch" title="开启或暂停个人微信机器人">
+                  <input type="checkbox" id="br-wechat-enabled" />
+                  <span class="switch-slider"></span>
+                </label>
+              </div>
+
+              <div class="bridge-step-guide">
+                <div class="bridge-step-guide-title">3 步快速绑定个人微信</div>
+                <ol>
+                  <li>点击下方「一键微信扫码绑定」，用手机微信扫弹出的二维码并点确认；</li>
+                  <li>扫码确认后会自动填好你的微信账号，打开右上角开关并点「保存机器人设置」；</li>
+                  <li>如果没自动识别出你的账号，不用到处找 ID，给机器人发一句「你好」，点下方出现的「一键绑定我本人」即可！</li>
+                </ol>
+              </div>
+
+              <div class="unverified-sender-slot" id="br-unverified-wechat_clawbot" style="display:none;"></div>
+
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:8px;background:var(--bg-surface-2);border:1px solid var(--border-subtle);">
+                <div style="font-size:12px;color:var(--text-secondary);" id="br-wechat-bind-info">尚未扫码绑定微信账号</div>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-wechat-qr-bind">一键微信扫码绑定</button>
+              </div>
+
+              <form id="form-bridge-wechat">
+                <div class="form-grid" style="margin-bottom:10px;">
+                  <div class="form-group">
+                    <label class="form-label" for="br-wechat-fallback">微信休眠时的备用提醒方式 <span class="tag-optional">推荐选填</span></label>
+                    <select class="select" id="br-wechat-fallback">
+                      <option value="">不设置备用提醒方式</option>
+                    </select>
+                    <span class="form-hint">长时间未聊导致微信暂停推送时，自动改用这里选好的方式提醒你回复 1 唤醒</span>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="br-wechat-users">允许操控的本人微信账号 <span class="tag-optional">发“你好”可自动识别</span></label>
+                    <input type="text" class="input mono" id="br-wechat-users" placeholder="扫码确认或发句“你好”后可自动填入" />
+                    <span class="form-hint">多个账号用逗号隔开，未绑定的陌生人消息一律自动拦截</span>
+                  </div>
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <span id="br-wechat-err" style="font-size:11.5px;color:var(--text-tertiary);">默认关闭，扫码并打开右上角开关后自动运行</span>
+                  <button type="submit" class="btn btn-primary btn-sm">保存机器人设置</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- 2. Feishu Bot -->
+            <div class="bridge-card bridge-panel" data-brpanel="feishu_ws" style="display:none;">
+              <div class="bridge-card-head">
+                <div>
+                  <h3 class="bridge-card-title">
+                    <span>飞书机器人（免公网 IP）</span>
+                    <span class="badge" id="bridge-status-feishu_ws">未启用</span>
+                  </h3>
+                  <p class="bridge-card-desc">不用公网 IP 和域名，电脑主动连上飞书，在手机飞书里直接点按钮或回消息即可</p>
+                </div>
+                <label class="switch" title="开启或暂停飞书机器人">
+                  <input type="checkbox" id="br-feishu-enabled" />
+                  <span class="switch-slider"></span>
+                </label>
+              </div>
+
+              <div class="bridge-step-guide">
+                <div class="bridge-step-guide-title">3 步手把手连上飞书</div>
+                <ol>
+                  <li>打开 <code>open.feishu.cn</code> 点「创建企业自建应用」→ 复制凭证页的 App ID 和 App Secret 填在下面；</li>
+                  <li>在飞书后台「事件与回调」里把订阅方式选为「使用长连接接收事件」并添加「接收消息」事件，开启机器人能力后发布应用；</li>
+                  <li>保存并打开右上角开关，不用到处找 ID，拿手机飞书给机器人发一句「你好」，在下方点「一键绑定我本人」即可！</li>
+                </ol>
+              </div>
+
+              <div class="unverified-sender-slot" id="br-unverified-feishu_ws" style="display:none;"></div>
+
+              <form id="form-bridge-feishu">
+                <div class="form-grid" style="margin-bottom:10px;">
+                  <div class="form-group">
+                    <label class="form-label" for="br-feishu-app-id">应用编号 (App ID) <span class="tag-required">必填</span></label>
+                    <input type="text" class="input mono" id="br-feishu-app-id" placeholder="cli_..." />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="br-feishu-app-secret">应用密钥 (App Secret) <span class="tag-required">必填</span></label>
+                    <input type="password" class="input mono" id="br-feishu-app-secret" placeholder="留空或保持 ******** 不改原密钥" autocomplete="off" />
+                  </div>
+                  <div class="form-group full">
+                    <label class="form-label" for="br-feishu-users">允许操控的本人飞书账号 <span class="tag-optional">发“你好”可自动识别</span></label>
+                    <input type="text" class="input mono" id="br-feishu-users" placeholder="不用到处找！保存并打开开关后给机器人发句“你好”，点下方一键绑定即可" />
+                  </div>
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <span id="br-feishu-err" style="font-size:11.5px;color:var(--text-tertiary);">默认关闭</span>
+                  <button type="submit" class="btn btn-primary btn-sm">保存机器人设置</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- 3. DingTalk Bot -->
+            <div class="bridge-card bridge-panel" data-brpanel="dingtalk_stream" style="display:none;">
+              <div class="bridge-card-head">
+                <div>
+                  <h3 class="bridge-card-title">
+                    <span>钉钉机器人（免公网 IP）</span>
+                    <span class="badge" id="bridge-status-dingtalk_stream">未启用</span>
+                  </h3>
+                  <p class="bridge-card-desc">不用公网 IP，电脑主动连上钉钉，在手机钉钉里直接回复消息即可审批和控制</p>
+                </div>
+                <label class="switch" title="开启或暂停钉钉机器人">
+                  <input type="checkbox" id="br-dingtalk-enabled" />
+                  <span class="switch-slider"></span>
+                </label>
+              </div>
+
+              <div class="bridge-step-guide">
+                <div class="bridge-step-guide-title">3 步手把手连上钉钉</div>
+                <ol>
+                  <li>打开 <code>open-dev.dingtalk.com</code> 创建企业内部应用 → 在「凭证与基础信息」复制 Client ID 和 Client Secret 填在下面；</li>
+                  <li>在应用里添加「机器人」能力，消息接收模式选「Stream 模式」，保存并发布应用；</li>
+                  <li>保存并打开右上角开关，不用到处找 ID，拿手机钉钉给机器人发一句「你好」，在下方点「一键绑定我本人」即可！</li>
+                </ol>
+              </div>
+
+              <div class="unverified-sender-slot" id="br-unverified-dingtalk_stream" style="display:none;"></div>
+
+              <form id="form-bridge-dingtalk">
+                <div class="form-grid" style="margin-bottom:10px;">
+                  <div class="form-group">
+                    <label class="form-label" for="br-dingtalk-client-id">应用编号 (Client ID) <span class="tag-required">必填</span></label>
+                    <input type="text" class="input mono" id="br-dingtalk-client-id" placeholder="钉钉应用 Client ID" />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="br-dingtalk-client-secret">应用密钥 (Client Secret) <span class="tag-required">必填</span></label>
+                    <input type="password" class="input mono" id="br-dingtalk-client-secret" placeholder="留空或保持 ******** 不改原密钥" autocomplete="off" />
+                  </div>
+                  <div class="form-group full">
+                    <label class="form-label" for="br-dingtalk-users">允许操控的本人钉钉账号 <span class="tag-optional">发“你好”可自动识别</span></label>
+                    <input type="text" class="input mono" id="br-dingtalk-users" placeholder="不用到处找！保存并打开开关后给机器人发句“你好”，点下方一键绑定即可" />
+                  </div>
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <span id="br-dingtalk-err" style="font-size:11.5px;color:var(--text-tertiary);">默认关闭</span>
+                  <button type="submit" class="btn btn-primary btn-sm">保存机器人设置</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- 4. WeCom Bot -->
+            <div class="bridge-card bridge-panel" data-brpanel="wecom_aibot" style="display:none;">
+              <div class="bridge-card-head">
+                <div>
+                  <h3 class="bridge-card-title">
+                    <span>企业微信机器人（免公网 IP）</span>
+                    <span class="badge" id="bridge-status-wecom_aibot">未启用</span>
+                  </h3>
+                  <p class="bridge-card-desc">不用公网 IP 和域名，电脑主动连上企业微信，直接在企业微信对话框里审批和发中文指令</p>
+                </div>
+                <label class="switch" title="开启或暂停企业微信机器人">
+                  <input type="checkbox" id="br-wecom-enabled" />
+                  <span class="switch-slider"></span>
+                </label>
+              </div>
+
+              <div class="bridge-step-guide">
+                <div class="bridge-step-guide-title">3 步手把手连上企业微信</div>
+                <ol>
+                  <li>打开企业微信管理后台，创建一个「智能机器人」并开启长连接接收消息；</li>
+                  <li>复制页面上显示的 Bot ID 和 Secret 密钥粘贴到下面对应输入框里；</li>
+                  <li>保存并打开右上角开关，不用到处找 ID，拿手机企业微信给机器人发一句「你好」，在下方点「一键绑定我本人」即可！</li>
+                </ol>
+              </div>
+
+              <div class="unverified-sender-slot" id="br-unverified-wecom_aibot" style="display:none;"></div>
+
+              <form id="form-bridge-wecom">
+                <div class="form-grid" style="margin-bottom:10px;">
+                  <div class="form-group">
+                    <label class="form-label" for="br-wecom-bot-id">机器人编号 (Bot ID) <span class="tag-required">必填</span></label>
+                    <input type="text" class="input mono" id="br-wecom-bot-id" placeholder="企业微信智能机器人 Bot ID" />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="br-wecom-secret">机器人密钥 (Secret) <span class="tag-required">必填</span></label>
+                    <input type="password" class="input mono" id="br-wecom-secret" placeholder="留空或保持 ******** 不改原密钥" autocomplete="off" />
+                  </div>
+                  <div class="form-group full">
+                    <label class="form-label" for="br-wecom-users">允许操控的本人企业微信账号 <span class="tag-optional">发“你好”可自动识别</span></label>
+                    <input type="text" class="input mono" id="br-wecom-users" placeholder="不用到处找！保存并打开开关后给机器人发句“你好”，点下方一键绑定即可" />
+                  </div>
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <span id="br-wecom-err" style="font-size:11.5px;color:var(--text-tertiary);">默认关闭</span>
+                  <button type="submit" class="btn btn-primary btn-sm">保存机器人设置</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- 5. QQ Bot (OneBot) -->
+            <div class="bridge-card bridge-panel" data-brpanel="onebot_ws" style="display:none;">
+              <div class="bridge-card-head">
+                <div>
+                  <h3 class="bridge-card-title">
+                    <span>QQ 机器人（对接 NapCat / LLOneBot）</span>
+                    <span class="badge" id="bridge-status-onebot_ws">未启用</span>
+                  </h3>
+                  <p class="bridge-card-desc">连上你装好的 QQ 框架（如 NapCat / LLOneBot / Lagrange），在 QQ 私聊或指定群里直接审批和控机</p>
+                </div>
+                <label class="switch" title="开启或暂停 QQ 机器人">
+                  <input type="checkbox" id="br-onebot-enabled" />
+                  <span class="switch-slider"></span>
+                </label>
+              </div>
+
+              <div class="bridge-step-guide">
+                <div class="bridge-step-guide-title">3 步手把手连上 QQ 机器人</div>
+                <ol>
+                  <li>打开 NapCat 或 LLOneBot，开启消息连接服务并记下连接地址（通常为 <code>ws://127.0.0.1:3001</code>）；</li>
+                  <li>下方连接方式选「方式一」填好地址（如果设置了访问密码也一并填上）；若选「方式二」则把下面的专属地址填到 QQ 框架里；</li>
+                  <li>保存并打开右上角开关，不用背账号格式，拿手机 QQ 给机器人发一句「你好」，在下方点「一键绑定我本人」即可！</li>
+                </ol>
+              </div>
+
+              <div class="unverified-sender-slot" id="br-unverified-onebot_ws" style="display:none;"></div>
+
+              <form id="form-bridge-onebot">
+                <div class="form-grid" style="margin-bottom:10px;">
+                  <div class="form-group">
+                    <label class="form-label" for="br-onebot-mode">连接方式</label>
+                    <select class="select" id="br-onebot-mode">
+                      <option value="forward_ws">方式一：本软件主动去连 QQ 框架（推荐）</option>
+                      <option value="reverse_ws">方式二：让 QQ 框架连下面这个地址</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="br-onebot-token">访问密码 (Token) <span class="tag-optional">选填</span></label>
+                    <input type="password" class="input mono" id="br-onebot-token" placeholder="与 QQ 框架端保持一致，没设可留空" autocomplete="off" />
+                  </div>
+                  <div class="form-group full" id="br-onebot-forward-row">
+                    <label class="form-label" for="br-onebot-ws-url">QQ 框架连接地址（方式一）</label>
+                    <input type="text" class="input mono" id="br-onebot-ws-url" placeholder="ws://127.0.0.1:3001" />
+                  </div>
+                  <div class="form-group full">
+                    <label class="form-label">提供给 QQ 框架连过来的地址（选方式二时复制到 NapCat / LLOneBot）</label>
+                    <div class="input-with-btn">
+                      <input type="text" class="input mono" id="br-onebot-reverse-url" readonly />
+                      <button type="button" class="btn btn-sm" id="btn-copy-onebot-reverse">复制地址</button>
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="br-onebot-users">允许操控的本人 QQ 号 <span class="tag-optional">发“你好”可自动识别</span></label>
+                    <input type="text" class="input mono" id="br-onebot-users" placeholder="发句“你好”可自动识别，也可填 QQ 号" />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="br-onebot-groups">允许互动的 QQ 群号 <span class="tag-optional">选填</span></label>
+                    <input type="text" class="input mono" id="br-onebot-groups" placeholder="多个群号用逗号隔开" />
+                  </div>
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <span id="br-onebot-err" style="font-size:11.5px;color:var(--text-tertiary);">默认关闭</span>
+                  <button type="submit" class="btn btn-primary btn-sm">保存机器人设置</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- 6. Telegram Bot -->
+            <div class="bridge-card bridge-panel" data-brpanel="telegram" style="display:none;">
+              <div class="bridge-card-head">
+                <div>
+                  <h3 class="bridge-card-title">
+                    <span>Telegram 机器人（免公网 IP）</span>
+                    <span class="badge" id="bridge-status-telegram">未启用</span>
+                  </h3>
+                  <p class="bridge-card-desc">电脑主动连上 Telegram 获取消息，不用公网 IP，在手机里直接点「同意 / 拒绝」按钮或发中文指令，支持单独配代理</p>
+                </div>
+                <label class="switch" title="开启或暂停 Telegram 机器人">
+                  <input type="checkbox" id="tgb-enabled" />
+                  <span class="switch-slider"></span>
+                </label>
+              </div>
+
+              <div class="bridge-step-guide">
+                <div class="bridge-step-guide-title">3 步手把手连上 Telegram</div>
+                <ol>
+                  <li>在 Telegram 搜索 <code>@BotFather</code>，发送 <code>/newbot</code> 起好名字，把生成的 Bot Token 粘贴到下面；</li>
+                  <li>如果在国内网络使用，在「本地网络代理」填上你的代理地址（例如 <code>http://127.0.0.1:7890</code>）；</li>
+                  <li>保存并打开右上角开关，不用到处找 Chat ID，直接给你的机器人发一句「你好」，在下方点「一键绑定我本人」即可！</li>
+                </ol>
+              </div>
+
+              <div class="unverified-sender-slot" id="br-unverified-telegram" style="display:none;"></div>
+
+              <form id="form-tg-bridge">
+                <div class="form-grid" style="margin-bottom:10px;">
+                  <div class="form-group">
+                    <label class="form-label" for="tgb-bot-token">机器人密钥 (Bot Token) <span class="tag-required">必填</span></label>
+                    <input type="password" class="input mono" id="tgb-bot-token" placeholder="找 @BotFather 创建机器人获取" autocomplete="off" />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="tgb-chat-ids">允许操控的本人账号 (Chat ID) <span class="tag-optional">发“你好”可自动识别</span></label>
+                    <input type="text" class="input mono" id="tgb-chat-ids" placeholder="不用到处找！开启后发句“你好”点一键绑定即可" />
+                  </div>
+                  <div class="form-group full">
+                    <label class="form-label" for="tgb-proxy">本地网络代理 <span class="tag-optional">国内网络选填</span></label>
+                    <input type="text" class="input mono" id="tgb-proxy" placeholder="例如 http://127.0.0.1:7890" />
+                  </div>
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <span id="tgb-run-status" style="font-size:11.5px;color:var(--text-tertiary);">未运行</span>
+                  <button type="submit" class="btn btn-primary btn-sm">保存机器人设置</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- 7. Mobile Data Public Access Switch (Tailscale Permanent + Cloudflare Temporary) -->
+            <div class="bridge-panel stack-col" data-brpanel="tunnel" style="display:none;">
+              <!-- Recommended: Tailscale Free Permanent Public URL -->
+              <div class="bridge-card">
+                <div class="bridge-card-head">
+                  <div>
+                    <h3 class="bridge-card-title">
+                      <span>推荐方案：Tailscale 免费永久外网网址</span>
+                      <span class="tag-recommend" id="ts-status-badge">检测中</span>
+                    </h3>
+                    <p class="bridge-card-desc" id="ts-hint-text">不用买域名、个人永久免费！一键开启后拿到固定不变的 https://设备名.ts.net 外网地址，重启电脑网址永远不变，手机审批、多人订阅页、外网看大图一步到位。</p>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-shrink:0;">
+                    <button type="button" class="btn btn-sm btn-primary" id="btn-ts-start">一键开启永久外网网址</button>
+                    <button type="button" class="btn btn-sm" id="btn-ts-stop" style="display:none;">关闭永久外网网址</button>
+                  </div>
+                </div>
+
+                <div class="bridge-step-guide">
+                  <div class="bridge-step-guide-title">3 步拿到一辈子不变的免费 HTTPS 外网域名</div>
+                  <ol>
+                    <li>在电脑上安装免费版 Tailscale 客户端并登录账号（支持微信 / Google / GitHub 登录）；</li>
+                    <li>点击右上角「一键开启永久外网网址」，软件会自动帮你把本机映射到固定的 <code>https://设备名.ts.net</code> 地址；</li>
+                    <li>开启后自动同步为全局外网域名，手机 5G 流量看大图、打开审批网页、分享多人订阅页重启电脑永不失效。</li>
+                  </ol>
+                </div>
+
+                <div class="input-with-btn" id="ts-url-row" style="display:none;width:100%;">
+                  <input type="text" class="input mono" id="ts-url-display" readonly />
+                  <button type="button" class="btn btn-sm" id="btn-copy-ts-url">复制永久网址</button>
+                </div>
+              </div>
+
+              <!-- Temporary: Cloudflare Zero-Install Temporary Public URL -->
+              <div class="bridge-card">
+                <div class="bridge-card-head">
+                  <div>
+                    <h3 class="bridge-card-title">
+                      <span>临时方案：Cloudflare 免注册临时外网网址（适合临时应急，重启软件后网址会变）</span>
+                      <span class="tag-recommend" id="tunnel-status-badge">未开启</span>
+                    </h3>
+                    <p class="bridge-card-desc" id="tunnel-hint-text">免注册免费临时外网通道，开启后出门用手机 5G 流量也能直接打开审批网页、多人订阅页和图片预览链接</p>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-shrink:0;">
+                    <button type="button" class="btn btn-sm btn-primary" id="btn-tunnel-start">一键开启外网链接</button>
+                    <button type="button" class="btn btn-sm" id="btn-tunnel-stop" style="display:none;">关闭外网链接</button>
+                  </div>
+                </div>
+
+                <div class="bridge-step-guide">
+                  <div class="bridge-step-guide-title">什么时候需要打开它？</div>
+                  <ol>
+                    <li>如果平时只用微信 / 飞书 / 钉钉聊天框里回消息控机，可以不用开这个开关；</li>
+                    <li>当你想出门用手机流量直接点开网页填验证码、看高清图片预览，或分享多人订阅页面给朋友时，点右上角「一键开启外网链接」；</li>
+                    <li>开启后会自动生成临时 <code>https://...</code> 网址并嵌入手机通知里，不用买服务器也不用折腾路由器设置。</li>
+                  </ol>
+                </div>
+
+                <div class="input-with-btn" id="tunnel-url-row" style="display:none;width:100%;">
+                  <input type="text" class="input mono" id="tunnel-url-display" readonly />
+                  <button type="button" class="btn btn-sm" id="btn-copy-tunnel-url">复制外网地址</button>
+                </div>
+              </div>
+            </div>
+          </div>
         </section>
 
         <!-- ==================== 4. SEND & INTEGRATION VIEW ==================== -->
         <section class="view-pane" id="view-playground">
-          <!-- Clean 3-Tab Switcher so user isn't overwhelmed by 4 giant boxes at once -->
+          <!-- Clean 4-Tab Switcher so user isn't overwhelmed by multiple panels at once -->
           <div class="subview-bar" id="playground-subtabs">
             <button type="button" class="subview-btn active" data-pgview="compose">1. 在网页直接发消息</button>
             <button type="button" class="subview-btn" data-pgview="code">2. 放到我的代码或脚本里</button>
             <button type="button" class="subview-btn" data-pgview="compat">3. 接入现成软件 / 老项目换网址</button>
+            <button type="button" class="subview-btn" data-pgview="noip">4. 没公网 IP？永久收件与手机看图</button>
           </div>
 
           <!-- Sub-pane 1: Clean Message Composer -->
@@ -482,9 +1122,33 @@
               <div class="form-group">
                 <label class="form-label" for="pg-content">
                   <span>消息正文 <span class="tag-required">必填</span></span>
-                  <span class="form-hint">直接写普通文字或 Markdown 都可以</span>
+                  <span class="form-hint">支持 Markdown；可直接按 <code>Ctrl+V</code> 粘贴截图附带图片发送</span>
                 </label>
                 <textarea class="textarea" id="pg-content" rows="5" required>数据已顺利保存</textarea>
+              </div>
+
+              <!-- Image / File Attachments Dropzone & Clipboard Paste -->
+              <div class="form-group">
+                <label class="form-label">
+                  <span>附带图片或文件 <span class="tag-optional">选填·支持直发图片或附预览链接</span></span>
+                  <span class="form-hint" id="pg-media-count-hint">支持 PNG/JPG/GIF/WebP 或任意小文件（单文件 &le; 10MB）</span>
+                </label>
+                <div class="media-dropzone" id="pg-media-dropzone" tabindex="0">
+                  <div class="media-dropzone-text">
+                    <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+                    <span>拖拽图片/文件到此处，或直接按 <code>Ctrl+V</code> 粘贴剪贴板截图</span>
+                  </div>
+                  <div style="display:flex;gap:6px;">
+                    <button type="button" class="btn btn-sm" id="btn-pg-pick-media">选择本地文件</button>
+                    <button type="button" class="btn btn-sm btn-ghost" id="btn-pg-clear-media" style="display:none;">清空附件</button>
+                  </div>
+                  <input type="file" id="pg-media-input" multiple style="display:none;" />
+                </div>
+                <div class="media-preview-list" id="pg-media-preview-list"></div>
+                <div class="media-relay-hint-bar" id="pg-media-relay-hint" style="display:none;">
+                  <span class="media-relay-hint-text" id="pg-media-relay-hint-text">💡 提示：企微、QQ、邮箱、电报可直接收原图；若发给钉钉、苹果 Bark 等渠道，点右侧按钮开启免公网手机看图，避免手机加载不出图片</span>
+                  <button type="button" class="btn btn-sm btn-primary" id="btn-pg-enable-media-relay">一键开启免公网手机看图</button>
+                </div>
               </div>
 
               <div class="form-group">
@@ -495,7 +1159,7 @@
               <!-- Optional fields neatly tucked away! -->
               <details class="advanced-fold" style="margin-bottom:16px;">
                 <summary>
-                  <span>更多选填设置（点击跳转链接、指定分组、让 AI 顺便分析等，平时不用填）</span>
+                  <span>更多选填设置（跳转链接、分组、多人订阅频道、需要点“收到”确认、AI 分析）</span>
                   <svg class="ico fold-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
                 </summary>
                 <div class="advanced-fold-body">
@@ -511,6 +1175,12 @@
                       </select>
                     </div>
                     <div class="form-group">
+                      <label class="form-label" for="pg-topic">发给多人订阅频道 <span class="tag-optional">选填</span></label>
+                      <select class="select" id="pg-topic">
+                        <option value="">不发给多人订阅频道</option>
+                      </select>
+                    </div>
+                    <div class="form-group">
                       <label class="form-label" for="pg-format">内容排版方式</label>
                       <select class="select" id="pg-format">
                         <option value="markdown" selected>自动富文本排版（推荐）</option>
@@ -518,15 +1188,25 @@
                         <option value="html">HTML 网页代码</option>
                       </select>
                     </div>
-                    <div class="form-group">
+                    <div class="form-group full">
                       <label class="form-label" for="pg-tags">备注标签 <span class="tag-optional">选填</span></label>
                       <input type="text" class="input" id="pg-tags" placeholder="例如：备份, 日报" />
                     </div>
                   </div>
+                  <div class="switch-row" style="margin-bottom:8px;">
+                    <div>
+                      <strong>需要我点“收到”确认</strong>
+                      <div class="form-hint">在「免打扰·分组·多人订阅」开启“重要通知没点收到自动再催我”后生效：超时没点收到会自动换备用方式再催你</div>
+                    </div>
+                    <label class="switch">
+                      <input type="checkbox" id="pg-require-ack" />
+                      <span class="switch-slider"></span>
+                    </label>
+                  </div>
                   <div class="switch-row">
                     <div>
                       <strong>顺便让 AI 分析这条消息</strong>
-                      <div class="form-hint">适合发送报错日志时勾选，需先在左侧「AI 自动帮看报错」填好接口</div>
+                      <div class="form-hint">适合发送报错日志时勾选，需先在左侧「AI 看报错与自动修复」填好接口</div>
                     </div>
                     <label class="switch">
                       <input type="checkbox" id="pg-analyze" />
@@ -604,17 +1284,24 @@
             <div class="card">
               <div class="card-header">
                 <div>
-                  <h2 class="card-title">GitHub 与常见监控软件自动报警接入</h2>
-                  <p class="card-desc">在下面这些软件的后台设置里，把 Webhook 通知地址填成下方链接即可自动接收报警</p>
+                  <h2 class="card-title">12 类生态 Webhook 自动解析接入（收款 / 监控 / NAS / 智能家居）</h2>
+                  <p class="card-desc">在下面这些软件或平台的后台把 Webhook 回调地址填成下方链接，收到通知会自动提炼订单金额、异常栈或告警状态转发到你的手机</p>
                 </div>
               </div>
               <div class="code-toolbar">
-                <div class="segmented-tabs" id="webhook-provider-tabs">
-                  <button type="button" class="seg-tab active" data-wh="github">GitHub 仓库</button>
+                <div class="segmented-tabs" id="webhook-provider-tabs" style="flex-wrap:wrap;">
+                  <button type="button" class="seg-tab active" data-wh="github">GitHub</button>
                   <button type="button" class="seg-tab" data-wh="gitlab">GitLab</button>
-                  <button type="button" class="seg-tab" data-wh="grafana">Grafana 监控</button>
-                  <button type="button" class="seg-tab" data-wh="uptime-kuma">Uptime Kuma 网站监控</button>
+                  <button type="button" class="seg-tab" data-wh="grafana">Grafana</button>
+                  <button type="button" class="seg-tab" data-wh="uptime-kuma">Uptime Kuma</button>
                   <button type="button" class="seg-tab" data-wh="qinglong">青龙面板</button>
+                  <button type="button" class="seg-tab" data-wh="stripe">Stripe 收款</button>
+                  <button type="button" class="seg-tab" data-wh="afdian">爱发电赞助</button>
+                  <button type="button" class="seg-tab" data-wh="lemonsqueezy">LemonSqueezy</button>
+                  <button type="button" class="seg-tab" data-wh="sentry">Sentry 异常</button>
+                  <button type="button" class="seg-tab" data-wh="synology">群晖 DSM</button>
+                  <button type="button" class="seg-tab" data-wh="fnos">飞牛 NAS</button>
+                  <button type="button" class="seg-tab" data-wh="home_assistant">Home Assistant</button>
                 </div>
                 <div style="display:flex;gap:6px;">
                   <button type="button" class="btn btn-sm" id="btn-copy-webhook-url">复制地址</button>
@@ -627,6 +1314,240 @@
               <div class="code-box">
                 <pre id="webhook-guide-code"></pre>
               </div>
+            </div>
+          </div>
+
+          <!-- Sub-pane 4: No Public IP Permanent Receiving & Mobile Image Viewing -->
+          <div id="pg-pane-noip" class="stack-col" style="display:none;">
+            <div class="noip-reassure-banner">
+              <div class="noip-reassure-title">先放心：日常常用功能本来就免公网 IP！</div>
+              <div class="noip-reassure-text">本机脚本发通知、自动盯网页、微信扫码回消息本来就不需要公网 IP！只有当你想让外部网站（如 GitHub、爱发电、云服务器）往你家里电脑发通知，或者想在手机上用流量看电脑发来的图片时，才需要从下面任选一招开启：</div>
+            </div>
+
+            <!-- Card A: Free Cloud Permanent Receiving URL -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">
+                    <span>1. 免费「云端永久收件网址」（最省事·免装软件·关机不丢消息）</span>
+                    <span class="badge" id="noip-cm-status">未开启</span>
+                  </h2>
+                  <p class="card-desc">不用公网 IP、不用买域名，点一下按钮就能拿到一个一辈子不变的外网收件网址。电脑关机期间的消息会在云端帮你暂存 12 小时，开机后自动补收转发给你！</p>
+                </div>
+                <label class="switch" title="开启或暂停云端永久收件网址">
+                  <input type="checkbox" id="noip-cm-enabled" />
+                  <span class="switch-slider"></span>
+                </label>
+              </div>
+
+              <div class="input-with-btn" style="flex-wrap:wrap;">
+                <input type="text" class="input mono" id="noip-cm-url" readonly placeholder="点右边按钮一键生成你的永久收件网址..." />
+                <button type="button" class="btn btn-primary btn-sm" id="btn-noip-cm-generate">一键生成我的永久外网接收网址</button>
+                <button type="button" class="btn btn-sm" id="btn-noip-cm-copy">复制网址</button>
+              </div>
+
+              <div class="guide-callout" id="noip-cm-usage" style="margin-top:10px;">生成后把网址填进外部软件或定时任务，或用 <code>curl -d "消息内容" 你的收件网址</code> 就能随时往家里电脑发通知。</div>
+
+              <form id="form-noip-cm">
+                <div class="optin-box-body" id="noip-cm-body" style="display:none;margin-top:12px;">
+                  <div class="form-grid">
+                    <div class="form-group">
+                      <label class="form-label" for="noip-cm-pin">防骚扰口令（选填，填了后别人必须带这个口令才能发进来）</label>
+                      <input type="password" class="input mono" id="noip-cm-pin" placeholder="留空表示不设口令，或填一段只有你知道的暗号" autocomplete="off" />
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="noip-cm-profile">收到后按哪个群发分组转发（可不选，默认全发）</label>
+                      <select class="select" id="noip-cm-profile">
+                        <option value="">不选分组（默认全发）</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <details class="advanced-fold">
+                    <summary>
+                      <span>高级设置（自定义中转服务器地址，一般不用改）</span>
+                      <svg class="ico fold-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                    </summary>
+                    <div class="advanced-fold-body">
+                      <div class="form-group" style="margin-bottom:0;">
+                        <label class="form-label" for="noip-cm-server">中转服务器地址</label>
+                        <input type="text" class="input mono" id="noip-cm-server" value="https://ntfy.sh" placeholder="https://ntfy.sh" />
+                        <span class="form-hint">默认使用免费的 https://ntfy.sh，若你自己搭建了同款中转服务可改成你的网址</span>
+                      </div>
+                    </div>
+                  </details>
+
+                  <div style="display:flex;justify-content:flex-end;margin-top:4px;">
+                    <button type="submit" class="btn btn-primary btn-sm">保存云端收件设置</button>
+                  </div>
+                </div>
+              </form>
+            </div>
+
+            <!-- Card B: Spare Email Auto-Forward to WeChat / Feishu -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">
+                    <span>2. 闲置邮箱自动转微信 / 飞书（国内最稳·万物皆可转）</span>
+                    <span class="badge" id="noip-imap-status">未开启</span>
+                  </h2>
+                  <p class="card-desc">邮箱地址一辈子不变、绝不掉线！连上你的闲置邮箱后，银行消费提醒、学校教务通知、群晖 NAS 或只支持发邮件的老软件发来的新邮件，都能自动转推到微信、飞书或苹果 Bark！</p>
+                </div>
+                <label class="switch" title="开启或暂停闲置邮箱收信转发">
+                  <input type="checkbox" id="noip-imap-enabled" />
+                  <span class="switch-slider"></span>
+                </label>
+              </div>
+
+              <div class="guide-callout">首次开启只会记住当前最新位置，绝不会把你邮箱里以前的旧邮件推出来刷屏！邮箱授权码可在邮箱「设置 → 账户 → 开启收信（IMAP）服务」里一键生成。</div>
+
+              <div class="form-group">
+                <label class="form-label">第 1 步：点选你用的邮箱（自动填好收信服务器和端口）</label>
+                <div class="preset-chips" id="noip-imap-presets">
+                  <button type="button" class="btn btn-sm" data-imap-preset="qq">QQ 邮箱</button>
+                  <button type="button" class="btn btn-sm" data-imap-preset="163">163 邮箱</button>
+                  <button type="button" class="btn btn-sm" data-imap-preset="126">126 邮箱</button>
+                  <button type="button" class="btn btn-sm" data-imap-preset="exmail">腾讯企业邮</button>
+                  <button type="button" class="btn btn-sm" data-imap-preset="aliyun">阿里企业邮</button>
+                  <button type="button" class="btn btn-sm" data-imap-preset="gmail">Gmail</button>
+                </div>
+              </div>
+
+              <form id="form-noip-imap">
+                <div class="form-grid">
+                  <div class="form-group">
+                    <label class="form-label" for="noip-imap-email">邮箱账号 <span class="tag-required">必填</span></label>
+                    <input type="text" class="input mono" id="noip-imap-email" placeholder="例如 123456@qq.com" autocomplete="off" />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="noip-imap-password">邮箱授权码 <span class="tag-required">必填</span></label>
+                    <input type="password" class="input mono" id="noip-imap-password" placeholder="粘贴邮箱里生成的 16 位授权码（不是登录密码）" autocomplete="off" />
+                  </div>
+                </div>
+
+                <details class="advanced-fold">
+                  <summary>
+                    <span>展开更多设置（服务器地址、只转发含指定词的邮件、AI 帮我总结长邮件）</span>
+                    <svg class="ico fold-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                  </summary>
+                  <div class="advanced-fold-body">
+                    <div class="form-grid" style="margin-bottom:10px;">
+                      <div class="form-group">
+                        <label class="form-label" for="noip-imap-host">收信服务器地址，点上方邮箱按钮会自动填好</label>
+                        <input type="text" class="input mono" id="noip-imap-host" placeholder="例如 imap.qq.com" />
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label" for="noip-imap-port">服务器端口</label>
+                        <input type="number" min="1" max="65535" step="1" class="input mono" id="noip-imap-port" value="993" />
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label" for="noip-imap-folder">收件箱名称</label>
+                        <input type="text" class="input mono" id="noip-imap-folder" value="INBOX" />
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label" for="noip-imap-interval">每隔多少秒检查一次新邮件</label>
+                        <input type="number" min="10" step="1" class="input mono" id="noip-imap-interval" value="45" />
+                      </div>
+                      <div class="form-group full">
+                        <label class="form-label" for="noip-imap-keywords">只转发包含这些词的邮件，逗号隔开，留空则新邮件全转</label>
+                        <input type="text" class="input" id="noip-imap-keywords" placeholder="例如：消费提醒, 账单, 教务, 告警（留空则新邮件全转）" />
+                      </div>
+                      <div class="form-group full">
+                        <label class="form-label" for="noip-imap-profile">收到后按哪个群发分组转发</label>
+                        <select class="select" id="noip-imap-profile">
+                          <option value="">不选分组（默认转发到所有已开启的方式）</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div class="switch-row" style="margin-bottom:8px;">
+                      <div>
+                        <strong>顺便转发邮件里的图片附件</strong>
+                        <div class="form-hint">自动提取邮件中 2MB 以内的图片一起推送到手机</div>
+                      </div>
+                      <label class="switch">
+                        <input type="checkbox" id="noip-imap-extract-images" checked />
+                        <span class="switch-slider"></span>
+                      </label>
+                    </div>
+
+                    <div class="switch-row">
+                      <div>
+                        <strong>超过 200 字的长邮件先让 AI 总结成重点再发给我</strong>
+                        <div class="form-hint">需先在左侧「AI 看报错与自动修复」填好 AI 接口；未配置时自动改发原邮件正文摘要</div>
+                      </div>
+                      <label class="switch">
+                        <input type="checkbox" id="noip-imap-ai-summary" />
+                        <span class="switch-slider"></span>
+                      </label>
+                    </div>
+                  </div>
+                </details>
+
+                <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:14px;">
+                  <button type="button" class="btn btn-sm" id="btn-noip-imap-test">先测试一下能不能连上邮箱</button>
+                  <button type="submit" class="btn btn-primary btn-sm">保存并开启收信转发</button>
+                </div>
+
+                <div class="inline-result-box" id="noip-imap-test-result" style="display:none;"></div>
+              </form>
+            </div>
+
+            <!-- Card C: Mobile 5G Image Relay Switch -->
+            <div class="card">
+              <form id="form-noip-media-relay">
+                <div class="optin-box" style="margin-bottom:0;">
+                  <div class="optin-box-head">
+                    <div>
+                      <strong>3. 没配外网域名时，自动借用免费临时云图床发图<span class="optin-tag">选配·默认关闭</span></strong>
+                      <div class="form-hint">让钉钉、苹果 Bark、Server酱在手机 5G 流量下也能直接加载出大图</div>
+                    </div>
+                    <label class="switch" title="开启或关闭免公网临时云图床发图">
+                      <input type="checkbox" id="noip-relay-enabled" />
+                      <span class="switch-slider"></span>
+                    </label>
+                  </div>
+
+                  <div class="optin-box-body" id="noip-relay-body" style="display:none;">
+                    <div class="form-group" style="margin-bottom:4px;">
+                      <label class="form-label" for="noip-relay-provider">图片临时中转方式</label>
+                      <select class="select" id="noip-relay-provider">
+                        <option value="ntfy_temp" selected>免费临时通道（免填密钥，图片几小时后自动销毁，推荐）</option>
+                        <option value="custom_http">我自己的图床接口（支持兰空图床 / SM.MS 等）</option>
+                      </select>
+                    </div>
+
+                    <div id="noip-relay-ntfy-box">
+                      <div class="form-group" style="margin-bottom:4px;">
+                        <label class="form-label" for="noip-relay-server">临时中转网址（默认免费即可，一般不用改）</label>
+                        <input type="text" class="input mono" id="noip-relay-server" value="https://ntfy.sh" placeholder="https://ntfy.sh" />
+                      </div>
+                    </div>
+
+                    <div id="noip-relay-custom-box" style="display:none;">
+                      <div class="form-group" style="margin-bottom:8px;">
+                        <label class="form-label" for="noip-relay-custom-url">图床上传网址</label>
+                        <input type="text" class="input mono" id="noip-relay-custom-url" placeholder="例如 https://你的图床域名/api/v1/upload" />
+                      </div>
+                      <div class="form-grid">
+                        <div class="form-group">
+                          <label class="form-label" for="noip-relay-token">图床密钥 Token（选填）</label>
+                          <input type="password" class="input mono" id="noip-relay-token" placeholder="如果图床需要密钥请填在这里" autocomplete="off" />
+                        </div>
+                        <div class="form-group">
+                          <label class="form-label" for="noip-relay-json-path">返回图片链接的字段位置</label>
+                          <input type="text" class="input mono" id="noip-relay-json-path" value="data.url" placeholder="data.url" />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style="display:flex;justify-content:flex-end;margin-top:4px;">
+                      <button type="submit" class="btn btn-primary btn-sm">保存发图设置</button>
+                    </div>
+                  </div>
+                </div>
+              </form>
             </div>
           </div>
         </section>
@@ -787,6 +1708,19 @@
                   </div>
                 </details>
 
+                <div class="form-group">
+                  <div class="switch-row">
+                    <div>
+                      <strong>允许 AI 看完报错后，推荐提前填好的修复命令发到手机等你点同意 <span class="optin-tag">选配·默认关闭</span></strong>
+                      <div class="form-hint">开启后，AI 定位到原因且匹配到下方已启用的修复命令时，会自动发消息到手机，等你点「批准执行」后再运行并复查是否恢复正常</div>
+                    </div>
+                    <label class="switch">
+                      <input type="checkbox" id="ag-suggest-runbooks" />
+                      <span class="switch-slider"></span>
+                    </label>
+                  </div>
+                </div>
+
                 <button type="submit" class="btn btn-primary btn-lg" style="width:100%;">保存 AI 设置</button>
               </form>
             </div>
@@ -832,14 +1766,29 @@ Host: prod-order-api-02 | Upstream: MySQL:3306</textarea>
               <div class="card">
                 <div class="card-header">
                   <div>
-                    <h2 class="card-title">AI 分析过程记录</h2>
-                    <p class="card-desc">展示 AI 每次查阅日志和思考的步骤</p>
+                    <h2 class="card-title">AI 分析与自动修复记录</h2>
+                    <p class="card-desc">展示 AI 每次查阅日志、推荐修复和执行修复的详细记录</p>
                   </div>
                   <button type="button" class="btn btn-sm" id="btn-refresh-agent-logs">刷新</button>
                 </div>
                 <div class="event-stream-box" id="agent-logs-list" style="max-height:240px;min-height:120px;"></div>
               </div>
             </div>
+          </div>
+
+          <!-- Pre-Approved Remediation Commands -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">出问题时允许执行的修复命令<span class="optin-tag">仅限提前填好·默认关闭</span></h2>
+                <p class="card-desc">只允许执行你提前填好的固定命令或重启接口，AI 绝不能自己乱敲命令！需要你先在手机点同意后才会执行。</p>
+              </div>
+              <button type="button" class="btn btn-primary" id="btn-new-runbook">
+                <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                <span>新建修复命令</span>
+              </button>
+            </div>
+            <div class="three-col-grid" id="runbooks-list-container"></div>
           </div>
         </section>
 
@@ -885,7 +1834,7 @@ Host: prod-order-api-02 | Upstream: MySQL:3306</textarea>
 
               <details class="advanced-fold">
                 <summary>
-                  <span>查看配好后 AI 能调用的 6 个能力说明</span>
+                  <span>查看配好后 AI 能调用的 7 个能力说明（含让手机填验证码或信息）</span>
                   <svg class="ico fold-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
                 </summary>
                 <div class="advanced-fold-body" id="mcp-tools-cards" style="display:grid;gap:7px;"></div>
@@ -894,78 +1843,24 @@ Host: prod-order-api-02 | Upstream: MySQL:3306</textarea>
 
             <div class="stack-col">
               <div class="card">
-                <div class="card-header">
+                <div class="card-header" style="margin-bottom:10px;">
                   <div>
-                    <h2 class="card-title">家里/宿舍电脑没公网 IP，人在外面怎么点审批？</h2>
-                    <p class="card-desc">如果你人在外面用手机 5G 流量，是打不开本机 127.0.0.1 的。任选下面任意一种免折腾方式，就能在手机上远程拍板：</p>
+                    <h2 class="card-title">在手机聊天框直接远程批复</h2>
+                    <p class="card-desc">没公网 IP 也能在出门时用微信、飞书、钉钉、企业微信、QQ、Telegram 或免费临时外网链接远程点同意/拒绝</p>
                   </div>
+                  <button type="button" class="btn btn-primary btn-sm" data-jump="bridges">去绑定聊天机器人</button>
                 </div>
-
-                <!-- Option A: 1-Click Free Cloudflare Tunnel -->
-                <div class="switch-row" style="align-items:flex-start;flex-direction:column;gap:10px;margin-bottom:10px;">
-                  <div style="display:flex;justify-content:space-between;align-items:center;width:100%;gap:10px;flex-wrap:wrap;">
-                    <div>
-                      <strong>方案一：一键开启免费临时外网审批链接</strong>
-                      <span class="tag-recommend" id="tunnel-status-badge">未开启</span>
-                      <div class="form-hint" id="tunnel-hint-text">基于免注册的 Cloudflare 临时隧道，开启后手机用流量也能直接点开审批网页</div>
-                    </div>
-                    <div style="display:flex;gap:6px;">
-                      <button type="button" class="btn btn-sm btn-primary" id="btn-tunnel-start">一键开启外网链接</button>
-                      <button type="button" class="btn btn-sm" id="btn-tunnel-stop" style="display:none;">关闭外网链接</button>
-                    </div>
-                  </div>
-                  <div class="input-with-btn" id="tunnel-url-row" style="display:none;width:100%;">
-                    <input type="text" class="input mono" id="tunnel-url-display" readonly />
-                    <button type="button" class="btn btn-sm" id="btn-copy-tunnel-url">复制公网地址</button>
-                  </div>
+                <div class="switch-row" style="font-size:12.5px;">
+                  <span id="mcp-bridges-summary">正在查看已连上的聊天机器人与外网开关状态...</span>
+                  <button type="button" class="btn btn-sm" data-jump="bridges">管理聊天机器人</button>
                 </div>
-
-                <!-- Option B: Outbound Telegram Bot Polling -->
-                <details class="advanced-fold" style="margin-top:0;">
-                  <summary>
-                    <span>方案二：用 Telegram 机器人聊天框直接点按钮审批（完全不需要公网 IP）</span>
-                    <svg class="ico fold-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-                  </summary>
-                  <div class="advanced-fold-body">
-                    <div class="form-hint" style="margin-bottom:10px;">电脑主动往外连接电报服务器拉取你的点击结果，校园网、宿舍宽带、家里路由器 100% 直接可用。</div>
-                    <form id="form-tg-bridge">
-                      <div class="form-group">
-                        <div class="switch-row">
-                          <span>启用 Telegram 聊天内按钮审批</span>
-                          <label class="switch">
-                            <input type="checkbox" id="tgb-enabled" />
-                            <span class="switch-slider"></span>
-                          </label>
-                        </div>
-                      </div>
-                      <div class="form-grid" style="margin-bottom:10px;">
-                        <div class="form-group">
-                          <label class="form-label" for="tgb-bot-token">机器人 Bot Token <span class="tag-required">必填</span></label>
-                          <input type="password" class="input mono" id="tgb-bot-token" placeholder="找 @BotFather 创建机器人获取" autocomplete="off" />
-                        </div>
-                        <div class="form-group">
-                          <label class="form-label" for="tgb-chat-ids">允许点审批的你本人 Chat ID <span class="tag-required">必填</span></label>
-                          <input type="text" class="input mono" id="tgb-chat-ids" placeholder="找 @userinfobot 获取纯数字 ID，防陌生人乱点" />
-                        </div>
-                        <div class="form-group full">
-                          <label class="form-label" for="tgb-proxy">本地网络代理 <span class="tag-optional">国内网络选填</span></label>
-                          <input type="text" class="input mono" id="tgb-proxy" placeholder="例如 http://127.0.0.1:7890" />
-                        </div>
-                      </div>
-                      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                        <span id="tgb-run-status" style="font-size:12px;color:var(--text-tertiary);">未运行</span>
-                        <button type="submit" class="btn btn-primary btn-sm">保存机器人审批设置</button>
-                      </div>
-                    </form>
-                  </div>
-                </details>
               </div>
 
               <div class="card">
                 <div class="card-header">
                   <div>
-                    <h2 class="card-title">手机远程拍板审批列表</h2>
-                    <p class="card-desc">当外面的编程 AI 拿不准主意发来询问时，你不仅可以在手机推送链接里点「批准 / 拒绝」，也可以直接在这里点；想体验效果可以点右上角「发一条模拟审批试试」</p>
+                    <h2 class="card-title">手机远程拍板与表单回填审批列表</h2>
+                    <p class="card-desc">支持直接查看 AI 发来的登录二维码/截图，并在本页或手机网页直接填写表单（如验证码）点「批准 / 拒绝」</p>
                   </div>
                   <button type="button" class="btn btn-primary" id="btn-new-approval">发一条模拟审批试试</button>
                 </div>
@@ -984,11 +1879,32 @@ Host: prod-order-api-02 | Upstream: MySQL:3306</textarea>
               </div>
             </div>
           </div>
+
+          <!-- Programming AI Security Lock -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">给编程 AI 加道安全锁（危险操作先发手机问我）<span class="optin-tag">免改代码拦截·默认关闭</span></h2>
+                <p class="card-desc">管住编程 AI 调用的外部插件（比如数据库、电脑文件、命令行）。遇到删表、删文件等危险操作会自动暂停并发消息到你手机，等你点同意才放行；点拒绝并写明原因还会自动告诉 AI 怎么改。</p>
+              </div>
+              <button type="button" class="btn btn-primary" id="btn-new-mcp-upstream">
+                <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                <span>添加一个要管住的 AI 插件 (MCP)</span>
+              </button>
+            </div>
+            <div class="three-col-grid" id="mcp-upstreams-list-container"></div>
+          </div>
         </section>
 
-        <!-- ==================== 7. HISTORY & SECURITY VIEW ==================== -->
+        <!-- ==================== 7. RECORDS, PASSWORDS & BACKUP VIEW ==================== -->
         <section class="view-pane" id="view-history">
-          <div class="card">
+          <div class="subview-bar" id="history-subtabs">
+            <button type="button" class="subview-btn active" data-htab="records">1. 历史发送记录</button>
+            <button type="button" class="subview-btn" data-htab="security">2. 访问密码 · 独立通行密码 · 换机备份</button>
+          </div>
+
+          <!-- Tab 1: Clean Message History Table -->
+          <div id="hist-pane-records" class="card">
             <div class="card-header">
               <div>
                 <h2 class="card-title">历史发送记录</h2>
@@ -1049,78 +1965,97 @@ Host: prod-order-api-02 | Upstream: MySQL:3306</textarea>
             </div>
           </div>
 
-          <div class="two-col-grid">
+          <!-- Tab 2: Access Password, Per-App Passwords & Backup -->
+          <div id="hist-pane-security" class="stack-col" style="display:none;">
+            <!-- Independent Passwords per Program -->
             <div class="card">
               <div class="card-header">
                 <div>
-                  <h2 class="card-title">外网访问密码设置（只在自己电脑上用可不填）</h2>
-                  <p class="card-desc">如果你只在自己这台电脑上运行脚本，保持默认即可；如果部署在云服务器或给外网调用，请设一个访问密码防别人乱发</p>
+                  <h2 class="card-title">软件独立通行密码（给不同程序单独发密码）<span class="optin-tag">独立限速·随时停用</span></h2>
+                  <p class="card-desc">给不同脚本、NAS 设备或同事单独生成一个通行密码（<code>opk_...</code>），可限定默认群发分组与每分钟发送次数上限，防某个程序出错疯狂刷屏，随时停用也不影响主密码</p>
                 </div>
+                <button type="button" class="btn btn-primary" id="btn-new-apptoken">
+                  <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                  <span>生成一个新通行密码</span>
+                </button>
+              </div>
+              <div id="apptoken-once-banner" style="display:none;"></div>
+              <div id="apptokens-list-container" style="display:flex;flex-direction:column;gap:9px;"></div>
+            </div>
+
+            <div class="two-col-grid">
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">外网访问密码设置（只在自己电脑上用可不填）</h2>
+                    <p class="card-desc">如果你只在自己这台电脑上运行脚本，保持默认即可；如果部署在云服务器或给外网调用，请设一个访问密码防别人乱发</p>
+                  </div>
+                </div>
+
+                <form id="form-security-settings">
+                  <div class="form-group">
+                    <label class="form-label" for="sec-api-key">远程访问密码 (Token)</label>
+                    <div class="input-with-btn">
+                      <input type="password" class="input mono" id="sec-api-key" placeholder="留空表示不设密码" autocomplete="off" />
+                      <button type="button" class="btn btn-sm" id="btn-sec-toggle-key">显示</button>
+                      <button type="button" class="btn btn-sm" id="btn-sec-gen-key">随机生成</button>
+                    </div>
+                    <span class="form-hint">设好后，从别的机器调接口时加上 <code>token=这个密码</code> 即可通过验证</span>
+                  </div>
+
+                  <div class="form-group">
+                    <label class="form-label" for="sec-public-url">固定外网域名 <span class="tag-optional">选填</span></label>
+                    <input type="url" class="input mono" id="sec-public-url" placeholder="例如 https://push.你的域名.com" />
+                  </div>
+
+                  <div class="form-group">
+                    <div class="switch-row">
+                      <div>
+                        <strong>允许本机程序免输密码直接调用（推荐开启）</strong>
+                        <div class="form-hint">你自己电脑上的脚本调 127.0.0.1 免输密码</div>
+                      </div>
+                      <label class="switch">
+                        <input type="checkbox" id="sec-allow-local" checked />
+                        <span class="switch-slider"></span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div style="display:flex;justify-content:flex-end;">
+                    <button type="submit" class="btn btn-primary">保存密码设置</button>
+                  </div>
+                </form>
               </div>
 
-              <form id="form-security-settings">
-                <div class="form-group">
-                  <label class="form-label" for="sec-api-key">远程访问密码 (Token)</label>
-                  <div class="input-with-btn">
-                    <input type="password" class="input mono" id="sec-api-key" placeholder="留空表示不设密码" autocomplete="off" />
-                    <button type="button" class="btn btn-sm" id="btn-sec-toggle-key">显示</button>
-                    <button type="button" class="btn btn-sm" id="btn-sec-gen-key">随机生成</button>
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">一键导出与换机恢复备份</h2>
+                    <p class="card-desc">一键打包接收方式、群发分组、过滤规则、定时任务、独立通行密码、多人订阅频道、自动盯梢任务、修复命令、AI 安全锁和聊天机器人设置（完全兼容导入旧版备份）</p>
                   </div>
-                  <span class="form-hint">设好后，从别的机器调接口时加上 <code>token=这个密码</code> 即可通过验证</span>
-                </div>
-
-                <div class="form-group">
-                  <label class="form-label" for="sec-public-url">固定外网域名 <span class="tag-optional">选填</span></label>
-                  <input type="url" class="input mono" id="sec-public-url" placeholder="例如 https://push.你的域名.com" />
                 </div>
 
                 <div class="form-group">
                   <div class="switch-row">
                     <div>
-                      <strong>允许本机程序免输密码直接调用（推荐开启）</strong>
-                      <div class="form-hint">你自己电脑上的脚本调 127.0.0.1 免输密码</div>
+                      <strong>顺便导出真实密码与密钥</strong>
+                      <div class="form-hint">自己换机备份建议打开；如果只是把配置当模板分享给朋友，请关掉（所有密钥会自动变成 ******** 保护隐私）</div>
                     </div>
                     <label class="switch">
-                      <input type="checkbox" id="sec-allow-local" checked />
+                      <input type="checkbox" id="backup-include-secrets" checked />
                       <span class="switch-slider"></span>
                     </label>
                   </div>
                 </div>
 
-                <div style="display:flex;justify-content:flex-end;">
-                  <button type="submit" class="btn btn-primary">保存密码设置</button>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;">
+                  <button type="button" class="btn btn-primary" id="btn-export-backup">下载备份文件 (.json)</button>
+                  <button type="button" class="btn" id="btn-trigger-import-backup">选择备份文件导入恢复</button>
+                  <input type="file" id="input-import-backup" accept=".json,application/json" style="display:none;" />
                 </div>
-              </form>
-            </div>
 
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <h2 class="card-title">一键备份导出与换机恢复</h2>
-                  <p class="card-desc">把你配好的所有接收方式、分组、免打扰时段、过滤规则和看门狗打包成一个文件，重装系统、换电脑或迁移到 NAS / Docker 时一键导入就能全套恢复</p>
-                </div>
+                <div id="backup-import-result" style="display:none;margin-top:12px;"></div>
               </div>
-
-              <div class="form-group">
-                <div class="switch-row">
-                  <div>
-                    <strong>顺便导出真实密码与密钥</strong>
-                    <div class="form-hint">自己换机备份建议打开；如果只是把配置当模板分享给朋友，请关掉（所有密钥会自动变成 ******** 保护隐私）</div>
-                  </div>
-                  <label class="switch">
-                    <input type="checkbox" id="backup-include-secrets" checked />
-                    <span class="switch-slider"></span>
-                  </label>
-                </div>
-              </div>
-
-              <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;">
-                <button type="button" class="btn btn-primary" id="btn-export-backup">下载备份文件 (.json)</button>
-                <button type="button" class="btn" id="btn-trigger-import-backup">选择备份文件导入恢复</button>
-                <input type="file" id="input-import-backup" accept=".json,application/json" style="display:none;" />
-              </div>
-
-              <div id="backup-import-result" style="display:none;margin-top:12px;"></div>
             </div>
           </div>
         </section>

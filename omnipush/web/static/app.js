@@ -114,13 +114,22 @@
       short: "万能自定义接口：哪怕遇到上面没有的小众软件，填个网址也能把通知转过去。",
       steps: "填入对方接收请求的 HTTP 网址即可；默认发送标准 JSON，如对方要求特殊字段格式可展开下方选填设置编写模板。",
     },
+    voice_sms_webhook: {
+      short: "可选语音电话 / 短信通知：适合重要通知长时间没点“收到”时，自动换电话或短信提醒你。",
+      steps: "1. 在「供应商预设」选择 Spug 语音助手、PushPlus 语音、Twilio、开源 Android SmsForwarder 或自定义模板；2. 填入对应接口地址 / Token / 手机号；3. 可在「免打扰·分组·多人订阅」里把它设为没点“收到”时的备用提醒方式。",
+      promoteKeys: ["url", "token", "phone"],
+    },
+    wechat_clawbot: {
+      short: "直连个人微信官方插件「微信 ClawBot」，在聊天活跃期内免公网直接推到个人微信。",
+      steps: "推荐先到左侧「在微信 / 飞书回消息控机」点「一键微信扫码绑定」，扫完码就能自动连通（长时间没聊天休眠时可在机器人设置里选一个备用提醒方式）。",
+    },
   };
 
   const MCP_PASTE_GUIDES = {
     cursor: "打开 Cursor 设置 (Settings) → 左侧点击 MCP → 点击 Add new global MCP server，把下方复制的内容粘贴进去保存即可。",
     claude_code: "在你的项目根目录新建一个名为 .mcp.json 的文件，把下方复制的内容粘贴进去保存，重启 Claude Code 即可生效。",
     codex: "Codex 使用 TOML 格式（不是 JSON）：打开用户目录下的 ~/.codex/config.toml（Windows 在 C:\\Users\\你的用户名\\.codex\\config.toml），把下方 TOML 段落粘贴到末尾保存，或者直接运行代码块第一行的 codex mcp add 命令自动写入。",
-    deepseek_harness: "DeepSeek Harness (dsh) 使用 YAML 插件格式：在你的 Harness Profile 配置文件插件列表中粘贴下方 @deepseek-ai/dsh-mcp-client 配置块保存即可（工具会自动注册为 mcp__omnipush__send_notification 与 mcp__omnipush__ask_human_decision）。",
+    deepseek_harness: "DeepSeek Harness (dsh) 使用 YAML 插件格式：在你的 Harness Profile 配置文件插件列表中粘贴下方 @deepseek-ai/dsh-mcp-client 配置块保存即可（配好后就能自动给手机发通知并请你拍板确认）。",
     claude_desktop: "打开 Claude 桌面端菜单 Settings → Developer → 点击 Edit Config 打开配置文件，把下方内容合并进去重启即可。",
     windsurf: "打开 Windsurf 设置 → Cascade → 点击 Configure MCP，把下方复制的 JSON 内容粘贴进配置文件保存即可。",
     antigravity: "打开左侧边栏 Skills & Customizations → MCP Servers，将下方复制的配置添加进去保存即可。",
@@ -135,6 +144,29 @@
     debug: "调试记录",
   };
 
+  const AGENT_EVENT_LABELS = {
+    "agent.started": "开始分析",
+    "agent.completed": "分析完成",
+    "agent.failed": "分析出错",
+    "agent.tool_call": "查阅信息",
+    "runbook.executed": "已执行自动修复",
+    "runbook.suggested": "推荐修复方案",
+    "runbook.approved": "手机已批准修复",
+    "runbook.rejected": "手机已拒绝修复",
+    "mcp_guard.blocked": "安全锁已拦截",
+    "mcp_guard.approved": "安全锁已放行",
+    "mcp_guard.denied": "安全锁已拒绝",
+  };
+
+  function formatAgentEventLabel(rawType) {
+    const key = String(rawType || "").trim();
+    if (AGENT_EVENT_LABELS[key]) return AGENT_EVENT_LABELS[key];
+    if (key.indexOf("agent.") === 0) return "AI 分析动态";
+    if (key.indexOf("runbook.") === 0) return "自动修复动态";
+    if (key.indexOf("mcp_guard.") === 0) return "安全锁动态";
+    return "系统记录";
+  }
+
   const VIEW_META = {
     dashboard: {
       title: "首页与快速上手",
@@ -142,66 +174,113 @@
     },
     channels: {
       title: "接收方式（发到哪）",
-      subtitle: "添加或管理你的手机、微信、飞书、钉钉、邮箱等通知接收渠道",
+      subtitle: "支持 22 种通知接收方式（含语音电话/短信与个人微信），先试发再保存零踩坑",
     },
     routing: {
-      title: "群发分组、免打扰与过滤规则",
-      subtitle: "设置夜间睡觉静音时段、关键词屏蔽废话、危险词强制响铃，以及一键多发分组",
+      title: "免打扰·分组·多人订阅",
+      subtitle: "管理睡觉免打扰、防重复刷屏、重要通知防漏接、群发分组、关键词屏蔽与多人订阅频道",
     },
     watchdog: {
-      title: "防失联看门狗",
-      subtitle: "监控定时任务、NAS 与服务器是否按时报到——万一死机、断电或没启动，主动发警报叫醒你",
+      title: "自动盯网页 / 显卡 / 任务",
+      subtitle: "定时任务没按时报到自动报警，还能免写代码自动盯网页、显卡空闲、文件夹新图和软件报错",
+    },
+    bridges: {
+      title: "在微信 / 飞书回消息控机",
+      subtitle: "不用公网 IP，直接在个人微信、飞书、钉钉、企业微信、QQ 或 Telegram 里回复消息审批和查电脑状态",
     },
     playground: {
       title: "发消息与接入教程",
-      subtitle: "在网页直接发通知，或一键复制代码接到你的脚本、NAS 与现成软件里",
+      subtitle: "支持附带图片或文件直发、12 种常用软件一键接入，以及老项目换个网址直接用",
     },
     agent: {
-      title: "AI 自动帮看报错",
-      subtitle: "收到程序报错通知时，自动让 AI 帮你查原因并补发人话修复建议",
+      title: "AI 看报错与自动修复",
+      subtitle: "收到程序报错自动用 AI 分析原因，还可提前录入允许执行的修复命令，经你手机点头后自动修复",
     },
     mcp: {
-      title: "连接编程 AI 与远程审批",
-      subtitle: "让 Cursor / Claude 干完活通知你，遇到危险操作发手机链接等你点同意",
+      title: "连接编程 AI 与安全锁",
+      subtitle: "把编程 AI 接入手机审批和验证码回填，还能给 AI 插件加道安全锁，危险操作前先发手机问你",
     },
     history: {
-      title: "发送记录与密码设置",
-      subtitle: "查看所有历史消息发送详情，管理外网远程调用的访问密码",
+      title: "发送记录·密码·换机备份",
+      subtitle: "查看历史发送记录、设置访问密码、给不同程序单独发通行密码，以及一键导出换机备份",
     },
   };
 
   const MCP_BUILTIN_TOOLS = [
     {
-      name: "send_notification",
-      badge: "发通知给你",
-      desc: "AI 跑完耗时任务或遇到报错时，主动往你的手机或电脑发消息汇报结果。",
+      title: "发通知给你",
+      badge: "主动汇报",
+      desc: "AI 跑完耗时任务或遇到报错时，主动往你的手机或电脑发消息汇报结果（支持附带图片或文件，以及发给多人订阅频道）。",
     },
     {
-      name: "ask_human_decision",
-      badge: "发链接请你拍板",
+      title: "发链接请你拍板",
+      badge: "远程确认",
       desc: "AI 遇到删文件、上线等大事不敢擅自做主时，发带按钮的链接到你手机并原地暂停，等你点同意后再继续。",
     },
     {
-      name: "list_push_channels",
-      badge: "查看可用渠道",
+      title: "让手机填验证码或信息",
+      badge: "远程填表",
+      desc: "AI 需要你填短信验证码、扫码或补充参数时，发带高清图和输入框的页面到你手机，填完自动回传给 AI 继续执行。",
+    },
+    {
+      title: "查看可用接收方式",
+      badge: "查渠道",
       desc: "让 AI 知道你当前配了哪些接收方式（密码会自动隐藏保护）。",
     },
     {
-      name: "get_recent_notifications",
-      badge: "翻看近期通知",
+      title: "翻看近期收到的通知",
+      badge: "查记录",
       desc: "你可以让 AI 帮你回顾今天收到了哪些报错通知并总结规律。",
     },
     {
-      name: "flush_dnd_digest",
-      badge: "汇总免打扰消息",
-      desc: "让 AI 帮你把免打扰期间攒下的通知立即合并发出来。",
+      title: "汇总发出免打扰暂存消息",
+      badge: "发汇总",
+      desc: "让 AI 帮你把睡觉免打扰期间攒下的通知立即合并发出来。",
     },
     {
-      name: "trigger_agent_diagnosis",
-      badge: "排查指定报错",
-      desc: "让 AI 针对某条报错记录调用诊断引擎分析原因。",
+      title: "排查指定报错原因",
+      badge: "看报错",
+      desc: "让 AI 针对某条报错记录调用分析引擎查找故障原因。",
     },
   ];
+
+  const WATCHER_TYPE_META = {
+    webpage: {
+      label: "网页变化提醒（支持 AI 读懂内容）",
+      badge: "网页",
+      desc: "自动去掉网页广告和脚本噪音，支持用大白话写提醒条件（比如“降价到 500 以下或显示有货时通知我”）。",
+    },
+    json_api: {
+      label: "数据接口里的数字 / 状态变化",
+      badge: "数据接口",
+      desc: "点一下就能读取网址里的所有数据字段，选好要盯的数字或状态，支持变化、大于、小于、包含等判断。",
+    },
+    rss: {
+      label: "网站订阅源 (RSS) 更新提醒",
+      badge: "RSS",
+      desc: "追踪博客、官网公告或软件发布动态，发现新文章立刻把标题和链接发到你手机。",
+    },
+    gpu_idle: {
+      label: "显卡空闲 / 温度过高提醒",
+      badge: "显卡",
+      desc: "帮你盯着电脑或实验室 NVIDIA 显卡，显存空出来可以上机时立刻叫你，或者温度过高时预警。",
+    },
+    file_dir: {
+      label: "文件夹新文件 / 新图片自动发手机",
+      badge: "文件夹",
+      desc: "盯着指定文件夹，一旦有新截图、监控抓拍或渲染图生成，自动把原图发到你手机。",
+    },
+    log_stream: {
+      label: "盯着软件日志文件，一出现报错就发给我",
+      badge: "软件日志",
+      desc: "持续盯着日志文件最新写入的内容，一出现报错或崩溃堆栈就立刻把前后几行发给你。",
+    },
+    ssl_cert: {
+      label: "网站 HTTPS 证书到期提醒",
+      badge: "证书",
+      desc: "定时检查网站安全证书还剩几天到期，快过期时提前每天提醒你续期。",
+    },
+  };
 
   const LLM_PRESETS = {
     deepseek: {
@@ -224,6 +303,15 @@
       model: "qwen2.5:7b",
       label: "本地 Ollama",
     },
+  };
+
+  const IMAP_PRESETS = {
+    qq: { host: "imap.qq.com", port: 993, label: "QQ 邮箱" },
+    163: { host: "imap.163.com", port: 993, label: "163 邮箱" },
+    126: { host: "imap.126.com", port: 993, label: "126 邮箱" },
+    exmail: { host: "imap.exmail.qq.com", port: 993, label: "腾讯企业邮" },
+    aliyun: { host: "imap.qiye.aliyun.com", port: 993, label: "阿里企业邮" },
+    gmail: { host: "imap.gmail.com", port: 993, label: "Gmail" },
   };
 
   const SAMPLE_WEBHOOK_PAYLOADS = {
@@ -285,6 +373,119 @@
         level: "success",
       },
     },
+    stripe: {
+      headers: {},
+      body: {
+        id: "evt_demo_1024",
+        type: "payment_intent.succeeded",
+        data: {
+          object: {
+            id: "pi_demo_9988",
+            amount_received: 4900,
+            currency: "usd",
+            status: "succeeded",
+            receipt_email: "buyer@example.com",
+            description: "OmniPush Pro 年度订阅",
+          },
+        },
+      },
+    },
+    afdian: {
+      headers: {},
+      body: {
+        ec: 200,
+        em: "ok",
+        data: {
+          type: "order",
+          order: {
+            out_trade_no: "20261127000198",
+            user_id: "afd_user_01",
+            plan_title: "请作者喝杯咖啡",
+            month: 1,
+            total_amount: "19.90",
+            status: 2,
+            remark: "OmniPush 太好用了，继续加油！",
+          },
+        },
+      },
+    },
+    lemonsqueezy: {
+      headers: {},
+      body: {
+        meta: { event_name: "order_created" },
+        data: {
+          id: "ord_7788",
+          attributes: {
+            user_name: "Alex",
+            user_email: "alex@example.com",
+            currency: "USD",
+            total_formatted: "$29.00",
+            status: "paid",
+            first_order_item: { product_name: "Indie Starter License" },
+          },
+        },
+      },
+    },
+    sentry: {
+      headers: {},
+      body: {
+        action: "triggered",
+        data: {
+          issue: {
+            title: "ZeroDivisionError: division by zero",
+            culprit: "billing/calculator.py in compute_discount",
+            level: "error",
+            project: { slug: "order-api" },
+          },
+          event: {
+            exception: {
+              values: [
+                {
+                  type: "ZeroDivisionError",
+                  value: "division by zero",
+                  stacktrace: {
+                    frames: [
+                      { filename: "billing/calculator.py", lineno: 42, function: "compute_discount" },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+    synology: {
+      headers: {},
+      body: {
+        hostname: "DS920Plus",
+        event: "StoragePoolWarning",
+        title: "存储池 1 可用空间低于 10%",
+        text: "请尽快清理备份快照或扩容硬盘。",
+        severity: "warning",
+      },
+    },
+    fnos: {
+      headers: {},
+      body: {
+        device: "飞牛 NAS-客厅主机",
+        event: "disk_smart_alert",
+        title: "硬盘 S.M.A.R.T. 健康异常预警",
+        content: "磁盘 /dev/sdb 温度升至 56°C 且重映射扇区计数增加。",
+        level: "warning",
+      },
+    },
+    home_assistant: {
+      headers: {},
+      body: {
+        entity_id: "binary_sensor.front_door_water_leak",
+        domain: "binary_sensor",
+        state: "on",
+        title: "厨房浸水传感器触发报警",
+        message: "检测到厨房水槽下方有积水，请及时检查！",
+        severity: "critical",
+      },
+    },
   };
 
   const state = {
@@ -294,14 +495,27 @@
     profiles: [],
     rules: [],
     watchdogs: [],
+    watchers: [],
+    topics: [],
+    escalations: [],
+    runbooks: [],
+    mcpUpstreams: [],
+    appTokens: [],
     remoteBridge: null,
+    bridgesStatus: null,
+    inboxesStatus: null,
     settings: {},
     agentConfig: {},
     mcpSnippets: null,
     selectedCategory: "recommended",
     channelSearch: "",
+    routingSubTab: "dnd",
+    historySubTab: "records",
+    activeBridgeTab: "wechat_clawbot",
+    wdSubTab: "passive",
     pgSubView: "compose",
     pgCodeTab: "bark",
+    pgAttachments: [],
     webhookProvider: "github",
     compatProtocol: "serverchan",
     mcpClient: "cursor",
@@ -313,6 +527,8 @@
     sseSource: null,
     ssePaused: false,
     sseReconnectTimer: null,
+    wechatQrPollTimer: null,
+    wechatQrActive: false,
     authModalPrompted: false,
     cmdkIndex: 0,
     cmdkFiltered: [],
@@ -608,6 +824,492 @@
     return data;
   }
 
+  function stopWeChatQrPolling() {
+    state.wechatQrActive = false;
+    if (state.wechatQrPollTimer) {
+      clearTimeout(state.wechatQrPollTimer);
+      state.wechatQrPollTimer = null;
+    }
+  }
+
+  function splitArgsSafe(raw) {
+    const text = String(raw || "").trim();
+    if (!text) return [];
+    const tokens = [];
+    let cur = "";
+    let quote = null;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (quote) {
+        if (ch === "\\" && i + 1 < text.length && text[i + 1] === quote) {
+          cur += quote;
+          i++;
+        } else if (ch === quote) {
+          quote = null;
+        } else {
+          cur += ch;
+        }
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (/\s/.test(ch)) {
+        if (cur) {
+          tokens.push(cur);
+          cur = "";
+        }
+      } else {
+        cur += ch;
+      }
+    }
+    if (cur) tokens.push(cur);
+    return tokens;
+  }
+
+  function parseIdList(raw) {
+    return String(raw || "")
+      .split(/[,，;\s]+/)
+      .map(function (s) { return s.trim(); })
+      .filter(Boolean);
+  }
+
+  function syncOptinBoxVisibility(checkboxId, bodyId) {
+    const chk = $(checkboxId);
+    const body = $(bodyId);
+    if (chk && body) {
+      body.style.display = chk.checked ? "" : "none";
+    }
+  }
+
+  function generateAutoTopicSlug(title, fallbackSuffix) {
+    const ascii = String(title || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 28);
+    if (ascii.length >= 3) {
+      return ascii;
+    }
+    return "topic-" + (fallbackSuffix || Math.random().toString(36).slice(2, 8));
+  }
+
+  function renderKvEditor(container, entriesObj, keyPlaceholder, valPlaceholder) {
+    if (!container) return;
+    const kPh = keyPlaceholder || "名称";
+    const vPh = valPlaceholder || "内容";
+    container.innerHTML =
+      '<div class="kv-editor-list"></div>' +
+      '<button type="button" class="btn btn-sm kv-add-btn" style="margin-top:6px;">+ 添加一行</button>';
+    const listEl = container.querySelector(".kv-editor-list");
+    const addBtn = container.querySelector(".kv-add-btn");
+
+    function appendRow(k, v) {
+      const row = document.createElement("div");
+      row.className = "kv-editor-row";
+      row.innerHTML =
+        '<input type="text" class="input mono kv-key" placeholder="' +
+        escapeHtml(kPh) +
+        '" value="' +
+        escapeHtml(k || "") +
+        '" />' +
+        '<input type="text" class="input mono kv-val" placeholder="' +
+        escapeHtml(vPh) +
+        '" value="' +
+        escapeHtml(v !== undefined && v !== null ? String(v) : "") +
+        '" />' +
+        '<button type="button" class="btn btn-sm btn-ghost kv-del" title="删除这一行">×</button>';
+      row.querySelector(".kv-del").addEventListener("click", function () {
+        row.remove();
+      });
+      listEl.appendChild(row);
+    }
+
+    const keys = entriesObj && typeof entriesObj === "object" ? Object.keys(entriesObj) : [];
+    keys.forEach(function (k) {
+      appendRow(k, entriesObj[k]);
+    });
+
+    addBtn.addEventListener("click", function () {
+      appendRow("", "");
+      const rows = listEl.querySelectorAll(".kv-editor-row");
+      const last = rows[rows.length - 1];
+      if (last) {
+        const inp = last.querySelector(".kv-key");
+        if (inp) inp.focus();
+      }
+    });
+  }
+
+  function collectKvEditor(container) {
+    const out = {};
+    if (!container) return out;
+    container.querySelectorAll(".kv-editor-row").forEach(function (row) {
+      const k = (row.querySelector(".kv-key").value || "").trim();
+      const v = row.querySelector(".kv-val").value || "";
+      if (k) {
+        out[k] = v;
+      }
+    });
+    return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // Pure-JS Local SVG QR Code Generator (ISO/IEC 18004, Versions 1-10, Byte Mode, EC-L)
+  // Zero External CDN Dependencies!
+  // -------------------------------------------------------------------------
+  const QR_GF_EXP = new Uint8Array(512);
+  const QR_GF_LOG = new Uint8Array(256);
+  (function initQrGalois() {
+    let x = 1;
+    for (let i = 0; i < 255; i++) {
+      QR_GF_EXP[i] = x;
+      QR_GF_LOG[x] = i;
+      x <<= 1;
+      if (x & 0x100) x ^= 0x11d;
+    }
+    for (let i = 255; i < 512; i++) QR_GF_EXP[i] = QR_GF_EXP[i - 255];
+  })();
+
+  function qrGfMul(a, b) {
+    return a === 0 || b === 0 ? 0 : QR_GF_EXP[QR_GF_LOG[a] + QR_GF_LOG[b]];
+  }
+
+  function qrRsCompute(dataBytes, ecLen) {
+    let gen = [1];
+    for (let i = 0; i < ecLen; i++) {
+      const next = new Array(gen.length + 1).fill(0);
+      const factor = QR_GF_EXP[i];
+      for (let j = 0; j < gen.length; j++) {
+        next[j] ^= gen[j];
+        next[j + 1] ^= qrGfMul(gen[j], factor);
+      }
+      gen = next;
+    }
+    const rem = new Uint8Array(ecLen);
+    for (let i = 0; i < dataBytes.length; i++) {
+      const coef = dataBytes[i] ^ rem[0];
+      for (let j = 0; j < ecLen - 1; j++) rem[j] = rem[j + 1];
+      rem[ecLen - 1] = 0;
+      if (coef !== 0) {
+        for (let j = 0; j < ecLen; j++) rem[j] ^= qrGfMul(gen[j + 1], coef);
+      }
+    }
+    return rem;
+  }
+
+  const QR_SPECS_L = [
+    null,
+    { ec: 7, blocks: [[1, 19]], align: [] },
+    { ec: 10, blocks: [[1, 34]], align: [6, 18] },
+    { ec: 15, blocks: [[1, 55]], align: [6, 22] },
+    { ec: 20, blocks: [[1, 80]], align: [6, 26] },
+    { ec: 26, blocks: [[1, 108]], align: [6, 30] },
+    { ec: 18, blocks: [[2, 68]], align: [6, 34] },
+    { ec: 20, blocks: [[2, 78]], align: [6, 22, 38] },
+    { ec: 24, blocks: [[2, 97]], align: [6, 24, 42] },
+    { ec: 30, blocks: [[2, 116]], align: [6, 26, 46] },
+    { ec: 18, blocks: [[2, 68], [2, 69]], align: [6, 28, 50] },
+  ];
+
+  function generateQrSvg(text) {
+    const str = String(text || "");
+    const bytes =
+      typeof TextEncoder !== "undefined"
+        ? Array.from(new TextEncoder().encode(str))
+        : Array.from(unescape(encodeURIComponent(str))).map(function (c) { return c.charCodeAt(0); });
+
+    let ver = 0;
+    let totalDataCw = 0;
+    for (let v = 1; v <= 10; v++) {
+      const sp = QR_SPECS_L[v];
+      let cw = 0;
+      for (let b = 0; b < sp.blocks.length; b++) cw += sp.blocks[b][0] * sp.blocks[b][1];
+      const countBits = v < 10 ? 8 : 16;
+      const cap = Math.floor((cw * 8 - 4 - countBits) / 8);
+      if (bytes.length <= cap) {
+        ver = v;
+        totalDataCw = cw;
+        break;
+      }
+    }
+    if (!ver) return null;
+
+    const spec = QR_SPECS_L[ver];
+    const bits = [];
+    function pushBits(val, len) {
+      for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1);
+    }
+    pushBits(0x4, 4); // Byte mode
+    pushBits(bytes.length, ver < 10 ? 8 : 16);
+    for (let i = 0; i < bytes.length; i++) pushBits(bytes[i], 8);
+    const totalBits = totalDataCw * 8;
+    const termLen = Math.min(4, totalBits - bits.length);
+    for (let i = 0; i < termLen; i++) bits.push(0);
+    while (bits.length % 8 !== 0) bits.push(0);
+    const dataCw = [];
+    for (let i = 0; i < bits.length; i += 8) {
+      let b = 0;
+      for (let k = 0; k < 8; k++) b = (b << 1) | bits[i + k];
+      dataCw.push(b);
+    }
+    let padToggle = 0;
+    while (dataCw.length < totalDataCw) {
+      dataCw.push(padToggle++ % 2 === 0 ? 0xec : 0x11);
+    }
+
+    // Split into blocks & compute RS EC codewords
+    const dataBlocks = [];
+    const ecBlocks = [];
+    let offset = 0;
+    for (let g = 0; g < spec.blocks.length; g++) {
+      const count = spec.blocks[g][0];
+      const dLen = spec.blocks[g][1];
+      for (let c = 0; c < count; c++) {
+        const blk = dataCw.slice(offset, offset + dLen);
+        offset += dLen;
+        dataBlocks.push(blk);
+        ecBlocks.push(qrRsCompute(blk, spec.ec));
+      }
+    }
+
+    const interleaved = [];
+    const maxDataLen = Math.max.apply(null, dataBlocks.map(function (b) { return b.length; }));
+    for (let i = 0; i < maxDataLen; i++) {
+      for (let b = 0; b < dataBlocks.length; b++) {
+        if (i < dataBlocks[b].length) interleaved.push(dataBlocks[b][i]);
+      }
+    }
+    for (let i = 0; i < spec.ec; i++) {
+      for (let b = 0; b < ecBlocks.length; b++) interleaved.push(ecBlocks[b][i]);
+    }
+
+    const streamBits = [];
+    for (let i = 0; i < interleaved.length; i++) {
+      for (let k = 7; k >= 0; k--) streamBits.push((interleaved[i] >> k) & 1);
+    }
+
+    const size = 17 + 4 * ver;
+    const mod = Array.from({ length: size }, function () { return new Uint8Array(size); });
+    const isFunc = Array.from({ length: size }, function () { return new Uint8Array(size); });
+
+    function setFunc(r, c, v) {
+      if (r >= 0 && r < size && c >= 0 && c < size) {
+        mod[r][c] = v ? 1 : 0;
+        isFunc[r][c] = 1;
+      }
+    }
+
+    function drawFinder(r0, c0) {
+      for (let dr = -1; dr <= 7; dr++) {
+        for (let dc = -1; dc <= 7; dc++) {
+          const r = r0 + dr;
+          const c = c0 + dc;
+          if (r < 0 || r >= size || c < 0 || c >= size) continue;
+          const inOuter = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+          const isDark =
+            inOuter &&
+            (dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4));
+          setFunc(r, c, isDark ? 1 : 0);
+        }
+      }
+    }
+
+    drawFinder(0, 0);
+    drawFinder(0, size - 7);
+    drawFinder(size - 7, 0);
+
+    // Alignment patterns
+    for (let i = 0; i < spec.align.length; i++) {
+      for (let j = 0; j < spec.align.length; j++) {
+        const ar = spec.align[i];
+        const ac = spec.align[j];
+        if (isFunc[ar][ac]) continue;
+        for (let dr = -2; dr <= 2; dr++) {
+          for (let dc = -2; dc <= 2; dc++) {
+            const dark = Math.max(Math.abs(dr), Math.abs(dc)) !== 1;
+            setFunc(ar + dr, ac + dc, dark ? 1 : 0);
+          }
+        }
+      }
+    }
+
+    // Timing patterns
+    for (let i = 8; i < size - 8; i++) {
+      if (!isFunc[6][i]) setFunc(6, i, i % 2 === 0 ? 1 : 0);
+      if (!isFunc[i][6]) setFunc(i, 6, i % 2 === 0 ? 1 : 0);
+    }
+
+    // Dark module
+    setFunc(4 * ver + 9, 8, 1);
+
+    // Reserve format & version areas
+    for (let i = 0; i <= 8; i++) {
+      if (i !== 6) {
+        isFunc[8][i] = 1;
+        isFunc[i][8] = 1;
+      }
+    }
+    for (let i = 0; i < 8; i++) {
+      isFunc[8][size - 1 - i] = 1;
+      if (i < 7) isFunc[size - 1 - i][8] = 1;
+    }
+    if (ver >= 7) {
+      for (let i = 0; i < 6; i++) {
+        for (let j = 0; j < 3; j++) {
+          isFunc[i][size - 11 + j] = 1;
+          isFunc[size - 11 + j][i] = 1;
+        }
+      }
+    }
+
+    // Write data bits in zig-zag order
+    let bitIdx = 0;
+    let upward = true;
+    for (let col = size - 1; col >= 1; col -= 2) {
+      if (col === 6) col = 5;
+      for (let step = 0; step < size; step++) {
+        const r = upward ? size - 1 - step : step;
+        for (let dx = 0; dx < 2; dx++) {
+          const c = col - dx;
+          if (!isFunc[r][c]) {
+            mod[r][c] = bitIdx < streamBits.length ? streamBits[bitIdx++] : 0;
+          }
+        }
+      }
+      upward = !upward;
+    }
+
+    function computeFormatBits(mask) {
+      const data = (1 << 3) | mask; // EC Level L = 01
+      let rem = data << 10;
+      for (let i = 14; i >= 10; i--) {
+        if ((rem >> i) & 1) rem ^= 0x537 << (i - 10);
+      }
+      return ((data << 10) | rem) ^ 0x5412;
+    }
+
+    function computeVersionBits(v) {
+      let rem = v << 12;
+      for (let i = 17; i >= 12; i--) {
+        if ((rem >> i) & 1) rem ^= 0x1f25 << (i - 12);
+      }
+      return (v << 12) | rem;
+    }
+
+    function maskBit(mask, r, c) {
+      switch (mask) {
+        case 0: return (r + c) % 2 === 0;
+        case 1: return r % 2 === 0;
+        case 2: return c % 3 === 0;
+        case 3: return (r + c) % 3 === 0;
+        case 4: return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0;
+        case 5: return ((r * c) % 2) + ((r * c) % 3) === 0;
+        case 6: return (((r * c) % 2) + ((r * c) % 3)) % 2 === 0;
+        default: return (((r + c) % 2) + ((r * c) % 3)) % 2 === 0;
+      }
+    }
+
+    function applyFormatAndVersion(grid, mask) {
+      const fmt = computeFormatBits(mask);
+      const c1 = [
+        [8, 0], [8, 1], [8, 2], [8, 3], [8, 4], [8, 5], [8, 7], [8, 8],
+        [7, 8], [5, 8], [4, 8], [3, 8], [2, 8], [1, 8], [0, 8],
+      ];
+      for (let i = 0; i < 15; i++) {
+        const bit = (fmt >> (14 - i)) & 1;
+        grid[c1[i][0]][c1[i][1]] = bit;
+        if (i < 7) grid[size - 1 - i][8] = bit;
+        else grid[8][size - 15 + i] = bit;
+      }
+      if (ver >= 7) {
+        const vb = computeVersionBits(ver);
+        for (let i = 0; i < 18; i++) {
+          const bit = (vb >> i) & 1;
+          const a = Math.floor(i / 3);
+          const b = size - 11 + (i % 3);
+          grid[a][b] = bit;
+          grid[b][a] = bit;
+        }
+      }
+    }
+
+    function calcPenalty(grid) {
+      let score = 0;
+      for (let r = 0; r < size; r++) {
+        let run = 1;
+        for (let c = 1; c < size; c++) {
+          if (grid[r][c] === grid[r][c - 1]) run++;
+          else { if (run >= 5) score += 3 + (run - 5); run = 1; }
+        }
+        if (run >= 5) score += 3 + (run - 5);
+      }
+      for (let c = 0; c < size; c++) {
+        let run = 1;
+        for (let r = 1; r < size; r++) {
+          if (grid[r][c] === grid[r - 1][c]) run++;
+          else { if (run >= 5) score += 3 + (run - 5); run = 1; }
+        }
+        if (run >= 5) score += 3 + (run - 5);
+      }
+      let dark = 0;
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          if (grid[r][c]) dark++;
+          if (
+            r + 1 < size &&
+            c + 1 < size &&
+            grid[r][c] === grid[r][c + 1] &&
+            grid[r][c] === grid[r + 1][c] &&
+            grid[r][c] === grid[r + 1][c + 1]
+          ) {
+            score += 3;
+          }
+        }
+      }
+      const pct = Math.abs((dark * 100) / (size * size) - 50);
+      score += Math.floor(pct / 5) * 10;
+      return score;
+    }
+
+    let bestGrid = null;
+    let bestScore = Infinity;
+    for (let m = 0; m < 8; m++) {
+      const candidate = mod.map(function (row, r) {
+        const out = new Uint8Array(size);
+        for (let c = 0; c < size; c++) {
+          out[c] = !isFunc[r][c] && maskBit(m, r, c) ? row[c] ^ 1 : row[c];
+        }
+        return out;
+      });
+      applyFormatAndVersion(candidate, m);
+      const sc = calcPenalty(candidate);
+      if (sc < bestScore) {
+        bestScore = sc;
+        bestGrid = candidate;
+      }
+    }
+
+    const qz = 4;
+    const full = size + qz * 2;
+    const parts = [];
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        if (bestGrid[r][c]) {
+          parts.push("M" + (c + qz) + "," + (r + qz) + "h1v1h-1z");
+        }
+      }
+    }
+    return (
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' +
+      full +
+      " " +
+      full +
+      '" shape-rendering="crispEdges">' +
+      '<rect width="100%" height="100%" fill="#ffffff"/>' +
+      '<path fill="#000000" d="' +
+      parts.join("") +
+      '"/></svg>'
+    );
+  }
+
   // -------------------------------------------------------------------------
   // Modal, Drawer & Command Palette
   // -------------------------------------------------------------------------
@@ -619,6 +1321,7 @@
   }
 
   function closeModal() {
+    stopWeChatQrPolling();
     $("modal-backdrop").classList.remove("open");
   }
 
@@ -634,16 +1337,20 @@
 
   function getCommandPaletteItems() {
     return [
-      { label: "去首页与快速上手", hint: "页面", run: function () { switchView("dashboard"); } },
-      { label: "管理接收方式（添加飞书 / Bark / 微信 / 邮箱）", hint: "页面", run: function () { switchView("channels"); } },
-      { label: "发消息与查看接入代码（含免改代码监控命令）", hint: "页面", run: function () { switchView("playground"); } },
-      { label: "设置睡觉免打扰、关键词屏蔽与紧急升级规则", hint: "页面", run: function () { switchView("routing"); } },
-      { label: "管理防失联看门狗（断电/卡死主动报警）", hint: "页面", run: function () { switchView("watchdog"); } },
-      { label: "设置 AI 自动帮看报错", hint: "进阶", run: function () { switchView("agent"); } },
-      { label: "连接编程 AI 与免公网手机审批", hint: "进阶", run: function () { switchView("mcp"); } },
-      { label: "查看发送记录、密码设置与一键备份恢复", hint: "设置", run: function () { switchView("history"); } },
-      { label: "快捷操作：一键开启本机右下角弹窗", hint: "零配置体验", run: function () { quickEnableDesktopToast(); } },
-      { label: "快捷操作：添加新的接收方式", hint: "动作", run: function () { switchView("channels"); openChannelModal(null, null); } },
+      { label: "去首页与快速上手", hint: "日常收发", run: function () { switchView("dashboard"); } },
+      { label: "管理接收方式（22 种渠道：飞书 / Bark / 个人微信 / 语音短信等）", hint: "日常收发", run: function () { switchView("channels"); } },
+      { label: "发消息（支持附带图片或文件）、接入代码与老项目兼容", hint: "日常收发", run: function () { switchView("playground"); } },
+      { label: "没公网 IP？云端永久收件网址、闲置邮箱转微信与手机流量看图", hint: "免公网", run: function () { switchView("playground"); switchPlaygroundSubView("noip"); } },
+      { label: "睡觉免打扰、防重复刷屏、群发分组与多人订阅频道", hint: "日常收发", run: function () { switchView("routing"); } },
+      { label: "自动盯梢任务（网页变化 / 数据接口 / 显卡空闲 / 文件夹新图 / 软件报错）", hint: "自动盯梢", run: function () { switchView("watchdog"); switchWatchdogTab("active"); } },
+      { label: "防失联看门狗（定时任务超时没报到自动报警）", hint: "自动盯梢", run: function () { switchView("watchdog"); switchWatchdogTab("passive"); } },
+      { label: "在微信 / 飞书 / 钉钉 / 企业微信 / QQ / Telegram 回消息控机", hint: "手机互动", run: function () { switchView("bridges"); } },
+      { label: "AI 看报错与出问题时允许执行的修复命令", hint: "AI 助手", run: function () { switchView("agent"); } },
+      { label: "连接编程 AI、手机审批与 AI 安全锁", hint: "AI 助手", run: function () { switchView("mcp"); } },
+      { label: "历史发送记录、软件独立通行密码与换机备份", hint: "记录与安全", run: function () { switchView("history"); } },
+      { label: "快捷操作：一键打开个人微信扫码绑定", hint: "免公网", run: function () { switchView("bridges"); switchBridgeTab("wechat_clawbot"); openWeChatQrBindModal(); } },
+      { label: "快捷操作：一键开启本机右下角弹窗", hint: "免填账号", run: function () { quickEnableDesktopToast(); } },
+      { label: "快捷操作：添加新的接收方式", hint: "常用动作", run: function () { switchView("channels"); openChannelModal(null, null); } },
       { label: "快捷操作：切换深色 / 浅色界面", hint: "外观", run: function () {
         const curr = document.documentElement.getAttribute("data-theme") || "light";
         applyTheme(curr === "dark" ? "light" : "dark");
@@ -740,6 +1447,60 @@
     $("pg-pane-compose").style.display = subName === "compose" ? "block" : "none";
     $("pg-pane-code").style.display = subName === "code" ? "block" : "none";
     $("pg-pane-compat").style.display = subName === "compat" ? "flex" : "none";
+    if ($("pg-pane-noip")) {
+      $("pg-pane-noip").style.display = subName === "noip" ? "flex" : "none";
+    }
+    if (subName === "noip") {
+      loadInboxesWorkspace(false);
+    } else if (subName === "compose") {
+      renderPlaygroundMediaRelayHint();
+    }
+  }
+
+  function switchRoutingTab(tabName) {
+    const valid = ["dnd", "groups", "topics"];
+    const target = valid.indexOf(tabName) !== -1 ? tabName : "dnd";
+    state.routingSubTab = target;
+    document.querySelectorAll("#routing-subtabs [data-rtab]").forEach(function (btn) {
+      btn.classList.toggle("active", btn.getAttribute("data-rtab") === target);
+    });
+    valid.forEach(function (k) {
+      const pane = $("rt-pane-" + k);
+      if (pane) pane.style.display = k === target ? "" : "none";
+    });
+  }
+
+  function switchHistoryTab(tabName) {
+    const valid = ["records", "security"];
+    const target = valid.indexOf(tabName) !== -1 ? tabName : "records";
+    state.historySubTab = target;
+    document.querySelectorAll("#history-subtabs [data-htab]").forEach(function (btn) {
+      btn.classList.toggle("active", btn.getAttribute("data-htab") === target);
+    });
+    valid.forEach(function (k) {
+      const pane = $("hist-pane-" + k);
+      if (pane) pane.style.display = k === target ? "" : "none";
+    });
+  }
+
+  function switchBridgeTab(bridgeKey) {
+    const valid = [
+      "wechat_clawbot",
+      "feishu_ws",
+      "dingtalk_stream",
+      "wecom_aibot",
+      "onebot_ws",
+      "telegram",
+      "tunnel",
+    ];
+    const target = valid.indexOf(bridgeKey) !== -1 ? bridgeKey : "wechat_clawbot";
+    state.activeBridgeTab = target;
+    document.querySelectorAll("#bridge-picker-tabs [data-brtab]").forEach(function (btn) {
+      btn.classList.toggle("active", btn.getAttribute("data-brtab") === target);
+    });
+    document.querySelectorAll("#bridge-panels-wrap [data-brpanel]").forEach(function (panel) {
+      panel.style.display = panel.getAttribute("data-brpanel") === target ? "" : "none";
+    });
   }
 
   async function checkGatewayHealth() {
@@ -791,8 +1552,14 @@
       "message.deduplicated",
       "message.dnd_queued",
       "message.filtered",
+      "message.storm_buffered",
       "watchdog.overdue",
       "watchdog.recovered",
+      "watcher.triggered",
+      "escalation.created",
+      "escalation.acked",
+      "escalation.escalated",
+      "runbook.executed",
       "approval.created",
       "approval.decided",
       "agent.completed",
@@ -818,7 +1585,11 @@
     loadDashboardStats();
     if (evName.startsWith("approval.") && state.activeView === "mcp") loadApprovals();
     if (evName.startsWith("watchdog.") && state.activeView === "watchdog") loadWatchdogs();
-    if (evName.startsWith("agent.") && state.activeView === "agent") loadAgentLogs();
+    if (evName.startsWith("watcher.") && state.activeView === "watchdog") loadWatchers();
+    if (evName.startsWith("escalation.") && state.activeView === "routing") loadEscalations();
+    if ((evName.startsWith("agent.") || evName.startsWith("runbook.")) && state.activeView === "agent") {
+      loadAgentLogs();
+    }
     if (evName.startsWith("message.") && state.activeView === "history") loadHistory();
   }
 
@@ -829,7 +1600,7 @@
     const empty = box.querySelector(".empty-state");
     if (empty) empty.remove();
 
-    let badgeHtml = '<span class="badge">' + escapeHtml(evName) + "</span>";
+    let badgeHtml = '<span class="badge">系统通知</span>';
     let title = "";
     let summaryHtml = "";
     let msgId = null;
@@ -853,9 +1624,15 @@
       const msg2 = payload.message || {};
       const rep2 = payload.report || {};
       msgId = rep2.message_id || msg2.id;
-      badgeHtml = '<span class="badge level-warning">防刷屏拦下</span>';
+      badgeHtml = '<span class="badge level-warning">防重复拦下</span>';
       title = msg2.title || "重复消息";
       summaryHtml = "短时间内重复发了第 " + Number(rep2.dedup_count || 2) + " 次，已帮你自动静音";
+    } else if (evName === "message.storm_buffered") {
+      const msgS = payload.message || {};
+      msgId = (payload.report || {}).message_id || msgS.id;
+      badgeHtml = '<span class="badge level-warning">合并消息暂存</span>';
+      title = msgS.title || "多条消息已合并暂存";
+      summaryHtml = "短时间内消息较多，已先收起来准备合并成一条发给你";
     } else if (evName === "message.dnd_queued") {
       const msg3 = payload.message || {};
       msgId = (payload.report || {}).message_id || msg3.id;
@@ -878,6 +1655,27 @@
       badgeHtml = '<span class="badge level-success">看门狗恢复</span>';
       title = "重新恢复正常：" + (wd2.name || "");
       summaryHtml = "已重新收到心跳报到信号";
+    } else if (evName === "watcher.triggered") {
+      const wt = payload.watcher || {};
+      badgeHtml = '<span class="badge level-info">自动盯梢触发</span>';
+      title = "盯梢任务命中：" + (wt.name || payload.name || "");
+      summaryHtml = escapeHtml(String(payload.excerpt || wt.last_excerpt || "已发送自动盯梢提醒").slice(0, 110));
+    } else if (evName === "escalation.created") {
+      badgeHtml = '<span class="badge level-warning">等待点“收到”</span>';
+      title = payload.title || "重要通知等待确认";
+      summaryHtml = "超时未点“收到”将自动换备用方式再催你";
+    } else if (evName === "escalation.acked") {
+      badgeHtml = '<span class="badge level-success">已点“收到”</span>';
+      title = payload.title || "重要通知已确认";
+      summaryHtml = "倒计时已停止，不再继续催促提醒";
+    } else if (evName === "escalation.escalated") {
+      badgeHtml = '<span class="badge level-critical">超时换备用方式再催</span>';
+      title = payload.title || "超时未点“收到”再次提醒";
+      summaryHtml = "已自动改用备用方式再次通知你";
+    } else if (evName === "runbook.executed") {
+      badgeHtml = '<span class="badge ' + (payload.success ? "level-success" : "level-error") + '">已执行自动修复</span>';
+      title = payload.runbook_name || payload.runbook_id || "预设修复命令";
+      summaryHtml = payload.success ? "预设修复命令执行成功" : "执行失败：" + escapeHtml(payload.error || "");
     } else if (evName === "approval.created") {
       const apr = payload.approval || {};
       badgeHtml = '<span class="badge status-pending">等你点确认</span>';
@@ -1038,12 +1836,40 @@
 
       const wdBadge = $("nav-badge-watchdog");
       if (wdBadge) {
-        if (Number(stats.watchdogs_overdue_count || 0) > 0) {
-          wdBadge.textContent = stats.watchdogs_overdue_count;
+        const overdueCnt = Number(stats.watchdogs_overdue_count || 0);
+        const activeWatchers = Number(stats.watchers_active_count || 0);
+        if (overdueCnt > 0) {
+          wdBadge.textContent = overdueCnt;
+          wdBadge.className = "nav-badge warn";
+          wdBadge.style.display = "inline-block";
+        } else if (activeWatchers > 0) {
+          wdBadge.textContent = activeWatchers;
+          wdBadge.className = "nav-badge";
           wdBadge.style.display = "inline-block";
         } else {
           wdBadge.style.display = "none";
         }
+      }
+
+      const brBadge = $("nav-badge-bridges");
+      if (brBadge) {
+        const onlineBridges = Number(stats.bridges_online_count || 0);
+        if (onlineBridges > 0) {
+          brBadge.textContent = onlineBridges;
+          brBadge.style.display = "inline-block";
+        } else {
+          brBadge.style.display = "none";
+        }
+      }
+
+      if ($("stat-watchers-active")) {
+        $("stat-watchers-active").textContent = Number(stats.watchers_active_count || 0);
+      }
+      if ($("stat-bridges-online")) {
+        $("stat-bridges-online").textContent = Number(stats.bridges_online_count || 0);
+      }
+      if ($("stat-dedup-today")) {
+        $("stat-dedup-today").textContent = Number(stats.dedup_suppressed_today || 0);
       }
 
       syncOnboardingState(stats);
@@ -1298,7 +2124,23 @@
     });
   }
 
+  function updateChannelCategoryCounts() {
+    const specs = state.channelSpecs || [];
+    const recCnt = specs.filter(function (s) {
+      return RECOMMENDED_TYPES.indexOf(s.channel_type) !== -1;
+    }).length;
+    const domCnt = specs.filter(function (s) { return s.category === "domestic"; }).length;
+    const intlCnt = specs.filter(function (s) { return s.category === "international"; }).length;
+    const sysCnt = specs.filter(function (s) { return s.category === "system"; }).length;
+    if ($("tab-count-recommended")) $("tab-count-recommended").textContent = recCnt;
+    if ($("tab-count-domestic")) $("tab-count-domestic").textContent = domCnt;
+    if ($("tab-count-international")) $("tab-count-international").textContent = intlCnt;
+    if ($("tab-count-system")) $("tab-count-system").textContent = sysCnt;
+    if ($("tab-count-all")) $("tab-count-all").textContent = specs.length;
+  }
+
   function renderChannelSpecsCatalog() {
+    updateChannelCategoryCounts();
     const grid = $("channel-specs-grid");
     const cat = state.selectedCategory;
     const kw = state.channelSearch.trim().toLowerCase();
@@ -1331,7 +2173,9 @@
 
     if (!filtered.length) {
       grid.innerHTML =
-        '<div class="empty-state" style="grid-column:1/-1;">没找到匹配的接收方式，可以切换到「全部 (20)」查看所有平台</div>';
+        '<div class="empty-state" style="grid-column:1/-1;">没找到匹配的接收方式，可以切换到「全部 (' +
+        state.channelSpecs.length +
+        ')」查看所有平台</div>';
       return;
     }
 
@@ -1795,8 +2639,458 @@
   }
 
   // -------------------------------------------------------------------------
-  // 3. Groups (Routing Profiles) & Sleep Do-Not-Disturb
+  // 3. Groups, Dedup, Message Merge, Reminder Follow-ups & Subscription Channels
   // -------------------------------------------------------------------------
+  function renderEscalationChannelPills(containerId, cls, selectedIds) {
+    const box = $(containerId);
+    if (!box) return;
+    const selSet = new Set(selectedIds || []);
+    if (!state.channels.length) {
+      box.innerHTML =
+        '<span style="color:var(--text-tertiary);font-size:12px;">请先去「接收方式」添加至少一种备用通知方式</span>';
+      return;
+    }
+    box.innerHTML = state.channels
+      .map(function (c) {
+        return (
+          '<label class="pill-check"><input type="checkbox" class="' +
+          cls +
+          '" value="' +
+          escapeHtml(c.id) +
+          '" ' +
+          (selSet.has(c.id) ? "checked" : "") +
+          " /><span>" +
+          escapeHtml(c.name) +
+          "</span></label>"
+        );
+      })
+      .join("");
+  }
+
+  async function loadEscalations() {
+    try {
+      state.escalations = (await apiFetch("/api/v1/escalations")) || [];
+      renderEscalationsList();
+    } catch (_) {
+      state.escalations = [];
+      renderEscalationsList();
+    }
+  }
+
+  function renderEscalationsList() {
+    const box = $("escalations-list-container");
+    const cntEl = $("escalations-count");
+    if (!box) return;
+    const items = state.escalations || [];
+    const pendingCount = items.filter(function (e) { return e.status === "pending"; }).length;
+    if (cntEl) cntEl.textContent = String(pendingCount);
+
+    if (!items.length) {
+      box.innerHTML =
+        '<div class="empty-state" style="padding:18px;">目前没有等你点“收到”的重要通知。打开左侧「重要通知没点“收到”时，自动换备用方式再催我」后，紧急消息会在这里倒计时等你确认。</div>';
+      return;
+    }
+
+    const stMap = {
+      pending: '<span class="badge status-pending">等待你点“收到”</span>',
+      acked: '<span class="badge level-success">已点“收到”</span>',
+      escalated: '<span class="badge level-critical">超时已换备用方式再催</span>',
+      cancelled: '<span class="badge">已取消</span>',
+    };
+
+    box.innerHTML = items
+      .slice(0, 10)
+      .map(function (esc) {
+        const isPending = esc.status === "pending";
+        return (
+          '<div class="event-item">' +
+          '<div class="event-main">' +
+          '<div class="event-title-row">' +
+          (stMap[esc.status] || '<span class="badge">' + escapeHtml(esc.status) + "</span>") +
+          '<span class="event-title">' +
+          escapeHtml(esc.title || esc.message_id) +
+          "</span></div>" +
+          '<div class="event-summary">' +
+          (isPending
+            ? "确认截止：" + escapeHtml(formatTime(esc.ack_deadline_at))
+            : esc.acked_at
+            ? "点“收到”时间：" + escapeHtml(formatTime(esc.acked_at))
+            : esc.escalated_at
+            ? "再次提醒时间：" + escapeHtml(formatTime(esc.escalated_at))
+            : "") +
+          "</div></div>" +
+          (isPending
+            ? '<button type="button" class="btn btn-sm btn-success esc-btn-ack" data-id="' +
+              escapeHtml(esc.id) +
+              '">我已收到，不用再催</button>'
+            : '<div class="event-time">' + escapeHtml(formatTime(esc.created_at)) + "</div>") +
+          "</div>"
+        );
+      })
+      .join("");
+
+    box.querySelectorAll(".esc-btn-ack").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        const id = btn.getAttribute("data-id");
+        btn.disabled = true;
+        try {
+          await apiFetch("/api/v1/escalations/" + encodeURIComponent(id) + "/ack", {
+            method: "POST",
+            body: {},
+          });
+          showToast("已标记为“我已收到”，不再继续催促！", "success");
+          await loadEscalations();
+          await loadDashboardStats();
+        } catch (err) {
+          showToast("操作失败: " + err.message, "error");
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  async function loadTopics() {
+    try {
+      state.topics = (await apiFetch("/api/v1/topics")) || [];
+    } catch (_) {
+      state.topics = [];
+    }
+    renderTopicsList();
+    syncTopicSelectors();
+  }
+
+  function syncTopicSelectors() {
+    const sel = $("pg-topic");
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML =
+      '<option value="">不发给多人订阅频道</option>' +
+      (state.topics || [])
+        .map(function (t) {
+          return (
+            '<option value="' +
+            escapeHtml(t.slug) +
+            '">' +
+            escapeHtml(t.title + " (" + t.slug + ")") +
+            (t.enabled ? "" : " [已停用]") +
+            "</option>"
+          );
+        })
+        .join("");
+    sel.value = prev;
+  }
+
+  function renderTopicsList() {
+    const box = $("topics-list-container");
+    if (!box) return;
+    if (!state.topics.length) {
+      box.innerHTML =
+        '<div class="empty-state" style="grid-column:1/-1;">还没有创建多人订阅频道。点右上角「新建订阅频道」，把链接发给同事或朋友就能让他们自己订阅通知！</div>';
+      return;
+    }
+
+    const baseUrl =
+      (state.settings && state.settings.public_base_url
+        ? String(state.settings.public_base_url).replace(/\/+$/, "")
+        : "") || window.location.origin;
+
+    box.innerHTML = state.topics
+      .map(function (t) {
+        const subUrl = t.subscribe_url || baseUrl + "/subscribe/" + encodeURIComponent(t.slug);
+        const subCount = t.subscribers_count !== undefined ? Number(t.subscribers_count) : null;
+        return (
+          '<div class="channel-card ' +
+          (t.enabled ? "" : "disabled") +
+          '">' +
+          "<div>" +
+          '<div class="channel-card-top">' +
+          "<div>" +
+          '<h3 class="channel-name"><span>' +
+          escapeHtml(t.title) +
+          "</span> <code>" +
+          escapeHtml(t.slug) +
+          "</code></h3>" +
+          '<div class="channel-meta">' +
+          (t.allow_public_subscribe
+            ? '<span class="badge level-success">公开自助订阅</span>'
+            : '<span class="badge">仅管理员添加</span>') +
+          (t.invite_code ? '<span class="badge level-warning">需邀请码</span>' : "") +
+          (subCount !== null ? '<span class="badge">订阅者 ' + subCount + " 人</span>" : "") +
+          "</div></div>" +
+          '<button type="button" class="btn btn-sm btn-icon btn-danger topic-btn-del" data-slug="' +
+          escapeHtml(t.slug) +
+          '" title="删除频道">' +
+          SVGS.trash +
+          "</button></div>" +
+          (t.description
+            ? '<div style="font-size:12px;color:var(--text-secondary);margin-top:6px;">' +
+              escapeHtml(t.description) +
+              "</div>"
+            : "") +
+          '<div class="input-with-btn" style="margin-top:8px;">' +
+          '<input type="text" class="input mono" value="' +
+          escapeHtml(subUrl) +
+          '" readonly style="font-size:11.5px;height:30px;" />' +
+          '<button type="button" class="btn btn-sm topic-btn-copy" data-url="' +
+          escapeHtml(subUrl) +
+          '">复制订阅链接</button></div></div>' +
+          '<div class="channel-actions">' +
+          '<button type="button" class="btn btn-sm btn-primary topic-btn-subs" data-slug="' +
+          escapeHtml(t.slug) +
+          '">管理订阅者</button>' +
+          '<button type="button" class="btn btn-sm topic-btn-edit" data-slug="' +
+          escapeHtml(t.slug) +
+          '">修改</button></div></div>'
+        );
+      })
+      .join("");
+
+    box.querySelectorAll(".topic-btn-copy").forEach(function (b) {
+      b.addEventListener("click", function () {
+        copyText(b.getAttribute("data-url"), "频道订阅链接");
+      });
+    });
+
+    box.querySelectorAll(".topic-btn-subs").forEach(function (b) {
+      b.addEventListener("click", function () {
+        openTopicSubscribersModal(b.getAttribute("data-slug"));
+      });
+    });
+
+    box.querySelectorAll(".topic-btn-edit").forEach(function (b) {
+      b.addEventListener("click", function () {
+        const t = state.topics.find(function (x) { return x.slug === b.getAttribute("data-slug"); });
+        if (t) openTopicModal(t);
+      });
+    });
+
+    box.querySelectorAll(".topic-btn-del").forEach(function (b) {
+      b.addEventListener("click", async function () {
+        const slug = b.getAttribute("data-slug");
+        if (!window.confirm("确定删除订阅频道「" + slug + "」及其所有订阅者吗？")) return;
+        try {
+          await apiFetch("/api/v1/topics/" + encodeURIComponent(slug), { method: "DELETE" });
+          showToast("订阅频道已删除", "success");
+          await loadTopics();
+          await loadDashboardStats();
+        } catch (err) {
+          showToast("删除失败: " + err.message, "error");
+        }
+      });
+    });
+  }
+
+  function openTopicModal(existingTopic) {
+    const isEdit = Boolean(existingTopic);
+    const fallbackSuffix = Math.random().toString(36).slice(2, 8).padEnd(6, "0");
+    const initSlug = isEdit ? existingTopic.slug : "topic-" + fallbackSuffix;
+
+    openModal(
+      isEdit ? "修改多人订阅频道 · " + existingTopic.title : "新建多人订阅频道",
+      '<div class="form-group">' +
+        '<label class="form-label">频道中文名称 <span class="tag-required">必填</span></label>' +
+        '<input type="text" class="input" id="modal-topic-title" value="' +
+        escapeHtml(isEdit ? existingTopic.title : "") +
+        '" placeholder="例如：实验室显卡空闲提醒" /></div>' +
+        '<div class="form-group">' +
+        '<label class="form-label">频道简介 <span class="tag-optional">选填</span></label>' +
+        '<input type="text" class="input" id="modal-topic-desc" value="' +
+        escapeHtml(isEdit ? existingTopic.description : "") +
+        '" placeholder="告诉订阅者这里会发什么通知" /></div>' +
+        '<div class="form-group">' +
+        '<label class="form-label">订阅邀请码 <span class="tag-optional">留空表示免邀请码直接订阅</span></label>' +
+        '<input type="text" class="input mono" id="modal-topic-invite" value="' +
+        escapeHtml(isEdit && existingTopic.invite_code ? existingTopic.invite_code : "") +
+        '" placeholder="例如 lab2026" /></div>' +
+        '<div class="form-group"><div class="switch-row"><span>允许别人打开链接自己订阅</span>' +
+        '<label class="switch"><input type="checkbox" id="modal-topic-public" ' +
+        (!isEdit || existingTopic.allow_public_subscribe ? "checked" : "") +
+        ' /><span class="switch-slider"></span></label></div></div>' +
+        '<div class="form-group"><div class="switch-row"><span>启用这个订阅频道</span>' +
+        '<label class="switch"><input type="checkbox" id="modal-topic-enabled" ' +
+        (!isEdit || existingTopic.enabled ? "checked" : "") +
+        ' /><span class="switch-slider"></span></label></div></div>' +
+        '<details class="advanced-fold">' +
+        "<summary><span>自定义英文代号（自动生成，可不改）</span>" +
+        SVGS.chevronDown +
+        "</summary>" +
+        '<div class="advanced-fold-body">' +
+        '<div class="form-group" style="margin-bottom:0;">' +
+        '<label class="form-label">频道英文代号（自动生成，可改）</label>' +
+        '<input type="text" class="input mono" id="modal-topic-slug" value="' +
+        escapeHtml(initSlug) +
+        '" placeholder="例如 gpu-free 或 topic-a1b2c3" ' +
+        (isEdit ? "disabled" : "") +
+        " />" +
+        '<span class="form-hint">会出现在公开订阅链接末尾，只填上面的中文名称即可，这里一般不用改</span>' +
+        "</div></div></details>",
+      '<button type="button" class="btn" id="btn-topic-cancel">取消</button>' +
+        '<button type="button" class="btn btn-primary" id="btn-topic-save">保存频道</button>'
+    );
+
+    let slugManuallyEdited = isEdit;
+    const slugInp = $("modal-topic-slug");
+    const titleInp = $("modal-topic-title");
+    if (!isEdit && slugInp && titleInp) {
+      slugInp.addEventListener("input", function () {
+        slugManuallyEdited = true;
+      });
+      titleInp.addEventListener("input", function () {
+        if (!slugManuallyEdited) {
+          slugInp.value = generateAutoTopicSlug(titleInp.value, fallbackSuffix);
+        }
+      });
+    }
+
+    $("btn-topic-cancel").addEventListener("click", closeModal);
+    $("btn-topic-save").addEventListener("click", async function () {
+      const title = $("modal-topic-title").value.trim();
+      let slug = $("modal-topic-slug").value.trim();
+      if (!title) {
+        showToast("请先填好频道中文名称", "warning");
+        return;
+      }
+      if (!slug) {
+        slug = generateAutoTopicSlug(title, fallbackSuffix);
+      }
+      const payload = {
+        slug: slug,
+        title: title,
+        description: $("modal-topic-desc").value.trim(),
+        invite_code: $("modal-topic-invite").value.trim() || null,
+        allow_public_subscribe: $("modal-topic-public").checked,
+        enabled: $("modal-topic-enabled").checked,
+      };
+      try {
+        if (isEdit) {
+          await apiFetch("/api/v1/topics/" + encodeURIComponent(existingTopic.slug), {
+            method: "PUT",
+            body: payload,
+          });
+        } else {
+          await apiFetch("/api/v1/topics", { method: "POST", body: payload });
+        }
+        closeModal();
+        showToast("订阅频道已保存", "success");
+        await loadTopics();
+        await loadDashboardStats();
+      } catch (err) {
+        showToast("保存失败: " + err.message, "error");
+      }
+    });
+  }
+
+  async function openTopicSubscribersModal(slug) {
+    openModal(
+      "订阅者管理 · " + slug,
+      '<div id="topic-subs-list" style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;"><div class="empty-state">正在加载订阅者...</div></div>' +
+        '<details class="advanced-fold">' +
+        "<summary><span>手动添加一个订阅者</span>" +
+        SVGS.chevronDown +
+        "</summary>" +
+        '<div class="advanced-fold-body">' +
+        '<div class="form-grid">' +
+        '<div class="form-group"><label class="form-label">订阅者昵称</label>' +
+        '<input type="text" class="input" id="sub-add-name" placeholder="例如 小明" /></div>' +
+        '<div class="form-group"><label class="form-label">接收方式</label>' +
+        '<select class="select" id="sub-add-type">' +
+        '<option value="bark">Bark (iOS)</option>' +
+        '<option value="feishu">飞书群机器人</option>' +
+        '<option value="dingtalk">钉钉群机器人</option>' +
+        '<option value="wecom_webhook">企业微信群机器人</option>' +
+        '<option value="pushplus">PushPlus</option>' +
+        '<option value="custom_webhook">自定义 Webhook</option>' +
+        "</select></div></div>" +
+        '<div class="form-group"><label class="form-label" id="sub-add-val-label">Token / Webhook URL <span class="tag-required">必填</span></label>' +
+        '<input type="text" class="input mono" id="sub-add-val" placeholder="填入对方接收 Token 或完整 Webhook 地址" /></div>' +
+        '<button type="button" class="btn btn-primary btn-sm" id="btn-sub-add-submit">添加到订阅列表</button>' +
+        "</div></details>",
+      '<button type="button" class="btn" id="btn-subs-close">关闭</button>'
+    );
+
+    $("btn-subs-close").addEventListener("click", closeModal);
+
+    async function refreshSubs() {
+      const box = $("topic-subs-list");
+      if (!box) return;
+      try {
+        const subs = (await apiFetch("/api/v1/topics/" + encodeURIComponent(slug) + "/subscribers")) || [];
+        if (!subs.length) {
+          box.innerHTML = '<div class="empty-state" style="padding:16px;">目前还没有订阅者。把卡片上的公开订阅链接发给同事即可自助订阅，或展开下方手动添加。</div>';
+          return;
+        }
+        box.innerHTML = subs
+          .map(function (s) {
+            return (
+              '<div class="event-item">' +
+              '<div class="event-main">' +
+              '<div class="event-title-row"><strong>' +
+              escapeHtml(s.subscriber_name || "匿名订阅者") +
+              '</strong><span class="badge">' +
+              escapeHtml(s.channel_type) +
+              "</span></div>" +
+              '<div class="event-summary">订阅时间：' +
+              escapeHtml(formatTime(s.created_at)) +
+              "</div></div>" +
+              '<button type="button" class="btn btn-sm btn-danger sub-del-btn" data-subid="' +
+              escapeHtml(s.id) +
+              '">移除</button></div>'
+            );
+          })
+          .join("");
+        box.querySelectorAll(".sub-del-btn").forEach(function (btn) {
+          btn.addEventListener("click", async function () {
+            try {
+              await apiFetch(
+                "/api/v1/topics/" +
+                  encodeURIComponent(slug) +
+                  "/subscribers/" +
+                  encodeURIComponent(btn.getAttribute("data-subid")),
+                { method: "DELETE" }
+              );
+              showToast("已移除订阅者", "success");
+              await refreshSubs();
+              await loadTopics();
+            } catch (err) {
+              showToast("移除失败: " + err.message, "error");
+            }
+          });
+        });
+      } catch (err) {
+        box.innerHTML = '<div class="empty-state">加载失败: ' + escapeHtml(err.message) + "</div>";
+      }
+    }
+
+    $("btn-sub-add-submit").addEventListener("click", async function () {
+      const chType = $("sub-add-type").value;
+      const val = $("sub-add-val").value.trim();
+      if (!val) {
+        showToast("请填入 Token 或 Webhook URL", "warning");
+        return;
+      }
+      const cfg = chType === "custom_webhook" ? { url: val } : { token: val };
+      try {
+        await apiFetch("/api/v1/topics/" + encodeURIComponent(slug) + "/subscribers", {
+          method: "POST",
+          body: {
+            subscriber_name: $("sub-add-name").value.trim() || "手动添加",
+            channel_type: chType,
+            config: cfg,
+          },
+        });
+        $("sub-add-name").value = "";
+        $("sub-add-val").value = "";
+        showToast("订阅者已添加", "success");
+        await refreshSubs();
+        await loadTopics();
+      } catch (err) {
+        showToast("添加失败: " + err.message, "error");
+      }
+    });
+
+    await refreshSubs();
+  }
+
   async function loadRoutingAndSettings() {
     try {
       const results = await Promise.all([
@@ -1814,12 +3108,43 @@
       $("dnd-start-input").value = state.settings.dnd_start || "23:00";
       $("dnd-end-input").value = state.settings.dnd_end || "08:00";
       $("global-dedup-input").value = Number(state.settings.dedup_window_seconds || 0);
+      if ($("global-dedup-mode")) {
+        $("global-dedup-mode").value = state.settings.dedup_mode === "exact" ? "exact" : "smart";
+      }
+      if ($("storm-guard-enabled")) {
+        $("storm-guard-enabled").checked = Boolean(state.settings.storm_guard_enabled);
+      }
+      syncOptinBoxVisibility("storm-guard-enabled", "storm-guard-body");
+      if ($("storm-window-seconds")) {
+        $("storm-window-seconds").value = Number(state.settings.storm_window_seconds || 60);
+      }
+      if ($("storm-threshold")) {
+        $("storm-threshold").value = Number(state.settings.storm_threshold || 10);
+      }
+      if ($("escalation-enabled")) {
+        $("escalation-enabled").checked = Boolean(state.settings.escalation_enabled);
+      }
+      syncOptinBoxVisibility("escalation-enabled", "escalation-body");
+      if ($("escalation-timeout-seconds")) {
+        $("escalation-timeout-seconds").value = Number(state.settings.escalation_ack_timeout_seconds || 180);
+      }
+      renderEscalationChannelPills(
+        "escalation-channels-pills",
+        "global-esc-ch-chk",
+        state.settings.escalation_channel_ids || []
+      );
+      if ($("watcher-allow-lan-input")) {
+        $("watcher-allow-lan-input").checked = Boolean(state.settings.watcher_allow_lan_urls);
+      }
 
       populateSecurityFormFromSettings();
+      syncMediaRelayFormFromSettings();
+      renderPlaygroundMediaRelayHint();
       renderProfilesList();
       renderRulesList();
       syncChannelDependentSelectors();
       refreshQuickSampleUrl();
+      await Promise.all([loadTopics(), loadEscalations()]);
     } catch (err) {
       showToast("加载设置失败: " + err.message, "error");
     }
@@ -1844,6 +3169,15 @@
         const failovers = (prof.failover_channel_ids || [])
           .map(function (id) { return '<span class="badge level-warning">' + escapeHtml(chMap[id] || id) + "</span>"; })
           .join(" ");
+        const escBadge = prof.escalation_enabled
+          ? '<span class="badge level-critical">超时换备用方式再催 ' +
+            Number(prof.escalation_ack_timeout_seconds || 180) +
+            "秒</span>"
+          : "";
+        const dedupBadge =
+          prof.dedup_mode === "exact"
+            ? '<span class="badge">完全相同才去重</span>'
+            : '<span class="badge">相似内容自动去重</span>';
 
         return (
           '<div class="channel-card">' +
@@ -1851,7 +3185,11 @@
           "<div>" +
           '<h3 class="channel-name"><code>' +
           escapeHtml(prof.name) +
-          "</code></h3>" +
+          "</code> " +
+          dedupBadge +
+          " " +
+          escBadge +
+          "</h3>" +
           '<div style="font-size:12px;color:var(--text-tertiary);margin-top:3px;">' +
           escapeHtml(prof.description || "无备注") +
           "</div></div>" +
@@ -1903,7 +3241,9 @@
     const isEdit = Boolean(existingProf);
     const primSet = new Set(isEdit ? existingProf.channel_ids || [] : []);
     const failSet = new Set(isEdit ? existingProf.failover_channel_ids || [] : []);
+    const escSet = new Set(isEdit ? existingProf.escalation_channel_ids || [] : []);
     const lvlSet = new Set(isEdit ? existingProf.trigger_agent_on_levels || [] : ["error", "critical"]);
+    const curDedupMode = isEdit && existingProf.dedup_mode === "exact" ? "exact" : "smart";
 
     function renderChPills(cls, selectedSet) {
       if (!state.channels.length) {
@@ -1960,7 +3300,7 @@
         renderChPills("prof-prim-chk", primSet) +
         "</div></div>" +
         '<details class="advanced-fold">' +
-        "<summary><span>展开更多选填项（备注说明、失败备用方式、防刷屏秒数，可略过）</span>" +
+        "<summary><span>展开更多选填项（备注、失败备用、防重复方式、超时换备用方式再催）</span>" +
         SVGS.chevronDown +
         "</summary>" +
         '<div class="advanced-fold-body">' +
@@ -1974,11 +3314,35 @@
         '<div class="pill-selector">' +
         renderChPills("prof-fail-chk", failSet) +
         "</div></div>" +
+        '<div class="form-grid">' +
         '<div class="form-group">' +
         '<label class="form-label">防重复刷屏间隔（秒）</label>' +
         '<input type="number" min="0" class="input mono" id="modal-prof-dedup" value="' +
         escapeHtml(isEdit ? existingProf.dedup_window_seconds : 60) +
         '" /></div>' +
+        '<div class="form-group">' +
+        '<label class="form-label">防重复判断方式</label>' +
+        '<select class="select" id="modal-prof-dedup-mode">' +
+        '<option value="smart" ' + (curDedupMode === "smart" ? "selected" : "") + ">相似内容不重复发（自动忽略时间、编号等变化）</option>" +
+        '<option value="exact" ' + (curDedupMode === "exact" ? "selected" : "") + ">文字完全一模一样才拦截</option>" +
+        "</select></div></div>" +
+        '<div class="optin-box" style="margin-top:8px;">' +
+        '<div class="optin-box-head"><div><strong>重要通知没点“收到”时，自动换备用方式再催我</strong>' +
+        '<div class="form-hint">超过设定时间还没点“我已收到”，自动改用下方备用方式再次提醒</div></div>' +
+        '<label class="switch"><input type="checkbox" id="modal-prof-esc-enabled" ' +
+        (isEdit && existingProf.escalation_enabled ? "checked" : "") +
+        ' /><span class="switch-slider"></span></label></div>' +
+        '<div id="modal-prof-esc-body" style="display:' +
+        (isEdit && existingProf.escalation_enabled ? "" : "none") +
+        ';">' +
+        '<div class="form-group" style="margin-bottom:6px;"><label class="form-label">多久没点“收到”就开始催我？（秒）</label>' +
+        '<input type="number" min="10" class="input mono" id="modal-prof-esc-timeout" value="' +
+        escapeHtml(isEdit ? existingProf.escalation_ack_timeout_seconds || 180 : 180) +
+        '" /></div>' +
+        '<div class="form-group" style="margin-bottom:0;"><label class="form-label">超时没点“收到”时，换哪种备用方式再催我？</label>' +
+        '<div class="pill-selector">' +
+        renderChPills("prof-esc-chk", escSet) +
+        "</div></div></div></div>" +
         '<div class="form-group">' +
         '<label class="form-label">收到哪种消息自动让 AI 看报错？</label>' +
         '<div class="pill-selector">' +
@@ -1993,6 +3357,13 @@
         '<button type="button" class="btn btn-primary" id="btn-prof-save">保存分组</button>'
     );
 
+    syncOptinBoxVisibility("modal-prof-esc-enabled", "modal-prof-esc-body");
+    if ($("modal-prof-esc-enabled")) {
+      $("modal-prof-esc-enabled").addEventListener("change", function () {
+        syncOptinBoxVisibility("modal-prof-esc-enabled", "modal-prof-esc-body");
+      });
+    }
+
     $("btn-prof-cancel").addEventListener("click", closeModal);
     $("btn-prof-save").addEventListener("click", async function () {
       const name = $("modal-prof-name").value.trim();
@@ -2006,6 +3377,10 @@
         channel_ids: Array.from(document.querySelectorAll(".prof-prim-chk:checked")).map(function (el) { return el.value; }),
         failover_channel_ids: Array.from(document.querySelectorAll(".prof-fail-chk:checked")).map(function (el) { return el.value; }),
         dedup_window_seconds: Number($("modal-prof-dedup").value || 0),
+        dedup_mode: $("modal-prof-dedup-mode").value || "smart",
+        escalation_enabled: $("modal-prof-esc-enabled").checked,
+        escalation_ack_timeout_seconds: Math.max(10, Number($("modal-prof-esc-timeout").value || 180)),
+        escalation_channel_ids: Array.from(document.querySelectorAll(".prof-esc-chk:checked")).map(function (el) { return el.value; }),
         respect_dnd: $("modal-prof-dnd").checked,
         trigger_agent_on_levels: Array.from(document.querySelectorAll(".prof-lvl-chk:checked")).map(function (el) { return el.value; }),
       };
@@ -2432,6 +3807,1209 @@
     });
   }
 
+  // --- Dual-Tab Switcher & Zero-Code Auto-Monitor Engine ---
+  const WATCHER_SCENARIO_TEMPLATES = [
+    {
+      id: "price",
+      icon: "🛒",
+      title: "盯商品降价 / 补货",
+      sub: "降价或有货时自动发手机",
+      watcher_type: "webpage",
+      name: "盯商品降价 / 补货",
+      interval_seconds: 300,
+      level: "info",
+      config: {
+        _semantic: "判断页面商品是否降价或已恢复有货，如果有货或低于目标价就通知我",
+      },
+    },
+    {
+      id: "notice",
+      icon: "📢",
+      title: "盯学校 / 官网新通知",
+      sub: "出了新公告或录取名单就报",
+      watcher_type: "webpage",
+      name: "盯官网最新通知",
+      interval_seconds: 600,
+      level: "info",
+      config: {
+        _semantic: "对比上次页面内容，判断是否发布了新的公告、录取或重要通知",
+      },
+    },
+    {
+      id: "gpu",
+      icon: "🎮",
+      title: "实验室显卡空了叫我",
+      sub: "显存空出后第一时间抢卡",
+      watcher_type: "gpu_idle",
+      name: "实验室显卡空闲提醒",
+      interval_seconds: 60,
+      level: "success",
+      config: {
+        mode: "idle",
+        threshold_pct: 15,
+        idle_minutes: 3,
+      },
+    },
+    {
+      id: "images",
+      icon: "🖼️",
+      title: "文件夹有新图自动发手机",
+      sub: "新截图或渲染图带原图推送",
+      watcher_type: "file_dir",
+      name: "文件夹新图自动发手机",
+      interval_seconds: 30,
+      level: "info",
+      config: {
+        glob_pattern: "*",
+        attach_image: true,
+      },
+    },
+    {
+      id: "logs",
+      icon: "📄",
+      title: "软件出报错了通知我",
+      sub: "盯日志文件，崩溃立刻告警",
+      watcher_type: "log_stream",
+      name: "软件报错实时提醒",
+      interval_seconds: 15,
+      level: "error",
+      config: {
+        pattern: "(?i)(ERROR|ERR\\b|Traceback|Exception|Panic|Fatal|CRITICAL|OutOfMemory|OOM|Killed)",
+        context_lines: 2,
+        trigger_agent: false,
+      },
+    },
+    {
+      id: "api",
+      icon: "📊",
+      title: "盯数据接口里的数字",
+      sub: "一键读取字段，点一下就能盯",
+      watcher_type: "json_api",
+      name: "盯接口数值变化",
+      interval_seconds: 120,
+      level: "info",
+      config: {
+        operator: "changed",
+      },
+    },
+  ];
+
+  const LOG_STREAM_PRESETS = [
+    { id: "err", label: "普通报错 (ERROR)", pattern: "ERROR|ERR\\b", testRe: /error|err\\b/i },
+    { id: "trace", label: "崩溃堆栈 (Traceback / Exception)", pattern: "Traceback|Exception|Panic|Fatal", testRe: /traceback|exception|panic|fatal/i },
+    { id: "crit", label: "严重致命与内存不足 (CRITICAL / OOM)", pattern: "CRITICAL|OutOfMemory|OOM|Killed", testRe: /critical|outofmemory|oom|killed/i },
+  ];
+
+  function switchWatchdogTab(tabName) {
+    state.wdSubTab = tabName === "active" ? "active" : "passive";
+    document.querySelectorAll("#watchdog-subtabs .subview-btn").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-wdtab") === state.wdSubTab);
+    });
+    if ($("wd-pane-passive")) {
+      $("wd-pane-passive").style.display = state.wdSubTab === "passive" ? "block" : "none";
+    }
+    if ($("wd-pane-active")) {
+      $("wd-pane-active").style.display = state.wdSubTab === "active" ? "block" : "none";
+    }
+    if (state.wdSubTab === "active") {
+      loadWatchers();
+    } else {
+      loadWatchdogs();
+    }
+  }
+
+  async function loadWatchers() {
+    try {
+      state.watchers = (await apiFetch("/api/v1/watchers")) || [];
+      renderWatchersList();
+      await loadDashboardStats();
+    } catch (err) {
+      showToast("加载自动盯梢任务失败: " + err.message, "error");
+    }
+  }
+
+  function renderWatchersList() {
+    const box = $("watchers-list-container");
+    if (!box) return;
+    if (!state.watchers.length) {
+      box.innerHTML =
+        '<div class="empty-state" style="grid-column:1/-1;">还没有添加自动盯梢任务。点右上角「新建盯梢任务」，套用模板就能盯网页降价、官网通知、显卡空闲、文件夹新图或软件报错！</div>';
+      return;
+    }
+
+    const stMap = {
+      idle: '<span class="badge">待检测</span>',
+      healthy: '<span class="badge level-success">正常无异常</span>',
+      triggered: '<span class="badge level-warning">已触发提醒</span>',
+      error: '<span class="badge level-error">检测出错</span>',
+      paused: '<span class="badge">已暂停</span>',
+    };
+
+    box.innerHTML = state.watchers
+      .map(function (w) {
+        const meta = WATCHER_TYPE_META[w.watcher_type] || { label: w.watcher_type, badge: w.watcher_type };
+        const cfg = w.config || {};
+        const targetPreview =
+          cfg.url ||
+          cfg.dir_path ||
+          cfg.file_path ||
+          cfg.hostname ||
+          (w.watcher_type === "gpu_idle"
+            ? "本机 NVIDIA 显卡（" + (cfg.mode === "overheat" ? "高温预警" : "空闲上机提醒") + "）"
+            : "");
+        return (
+          '<div class="channel-card ' +
+          (w.enabled ? "" : "disabled") +
+          '" data-wid="' +
+          escapeHtml(w.id) +
+          '">' +
+          "<div>" +
+          '<div class="channel-card-top">' +
+          "<div>" +
+          '<h3 class="channel-name">' +
+          '<span class="status-dot ' +
+          (w.enabled ? "online" : "") +
+          '"></span><span>' +
+          escapeHtml(w.name) +
+          "</span></h3>" +
+          '<div class="channel-meta">' +
+          '<span class="badge level-info">' +
+          escapeHtml(meta.badge) +
+          "</span>" +
+          (stMap[w.status] || '<span class="badge">' + escapeHtml(w.status) + "</span>") +
+          '<span class="badge">' +
+          escapeHtml(formatIntervalFriendly(w.interval_seconds)) +
+          "</span></div></div>" +
+          '<label class="switch" title="启用或暂停自动盯梢任务">' +
+          '<input type="checkbox" class="wat-toggle-chk" data-id="' +
+          escapeHtml(w.id) +
+          '" ' +
+          (w.enabled ? "checked" : "") +
+          ' /><span class="switch-slider"></span></label></div>' +
+          (targetPreview
+            ? '<div class="mono" style="margin-top:8px;font-size:11.5px;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' +
+              escapeHtml(targetPreview) +
+              '">' +
+              escapeHtml(targetPreview) +
+              "</div>"
+            : "") +
+          (w.semantic_prompt
+            ? '<div style="margin-top:5px;font-size:11.5px;color:var(--brand);">AI 提醒条件：' +
+              escapeHtml(w.semantic_prompt) +
+              "</div>"
+            : "") +
+          (w.last_error
+            ? '<div class="inline-result-box" style="border-color:var(--danger-border);color:var(--danger-text);">错误：' +
+              escapeHtml(w.last_error) +
+              "</div>"
+            : w.last_excerpt
+            ? '<div class="inline-result-box">上次摘录：' +
+              escapeHtml(String(w.last_excerpt).slice(0, 140)) +
+              "</div>"
+            : "") +
+          '<div class="wat-check-out" data-id="' +
+          escapeHtml(w.id) +
+          '" style="display:none;"></div>' +
+          "</div>" +
+          '<div class="channel-actions">' +
+          '<button type="button" class="btn btn-sm btn-primary wat-btn-check" data-id="' +
+          escapeHtml(w.id) +
+          '">立即试跑</button>' +
+          '<div style="display:flex;gap:6px;">' +
+          '<button type="button" class="btn btn-sm wat-btn-edit" data-id="' +
+          escapeHtml(w.id) +
+          '">修改</button>' +
+          '<button type="button" class="btn btn-sm btn-icon btn-danger wat-btn-del" data-id="' +
+          escapeHtml(w.id) +
+          '" title="删除">' +
+          SVGS.trash +
+          "</button></div></div></div>"
+        );
+      })
+      .join("");
+
+    box.querySelectorAll(".wat-toggle-chk").forEach(function (chk) {
+      chk.addEventListener("change", async function () {
+        const id = chk.getAttribute("data-id");
+        try {
+          await apiFetch("/api/v1/watchers/" + encodeURIComponent(id), {
+            method: "PUT",
+            body: { enabled: chk.checked },
+          });
+          showToast(chk.checked ? "自动盯梢任务已开启" : "自动盯梢任务已暂停", "success");
+          await loadWatchers();
+        } catch (err) {
+          chk.checked = !chk.checked;
+          showToast("更新失败: " + err.message, "error");
+        }
+      });
+    });
+
+    box.querySelectorAll(".wat-btn-check").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        const id = btn.getAttribute("data-id");
+        const outEl = box.querySelector('.wat-check-out[data-id="' + id + '"]');
+        btn.disabled = true;
+        btn.textContent = "试跑中...";
+        try {
+          const res = await apiFetch("/api/v1/watchers/" + encodeURIComponent(id) + "/check", {
+            method: "POST",
+            body: {},
+          });
+          if (outEl) {
+            outEl.style.display = "block";
+            if (res.error) {
+              outEl.innerHTML =
+                '<div class="inline-result-box" style="border-color:var(--danger-border);color:var(--danger-text);">试跑出错：' +
+                escapeHtml(res.error) +
+                "</div>";
+            } else {
+              const badge = res.triggered
+                ? '<span class="badge level-success">已触发并通知</span>'
+                : res.changed
+                ? '<span class="badge level-warning">有变化（未命中条件）</span>'
+                : '<span class="badge">检测完成（无新变化 / 已记录初始内容）</span>';
+              outEl.innerHTML =
+                '<div class="inline-result-box">' +
+                '<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">' +
+                badge +
+                "</div>" +
+                "<div>" +
+                escapeHtml(String(res.excerpt || "无摘录内容").slice(0, 260)) +
+                "</div></div>";
+            }
+          }
+          showToast(res.error ? "试跑出现错误" : "试跑完成！已显示提取结果", res.error ? "warning" : "success");
+          await loadDashboardStats();
+        } catch (err) {
+          showToast("试跑失败: " + err.message, "error");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "立即试跑";
+        }
+      });
+    });
+
+    box.querySelectorAll(".wat-btn-edit").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const w = state.watchers.find(function (x) { return x.id === btn.getAttribute("data-id"); });
+        if (w) openWatcherModal(w);
+      });
+    });
+
+    box.querySelectorAll(".wat-btn-del").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        if (!window.confirm("确定删除这个自动盯梢任务吗？")) return;
+        try {
+          await apiFetch("/api/v1/watchers/" + encodeURIComponent(btn.getAttribute("data-id")), {
+            method: "DELETE",
+          });
+          showToast("已删除自动盯梢任务", "success");
+          await loadWatchers();
+        } catch (err) {
+          showToast("删除失败: " + err.message, "error");
+        }
+      });
+    });
+  }
+
+  function buildWatcherConfigFieldsHtml(wType, cfg) {
+    const c = cfg || {};
+    if (wType === "webpage") {
+      return (
+        '<div class="form-group">' +
+        '<label class="form-label">要盯哪个网页？（填网址） <span class="tag-required">必填</span></label>' +
+        '<div class="input-with-btn">' +
+        '<input type="url" class="input mono" id="wat-cfg-url" value="' + escapeHtml(c.url || "") + '" placeholder="https://example.com/notice" />' +
+        '<button type="button" class="btn btn-sm" id="btn-wat-preview-target">读取网址看看内容</button>' +
+        "</div>" +
+        '<div id="wat-preview-result" class="preview-result-box" style="display:none;"></div></div>' +
+        '<div class="form-group">' +
+        '<label class="form-label">用大白话写什么时候提醒你（选填，留空则网页一变就通知）</label>' +
+        '<input type="text" class="input" id="wat-semantic-prompt" value="' + escapeHtml(c._semantic || "") + '" placeholder="例如：仅当价格低于 500 元或出现“有货”字样时才通知我" />' +
+        '<span class="form-hint">网页没变化时不消耗任何额度；内容变了才请 AI 帮你判断，省钱防误报</span></div>'
+      );
+    }
+    if (wType === "json_api") {
+      const op = c.operator || "changed";
+      const opLabels = {
+        changed: "只要有变化就通知",
+        "<": "小于 (<)",
+        "<=": "小于等于 (<=)",
+        ">": "大于 (>)",
+        ">=": "大于等于 (>=)",
+        "==": "等于 (==)",
+        "!=": "不等于 (!=)",
+        contains: "包含指定文字",
+      };
+      return (
+        '<div class="form-group">' +
+        '<label class="form-label">数据接口网址 <span class="tag-required">必填</span></label>' +
+        '<div class="input-with-btn">' +
+        '<input type="url" class="input mono" id="wat-cfg-url" value="' + escapeHtml(c.url || "") + '" placeholder="https://api.example.com/v1/price" />' +
+        '<button type="button" class="btn btn-sm" id="btn-wat-preview-target">读取网址看看内容</button>' +
+        "</div>" +
+        '<div id="wat-preview-result" class="preview-result-box" style="display:none;"></div></div>' +
+        '<div class="form-grid">' +
+        '<div class="form-group"><label class="form-label">要盯的数据字段（点上方“读取网址”后可直接点选） <span class="tag-required">必填</span></label>' +
+        '<input type="text" class="input mono" id="wat-cfg-field-path" value="' + escapeHtml(c.field_path || "") + '" placeholder="例如 data.price" /></div>' +
+        '<div class="form-group"><label class="form-label">满足什么条件时提醒</label>' +
+        '<select class="select" id="wat-cfg-operator">' +
+        ["changed", "<", "<=", ">", ">=", "==", "!=", "contains"]
+          .map(function (o) {
+            return '<option value="' + escapeHtml(o) + '" ' + (op === o ? "selected" : "") + ">" + escapeHtml(opLabels[o] || o) + "</option>";
+          })
+          .join("") +
+        "</select></div></div>" +
+        '<div class="form-group"><label class="form-label">对比目标值（选“只要有变化就通知”可留空）</label>' +
+        '<input type="text" class="input mono" id="wat-cfg-threshold" value="' + escapeHtml(c.threshold !== undefined && c.threshold !== null ? String(c.threshold) : "") + '" placeholder="例如 100 或 有货" /></div>'
+      );
+    }
+    if (wType === "rss") {
+      return (
+        '<div class="form-group">' +
+        '<label class="form-label">RSS / 订阅源网址 <span class="tag-required">必填</span></label>' +
+        '<div class="input-with-btn">' +
+        '<input type="url" class="input mono" id="wat-cfg-url" value="' + escapeHtml(c.url || "") + '" placeholder="https://example.com/feed.xml" />' +
+        '<button type="button" class="btn btn-sm" id="btn-wat-preview-target">读取网址看看内容</button>' +
+        "</div>" +
+        '<div id="wat-preview-result" class="preview-result-box" style="display:none;"></div></div>' +
+        '<div class="form-group">' +
+        '<label class="form-label">每次最多推送几条新文章</label>' +
+        '<input type="number" min="1" max="20" class="input mono" id="wat-cfg-max-items" value="' + escapeHtml(String(c.max_items_per_push || 5)) + '" /></div>'
+      );
+    }
+    if (wType === "gpu_idle") {
+      const mode = c.mode || "idle";
+      return (
+        '<div class="form-grid">' +
+        '<div class="form-group"><label class="form-label">提醒模式</label>' +
+        '<select class="select" id="wat-cfg-gpu-mode">' +
+        '<option value="idle" ' + (mode === "idle" ? "selected" : "") + ">显卡空闲可上机时提醒</option>" +
+        '<option value="overheat" ' + (mode === "overheat" ? "selected" : "") + ">显卡温度过高时预警</option>" +
+        "</select></div>" +
+        '<div class="form-group"><label class="form-label">指定哪张显卡 <span class="tag-optional">留空盯全部显卡</span></label>' +
+        '<input type="number" min="0" class="input mono" id="wat-cfg-gpu-idx" value="' + escapeHtml(c.gpu_index !== undefined && c.gpu_index !== null ? String(c.gpu_index) : "") + '" placeholder="0" /></div>' +
+        '<div class="form-group"><label class="form-label">显存低于多少 % 算空闲</label>' +
+        '<input type="number" min="1" max="100" class="input mono" id="wat-cfg-gpu-thresh" value="' + escapeHtml(String(c.threshold_pct !== undefined ? c.threshold_pct : 15)) + '" /></div>' +
+        '<div class="form-group"><label class="form-label">持续空闲几分钟 / 报警温度 (°C)</label>' +
+        '<input type="number" min="0" class="input mono" id="wat-cfg-gpu-val2" value="' + escapeHtml(String(mode === "overheat" ? (c.temp_threshold !== undefined ? c.temp_threshold : 85) : (c.idle_minutes !== undefined ? c.idle_minutes : 3))) + '" /></div></div>'
+      );
+    }
+    if (wType === "file_dir") {
+      return (
+        '<div class="form-group">' +
+        '<label class="form-label">本机文件夹路径 <span class="tag-required">必填</span></label>' +
+        '<input type="text" class="input mono" id="wat-cfg-dir-path" value="' + escapeHtml(c.dir_path || "") + '" placeholder="例如 G:\\captures 或 /data/renders" /></div>' +
+        '<div class="form-grid">' +
+        '<div class="form-group"><label class="form-label">只盯哪类文件（* 表示全部，如 *.png）</label>' +
+        '<input type="text" class="input mono" id="wat-cfg-glob" value="' + escapeHtml(c.glob_pattern || "*") + '" placeholder="* 或 *.png" /></div>' +
+        '<div class="form-group"><label class="form-label">发现新图片直接带图发手机</label>' +
+        '<div class="switch-row" style="height:35px;padding:0 12px;"><span>自动附带原图</span>' +
+        '<label class="switch"><input type="checkbox" id="wat-cfg-attach-img" ' + (c.attach_image !== false ? "checked" : "") + ' /><span class="switch-slider"></span></label></div></div></div>'
+      );
+    }
+    if (wType === "log_stream") {
+      const defaultPat = "(?i)(ERROR|ERR\\b|Traceback|Exception|Panic|Fatal|CRITICAL|OutOfMemory|OOM|Killed)";
+      const curPat = c.pattern || defaultPat;
+      const presetChecksHtml = LOG_STREAM_PRESETS.map(function (p) {
+        const checked = !c.pattern || p.testRe.test(curPat);
+        return (
+          '<label class="pill-check">' +
+          '<input type="checkbox" class="wat-log-preset" data-pat="' + escapeHtml(p.pattern) + '" ' + (checked ? "checked" : "") + " />" +
+          "<span>" + escapeHtml(p.label) + "</span></label>"
+        );
+      }).join("");
+      return (
+        '<div class="form-group">' +
+        '<label class="form-label">本机日志文件路径 <span class="tag-required">必填</span></label>' +
+        '<input type="text" class="input mono" id="wat-cfg-file-path" value="' + escapeHtml(c.file_path || "") + '" placeholder="例如 G:\\project\\logs\\app.log" /></div>' +
+        '<div class="form-group">' +
+        '<label class="form-label">日志里出现哪些报错时发通知给你？</label>' +
+        '<div class="log-preset-checks">' + presetChecksHtml + "</div></div>" +
+        '<details class="advanced-fold" style="margin-bottom:12px;">' +
+        "<summary><span>高级：自己写匹配规则（一般不用改）</span>" + SVGS.chevronDown + "</summary>" +
+        '<div class="advanced-fold-body">' +
+        '<div class="form-group" style="margin-bottom:0;">' +
+        '<label class="form-label">自定义匹配规则</label>' +
+        '<input type="text" class="input mono" id="wat-cfg-pattern" value="' + escapeHtml(curPat) + '" />' +
+        "</div></div></details>" +
+        '<div class="form-grid">' +
+        '<div class="form-group"><label class="form-label">同时附上报错前后几行内容</label>' +
+        '<input type="number" min="0" max="20" class="input mono" id="wat-cfg-ctx-lines" value="' + escapeHtml(String(c.context_lines !== undefined ? c.context_lines : 2)) + '" /></div>' +
+        '<div class="form-group"><label class="form-label">发现报错后顺便请 AI 看原因</label>' +
+        '<div class="switch-row" style="height:35px;padding:0 12px;"><span>自动交给 AI 分析</span>' +
+        '<label class="switch"><input type="checkbox" id="wat-cfg-trig-agent" ' + (c.trigger_agent ? "checked" : "") + ' /><span class="switch-slider"></span></label></div></div></div>'
+      );
+    }
+    // ssl_cert
+    return (
+      '<div class="form-grid">' +
+      '<div class="form-group"><label class="form-label">网站域名 <span class="tag-required">必填</span></label>' +
+      '<input type="text" class="input mono" id="wat-cfg-hostname" value="' + escapeHtml(c.hostname || "") + '" placeholder="例如 example.com" /></div>' +
+      '<div class="form-group"><label class="form-label">端口 / 提前几天提醒续期</label>' +
+      '<div style="display:flex;gap:6px;">' +
+      '<input type="number" min="1" max="65535" class="input mono" id="wat-cfg-port" value="' + escapeHtml(String(c.port || 443)) + '" title="端口" />' +
+      '<input type="number" min="1" max="180" class="input mono" id="wat-cfg-warn-days" value="' + escapeHtml(String(c.warn_days !== undefined ? c.warn_days : 14)) + '" title="提前提醒天数" />' +
+      "</div></div></div>"
+    );
+  }
+
+  function formatPreviewVal(v) {
+    if (v === null || v === undefined) return "空";
+    const s = typeof v === "object" ? JSON.stringify(v) : String(v);
+    return s.length > 28 ? s.slice(0, 28) + "…" : s;
+  }
+
+  function bindWatcherDynamicEvents(wType) {
+    const previewBtn = $("btn-wat-preview-target");
+    const previewBox = $("wat-preview-result");
+    if (previewBtn && previewBox) {
+      previewBtn.addEventListener("click", async function () {
+        const urlInp = $("wat-cfg-url");
+        const urlVal = urlInp ? urlInp.value.trim() : "";
+        if (!urlVal) {
+          showToast("请先填好要读取的网址", "warning");
+          return;
+        }
+        previewBtn.disabled = true;
+        const origText = previewBtn.textContent;
+        previewBtn.textContent = "读取中...";
+        previewBox.style.display = "";
+        previewBox.innerHTML = '<div style="font-size:12px;color:var(--text-tertiary);">正在连接网址读取内容...</div>';
+        try {
+          const res = await apiFetch("/api/v1/watchers/preview-target", {
+            method: "POST",
+            body: { watcher_type: wType, url: urlVal },
+          });
+          if (res && res.ok === false) {
+            throw new Error(res.error || "无法读取该网址内容");
+          }
+          if (wType === "json_api") {
+            const fields = Array.isArray(res && res.fields) ? res.fields : [];
+            if (!fields.length) {
+              previewBox.innerHTML =
+                '<div style="font-size:12px;color:var(--warning-text);">已连通接口，但没有找到可点选的字段。</div>';
+            } else {
+              previewBox.innerHTML =
+                '<div style="font-size:12px;font-weight:600;margin-bottom:6px;">已读取到 ' +
+                fields.length +
+                ' 个字段，点下面任意一个自动填入：</div>' +
+                '<div class="preview-field-pills">' +
+                fields
+                  .map(function (f) {
+                    return (
+                      '<button type="button" class="preview-field-pill" data-fpath="' +
+                      escapeHtml(f.path) +
+                      '"><strong>' +
+                      escapeHtml(f.path) +
+                      "</strong> <span>(当前: " +
+                      escapeHtml(formatPreviewVal(f.value)) +
+                      ")</span></button>"
+                    );
+                  })
+                  .join("") +
+                "</div>";
+              previewBox.querySelectorAll(".preview-field-pill").forEach(function (pill) {
+                pill.addEventListener("click", function () {
+                  const fp = pill.getAttribute("data-fpath");
+                  if ($("wat-cfg-field-path")) {
+                    $("wat-cfg-field-path").value = fp;
+                  }
+                  showToast("已为你填好要盯的字段：" + fp, "success");
+                });
+              });
+            }
+          } else if (wType === "rss") {
+            const entries = Array.isArray(res && res.entries)
+              ? res.entries
+              : Array.isArray(res && res.items)
+              ? res.items
+              : [];
+            if (!entries.length) {
+              previewBox.innerHTML =
+                '<div style="font-size:12px;color:var(--warning-text);">已连通订阅源，但暂时没解析出文章列表。</div>';
+            } else {
+              const itemsHtml = entries
+                .slice(0, 3)
+                .map(function (item, idx) {
+                  const titleText = typeof item === "string" ? item : item.title || item.link || "(无标题)";
+                  return "<div>" + (idx + 1) + ". " + escapeHtml(titleText) + "</div>";
+                })
+                .join("");
+              previewBox.innerHTML =
+                '<div style="font-size:12px;font-weight:600;margin-bottom:4px;">最新文章预览（前 3 篇）：</div>' +
+                '<div class="preview-excerpt">' + itemsHtml + "</div>";
+            }
+          } else {
+            const excerpt = (res && (res.excerpt || res.text)) || "（网页正文为空或需要登录才能查看）";
+            previewBox.innerHTML =
+              '<div style="font-size:12px;font-weight:600;margin-bottom:4px;">已成功抓到网页正文（前 300 字）：</div>' +
+              '<div class="preview-excerpt">' +
+              escapeHtml(excerpt) +
+              "</div>";
+          }
+        } catch (err) {
+          previewBox.innerHTML =
+            '<div style="font-size:12px;color:var(--danger-text);">读取失败：' +
+            escapeHtml(err.message) +
+            "</div>";
+        } finally {
+          previewBtn.disabled = false;
+          previewBtn.textContent = origText;
+        }
+      });
+    }
+
+    if (wType === "log_stream") {
+      const patInp = $("wat-cfg-pattern");
+      const presetChks = document.querySelectorAll("#modal-wat-dyn-cfg .wat-log-preset");
+      if (patInp && presetChks.length) {
+        presetChks.forEach(function (chk) {
+          chk.addEventListener("change", function () {
+            const parts = [];
+            presetChks.forEach(function (c) {
+              if (c.checked) parts.push(c.getAttribute("data-pat"));
+            });
+            if (parts.length) {
+              patInp.value = "(?i)(" + parts.join("|") + ")";
+            }
+          });
+        });
+      }
+    }
+  }
+
+  function collectWatcherConfigFields(wType) {
+    let semanticPrompt = "";
+    const cfg = {};
+    if (wType === "webpage") {
+      cfg.url = ($("wat-cfg-url").value || "").trim();
+      semanticPrompt = ($("wat-semantic-prompt").value || "").trim();
+    } else if (wType === "json_api") {
+      cfg.url = ($("wat-cfg-url").value || "").trim();
+      cfg.field_path = ($("wat-cfg-field-path").value || "").trim();
+      cfg.operator = $("wat-cfg-operator").value;
+      const thRaw = ($("wat-cfg-threshold").value || "").trim();
+      if (thRaw !== "") {
+        cfg.threshold = !Number.isNaN(Number(thRaw)) && thRaw !== "" ? Number(thRaw) : thRaw;
+      }
+    } else if (wType === "rss") {
+      cfg.url = ($("wat-cfg-url").value || "").trim();
+      cfg.max_items_per_push = Math.max(1, Number($("wat-cfg-max-items").value || 5));
+    } else if (wType === "gpu_idle") {
+      const mode = $("wat-cfg-gpu-mode").value;
+      cfg.mode = mode;
+      const idxRaw = ($("wat-cfg-gpu-idx").value || "").trim();
+      if (idxRaw !== "") cfg.gpu_index = Number(idxRaw);
+      cfg.threshold_pct = Number($("wat-cfg-gpu-thresh").value || 15);
+      if (mode === "overheat") {
+        cfg.temp_threshold = Number($("wat-cfg-gpu-val2").value || 85);
+      } else {
+        cfg.idle_minutes = Number($("wat-cfg-gpu-val2").value || 3);
+      }
+    } else if (wType === "file_dir") {
+      cfg.dir_path = ($("wat-cfg-dir-path").value || "").trim();
+      cfg.glob_pattern = ($("wat-cfg-glob").value || "*").trim() || "*";
+      cfg.attach_image = $("wat-cfg-attach-img").checked;
+    } else if (wType === "log_stream") {
+      cfg.file_path = ($("wat-cfg-file-path").value || "").trim();
+      cfg.pattern = ($("wat-cfg-pattern").value || "").trim();
+      cfg.context_lines = Math.max(0, Number($("wat-cfg-ctx-lines").value || 2));
+      cfg.trigger_agent = $("wat-cfg-trig-agent").checked;
+    } else if (wType === "ssl_cert") {
+      cfg.hostname = ($("wat-cfg-hostname").value || "").trim();
+      cfg.port = Math.max(1, Number($("wat-cfg-port").value || 443));
+      cfg.warn_days = Math.max(1, Number($("wat-cfg-warn-days").value || 14));
+    }
+    return { config: cfg, semantic_prompt: semanticPrompt };
+  }
+
+  function openWatcherModal(existingWat) {
+    const isEdit = Boolean(existingWat);
+    const activeType = isEdit ? existingWat.watcher_type : "webpage";
+    const initCfg = isEdit
+      ? Object.assign({}, existingWat.config || {}, { _semantic: existingWat.semantic_prompt || "" })
+      : {};
+
+    const typeOpts = Object.keys(WATCHER_TYPE_META)
+      .map(function (k) {
+        return (
+          '<option value="' +
+          escapeHtml(k) +
+          '" ' +
+          (k === activeType ? "selected" : "") +
+          ">" +
+          escapeHtml(WATCHER_TYPE_META[k].label) +
+          "</option>"
+        );
+      })
+      .join("");
+
+    const profOpts =
+      '<option value="">默认（发给所有开启的接收方式）</option>' +
+      (state.profiles || [])
+        .map(function (p) {
+          const sel = isEdit && existingWat.profile === p.name ? "selected" : "";
+          return '<option value="' + escapeHtml(p.name) + '" ' + sel + ">" + escapeHtml(p.name) + "</option>";
+        })
+        .join("");
+
+    const topicOpts =
+      '<option value="">不发给多人订阅频道</option>' +
+      (state.topics || [])
+        .map(function (t) {
+          const sel = isEdit && existingWat.topic === t.slug ? "selected" : "";
+          return '<option value="' + escapeHtml(t.slug) + '" ' + sel + ">" + escapeHtml(t.title + " (" + t.slug + ")") + "</option>";
+        })
+        .join("");
+
+    const templatesHtml = !isEdit
+      ? '<div class="form-group">' +
+        '<label class="form-label">点一个常用场景，一键填好配置模板：</label>' +
+        '<div class="scenario-templates-grid" id="wat-scenario-templates">' +
+        WATCHER_SCENARIO_TEMPLATES.map(function (tpl) {
+          return (
+            '<button type="button" class="scenario-tpl-btn" data-wattpl="' + escapeHtml(tpl.id) + '">' +
+            '<span class="scenario-tpl-icon">' + tpl.icon + "</span>" +
+            '<span class="scenario-tpl-title">' + escapeHtml(tpl.title) + "</span>" +
+            '<span class="scenario-tpl-sub">' + escapeHtml(tpl.sub) + "</span>" +
+            "</button>"
+          );
+        }).join("") +
+        "</div></div>"
+      : "";
+
+    openModal(
+      isEdit ? "修改自动盯梢任务 · " + existingWat.name : "新建自动盯梢任务",
+      templatesHtml +
+        '<div class="guide-callout" id="wat-type-guide">' +
+        escapeHtml((WATCHER_TYPE_META[activeType] || {}).desc || "") +
+        "</div>" +
+        '<div class="form-grid">' +
+        '<div class="form-group"><label class="form-label">要盯哪种内容？</label>' +
+        '<select class="select" id="modal-wat-type" ' + (isEdit ? "disabled" : "") + ">" +
+        typeOpts +
+        "</select></div>" +
+        '<div class="form-group"><label class="form-label">给这个任务起个名字 <span class="tag-required">必填</span></label>' +
+        '<input type="text" class="input" id="modal-wat-name" value="' +
+        escapeHtml(isEdit ? existingWat.name : "") +
+        '" placeholder="例如：官网降价提醒 / 实验室显卡空闲提醒" /></div></div>' +
+        '<div id="modal-wat-dyn-cfg">' +
+        buildWatcherConfigFieldsHtml(activeType, initCfg) +
+        "</div>" +
+        '<div class="form-grid">' +
+        '<div class="form-group"><label class="form-label">隔多少秒检查一次（最低 15 秒）</label>' +
+        '<input type="number" min="15" class="input mono" id="modal-wat-interval" value="' +
+        escapeHtml(String(isEdit ? existingWat.interval_seconds : 300)) +
+        '" /></div>' +
+        '<div class="form-group"><label class="form-label">提醒重要程度</label>' +
+        '<select class="select" id="modal-wat-level">' +
+        ["info", "success", "warning", "error", "critical"]
+          .map(function (lv) {
+            const sel = (isEdit ? existingWat.level : "info") === lv ? "selected" : "";
+            return '<option value="' + lv + '" ' + sel + ">" + escapeHtml(LEVEL_HUMAN_LABELS[lv] || lv) + "</option>";
+          })
+          .join("") +
+        "</select></div></div>" +
+        '<details class="advanced-fold"><summary><span>选填发给谁（群发分组 / 多人订阅频道）</span>' +
+        SVGS.chevronDown +
+        "</summary><div class='advanced-fold-body'><div class='form-grid'>" +
+        '<div class="form-group"><label class="form-label">发给哪个群发分组</label>' +
+        '<select class="select" id="modal-wat-profile">' + profOpts + "</select></div>" +
+        '<div class="form-group"><label class="form-label">同时广播到多人订阅频道</label>' +
+        '<select class="select" id="modal-wat-topic">' + topicOpts + "</select></div>" +
+        "</div></div></details>" +
+        '<div class="switch-row" style="margin-top:12px;">' +
+        '<div><strong>保存后立即开始定时自动检查</strong><div class="form-hint">默认先关着，方便你保存后点卡片上的「立即试跑」先看看效果</div></div>' +
+        '<label class="switch"><input type="checkbox" id="modal-wat-enabled" ' +
+        (isEdit && existingWat.enabled ? "checked" : "") +
+        ' /><span class="switch-slider"></span></label></div>',
+      '<button type="button" class="btn" id="btn-wat-cancel">取消</button>' +
+        '<button type="button" class="btn btn-primary" id="btn-wat-save">保存任务</button>'
+    );
+
+    bindWatcherDynamicEvents(activeType);
+
+    if (!isEdit && $("wat-scenario-templates")) {
+      $("wat-scenario-templates").querySelectorAll(".scenario-tpl-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const tplId = btn.getAttribute("data-wattpl");
+          const tpl = WATCHER_SCENARIO_TEMPLATES.find(function (t) { return t.id === tplId; });
+          if (!tpl) return;
+          $("wat-scenario-templates").querySelectorAll(".scenario-tpl-btn").forEach(function (b) {
+            b.classList.toggle("active", b === btn);
+          });
+          $("modal-wat-type").value = tpl.watcher_type;
+          $("modal-wat-name").value = tpl.name;
+          $("modal-wat-interval").value = String(tpl.interval_seconds);
+          $("modal-wat-level").value = tpl.level || "info";
+          $("wat-type-guide").textContent = (WATCHER_TYPE_META[tpl.watcher_type] || {}).desc || "";
+          $("modal-wat-dyn-cfg").innerHTML = buildWatcherConfigFieldsHtml(tpl.watcher_type, tpl.config || {});
+          bindWatcherDynamicEvents(tpl.watcher_type);
+          showToast("已套用「" + tpl.title + "」模板，填好网址或路径即可保存", "info");
+        });
+      });
+    }
+
+    $("modal-wat-type").addEventListener("change", function (ev) {
+      const nextType = ev.target.value;
+      $("wat-type-guide").textContent = (WATCHER_TYPE_META[nextType] || {}).desc || "";
+      $("modal-wat-dyn-cfg").innerHTML = buildWatcherConfigFieldsHtml(nextType, {});
+      bindWatcherDynamicEvents(nextType);
+    });
+
+    $("btn-wat-cancel").addEventListener("click", closeModal);
+    $("btn-wat-save").addEventListener("click", async function () {
+      const name = $("modal-wat-name").value.trim();
+      const wType = $("modal-wat-type").value;
+      if (!name) {
+        showToast("请先给这个盯梢任务起个名字", "warning");
+        return;
+      }
+      const extracted = collectWatcherConfigFields(wType);
+      const payload = {
+        name: name,
+        watcher_type: wType,
+        enabled: $("modal-wat-enabled").checked,
+        interval_seconds: Math.max(15, Number($("modal-wat-interval").value || 300)),
+        config: extracted.config,
+        semantic_prompt: extracted.semantic_prompt,
+        level: $("modal-wat-level").value || "info",
+        profile: $("modal-wat-profile").value || null,
+        topic: $("modal-wat-topic").value || null,
+      };
+      try {
+        if (isEdit) {
+          await apiFetch("/api/v1/watchers/" + encodeURIComponent(existingWat.id), {
+            method: "PUT",
+            body: payload,
+          });
+          showToast("自动盯梢任务已更新", "success");
+        } else {
+          await apiFetch("/api/v1/watchers", { method: "POST", body: payload });
+          showToast("自动盯梢任务已创建！可以先点「立即试跑」看看效果", "success");
+        }
+        closeModal();
+        await loadWatchers();
+      } catch (err) {
+        showToast("保存失败: " + err.message, "error");
+      }
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // 3C. Chat Bots Workbench & WeChat ClawBot QR Modal
+  // -------------------------------------------------------------------------
+  function updateWeChatFallbackChannelSelect(selectedId) {
+    const sel = $("br-wechat-fallback");
+    if (!sel) return;
+    const prev = selectedId !== undefined ? selectedId : sel.value;
+    sel.innerHTML =
+      '<option value="">不设置备用提醒方式</option>' +
+      (state.channels || [])
+        .map(function (c) {
+          return '<option value="' + escapeHtml(c.id) + '">' + escapeHtml(c.name) + "</option>";
+        })
+        .join("");
+    sel.value = prev || "";
+  }
+
+  function updateOneBotReverseUrlDisplay() {
+    const inp = $("br-onebot-reverse-url");
+    if (!inp) return;
+    const wsProto = window.location.protocol === "https:" ? "wss://" : "ws://";
+    inp.value = wsProto + window.location.host + "/api/v1/bridges/onebot/ws";
+  }
+
+  function setBridgeBadge(elId, info) {
+    const el = $(elId);
+    if (!el) return;
+    if (!info || !info.enabled) {
+      el.className = "badge";
+      el.textContent = "未启用";
+      return;
+    }
+    if (info.running || info.connected) {
+      el.className = "badge level-success";
+      el.textContent = info.connected ? "在线已连接" : "运行中";
+      return;
+    }
+    if (info.last_error || info.security_warning) {
+      el.className = "badge level-warning";
+      el.textContent = "待完善配置";
+      return;
+    }
+    el.className = "badge level-info";
+    el.textContent = "已启用";
+  }
+
+  function setBridgePickerDot(bridgeKey, info) {
+    const dot = $("bridge-dot-" + bridgeKey);
+    if (!dot) return;
+    dot.classList.remove("online", "warn");
+    if (!info) return;
+    if (bridgeKey === "tunnel") {
+      if (info.running && info.public_url) {
+        dot.classList.add("online");
+      } else if (info.error) {
+        dot.classList.add("warn");
+      }
+      return;
+    }
+    const sender = info.last_unverified_sender;
+    const hasUnverified = Boolean(sender && (sender.user_id || sender.chat_id));
+    const hasWarn = Boolean(
+      info.enabled && (hasUnverified || info.security_warning || info.last_error)
+    );
+    if (hasWarn) {
+      dot.classList.add("warn");
+    } else if (info.connected || info.running || info.active) {
+      dot.classList.add("online");
+    }
+  }
+
+  function renderUnverifiedSenderBanner(bridgeKey, bridgeData) {
+    const slot = $("br-unverified-" + bridgeKey);
+    if (!slot) return;
+    const sender = bridgeData && bridgeData.last_unverified_sender;
+    const uid = sender && (sender.user_id || sender.chat_id);
+    if (!uid) {
+      slot.style.display = "none";
+      slot.innerHTML = "";
+      return;
+    }
+    const displayName = sender.sender_name || uid;
+    const sampleText = sender.sample_text || "你好";
+    slot.style.display = "";
+    slot.innerHTML =
+      '<div class="unverified-sender-banner">' +
+      '<div class="unverified-sender-text">' +
+      "👋 刚刚收到来自「" +
+      escapeHtml(displayName) +
+      "」的消息：“" +
+      escapeHtml(sampleText) +
+      "” —— 这是你本人吗？" +
+      "</div>" +
+      '<button type="button" class="btn btn-primary btn-sm" data-trust-bridge="' +
+      escapeHtml(bridgeKey) +
+      '">点此一键绑定为我本人</button>' +
+      "</div>";
+    const btn = slot.querySelector("[data-trust-bridge]");
+    if (btn) {
+      btn.addEventListener("click", async function () {
+        btn.disabled = true;
+        const origText = btn.textContent;
+        btn.textContent = "绑定中...";
+        try {
+          await apiFetch(
+            "/api/v1/bridges/" + encodeURIComponent(bridgeKey) + "/trust-last-sender",
+            { method: "POST", body: {} }
+          );
+          showToast("已成功绑定你的账号！现在可以直接发消息控机了", "success");
+          await loadBridgesWorkspace();
+          await loadDashboardStats();
+        } catch (err) {
+          showToast("绑定失败: " + err.message, "error");
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
+      });
+    }
+  }
+
+  async function loadBridgesWorkspace() {
+    updateOneBotReverseUrlDisplay();
+    try {
+      let data = null;
+      try {
+        data = await apiFetch("/api/v1/bridges/status");
+      } catch (_) {
+        data = await apiFetch("/api/v1/remote-bridge/status");
+      }
+      state.bridgesStatus = data || {};
+      state.remoteBridge = data || {};
+      renderAllBridgesUI();
+      renderRemoteBridgeStatus();
+    } catch (err) {
+      showToast("加载聊天机器人状态失败: " + err.message, "error");
+    }
+  }
+
+  function renderAllBridgesUI() {
+    const data = state.bridgesStatus || {};
+    const bridges = data.bridges || {};
+    const tg = data.telegram || bridges.telegram || {};
+    const tun = data.tunnel || {};
+
+    if ($("chatops-enabled-input")) {
+      $("chatops-enabled-input").checked = data.chatops_enabled !== false;
+    }
+
+    // 1. WeChat ClawBot
+    const wc = bridges.wechat_clawbot || {};
+    setBridgeBadge("bridge-status-wechat_clawbot", wc);
+    setBridgePickerDot("wechat_clawbot", wc);
+    renderUnverifiedSenderBanner("wechat_clawbot", wc);
+    if ($("br-wechat-enabled")) $("br-wechat-enabled").checked = Boolean(wc.enabled);
+    if ($("br-wechat-users")) $("br-wechat-users").value = (wc.allowed_user_ids || []).join(", ");
+    updateWeChatFallbackChannelSelect(wc.wake_fallback_channel_id || "");
+    if ($("br-wechat-bind-info")) {
+      if (wc.has_bot_token || wc.ilink_user_id) {
+        $("br-wechat-bind-info").innerHTML =
+          '<span style="color:var(--success-text);font-weight:580;">已扫码绑定</span> · 用户 <code>' +
+          escapeHtml(wc.ilink_user_id || wc.ilink_bot_id || "已授权") +
+          "</code>" +
+          (wc.active_sessions ? " · 活跃会话 " + wc.active_sessions : "");
+      } else {
+        $("br-wechat-bind-info").textContent = "尚未扫码绑定个人微信，点右侧按钮用手机微信扫一扫即可完成绑定";
+      }
+    }
+    if ($("br-wechat-err")) {
+      $("br-wechat-err").textContent = wc.last_error || wc.security_warning || (wc.running ? "正在后台监听微信消息" : "默认关闭");
+      $("br-wechat-err").style.color = wc.last_error || wc.security_warning ? "var(--warning-text)" : "var(--text-tertiary)";
+    }
+
+    // 2. WeCom AI Bot
+    const wecom = bridges.wecom_aibot || {};
+    setBridgeBadge("bridge-status-wecom_aibot", wecom);
+    setBridgePickerDot("wecom_aibot", wecom);
+    renderUnverifiedSenderBanner("wecom_aibot", wecom);
+    if ($("br-wecom-enabled")) $("br-wecom-enabled").checked = Boolean(wecom.enabled);
+    if ($("br-wecom-bot-id")) $("br-wecom-bot-id").value = wecom.bot_id || "";
+    if ($("br-wecom-secret")) $("br-wecom-secret").value = wecom.secret || "";
+    if ($("br-wecom-users")) $("br-wecom-users").value = (wecom.allowed_user_ids || []).join(", ");
+    if ($("br-wecom-err")) {
+      $("br-wecom-err").textContent = wecom.last_error || wecom.security_warning || (wecom.running ? "企业微信长连接运行中" : "默认关闭");
+      $("br-wecom-err").style.color = wecom.last_error || wecom.security_warning ? "var(--warning-text)" : "var(--text-tertiary)";
+    }
+
+    // 3. DingTalk Stream
+    const dt = bridges.dingtalk_stream || {};
+    setBridgeBadge("bridge-status-dingtalk_stream", dt);
+    setBridgePickerDot("dingtalk_stream", dt);
+    renderUnverifiedSenderBanner("dingtalk_stream", dt);
+    if ($("br-dingtalk-enabled")) $("br-dingtalk-enabled").checked = Boolean(dt.enabled);
+    if ($("br-dingtalk-client-id")) $("br-dingtalk-client-id").value = dt.client_id || "";
+    if ($("br-dingtalk-client-secret")) $("br-dingtalk-client-secret").value = dt.client_secret || "";
+    if ($("br-dingtalk-users")) $("br-dingtalk-users").value = (dt.allowed_user_ids || []).join(", ");
+    if ($("br-dingtalk-err")) {
+      $("br-dingtalk-err").textContent = dt.last_error || dt.security_warning || (dt.running ? "钉钉长连接运行中" : "默认关闭");
+      $("br-dingtalk-err").style.color = dt.last_error || dt.security_warning ? "var(--warning-text)" : "var(--text-tertiary)";
+    }
+
+    // 4. Feishu WS
+    const fs = bridges.feishu_ws || {};
+    setBridgeBadge("bridge-status-feishu_ws", fs);
+    setBridgePickerDot("feishu_ws", fs);
+    renderUnverifiedSenderBanner("feishu_ws", fs);
+    if ($("br-feishu-enabled")) $("br-feishu-enabled").checked = Boolean(fs.enabled);
+    if ($("br-feishu-app-id")) $("br-feishu-app-id").value = fs.app_id || "";
+    if ($("br-feishu-app-secret")) $("br-feishu-app-secret").value = fs.app_secret || "";
+    if ($("br-feishu-users")) $("br-feishu-users").value = (fs.allowed_user_ids || []).join(", ");
+    if ($("br-feishu-err")) {
+      $("br-feishu-err").textContent = fs.last_error || fs.security_warning || (fs.running ? "飞书长连接运行中" : "默认关闭");
+      $("br-feishu-err").style.color = fs.last_error || fs.security_warning ? "var(--warning-text)" : "var(--text-tertiary)";
+    }
+
+    // 5. QQ OneBot v11 WS
+    const ob = bridges.onebot_ws || {};
+    setBridgeBadge("bridge-status-onebot_ws", ob);
+    setBridgePickerDot("onebot_ws", ob);
+    renderUnverifiedSenderBanner("onebot_ws", ob);
+    if ($("br-onebot-enabled")) $("br-onebot-enabled").checked = Boolean(ob.enabled);
+    if ($("br-onebot-mode")) {
+      $("br-onebot-mode").value = ob.mode === "reverse_ws" ? "reverse_ws" : "forward_ws";
+      if ($("br-onebot-forward-row")) {
+        $("br-onebot-forward-row").style.display = $("br-onebot-mode").value === "forward_ws" ? "flex" : "none";
+      }
+    }
+    if ($("br-onebot-ws-url")) $("br-onebot-ws-url").value = ob.ws_url || "ws://127.0.0.1:3001";
+    if ($("br-onebot-token")) $("br-onebot-token").value = ob.access_token || "";
+    if ($("br-onebot-users")) $("br-onebot-users").value = (ob.allowed_user_ids || []).join(", ");
+    if ($("br-onebot-groups")) $("br-onebot-groups").value = (ob.allowed_group_ids || []).join(", ");
+    if ($("br-onebot-err")) {
+      $("br-onebot-err").textContent = ob.last_error || ob.security_warning || (ob.running ? "QQ 机器人长连接运行中" : "默认关闭");
+      $("br-onebot-err").style.color = ob.last_error || ob.security_warning ? "var(--warning-text)" : "var(--text-tertiary)";
+    }
+
+    // 6. Telegram & 7. Tunnel / Tailscale
+    const ts = data.tailscale || (state.remoteBridge && state.remoteBridge.tailscale) || {};
+    const tunnelAnyOnline = Boolean(ts.running || tun.running);
+    setBridgeBadge("bridge-status-telegram", tg);
+    setBridgePickerDot("telegram", tg);
+    renderUnverifiedSenderBanner("telegram", tg);
+    setBridgePickerDot("tunnel", {
+      running: tunnelAnyOnline,
+      public_url:
+        (ts.running && ts.public_url) ||
+        (tun.running && tun.public_url) ||
+        (tunnelAnyOnline ? "online" : ""),
+      error: !tunnelAnyOnline ? tun.error || ts.error || "" : "",
+    });
+
+    // Update MCP view shortcut summary
+    const summaryEl = $("mcp-bridges-summary");
+    if (summaryEl) {
+      const onlineNames = [];
+      if (wc.running || wc.connected) onlineNames.push("个人微信");
+      if (wecom.running || wecom.connected) onlineNames.push("企业微信");
+      if (dt.running || dt.connected) onlineNames.push("钉钉");
+      if (fs.running || fs.connected) onlineNames.push("飞书");
+      if (ob.running || ob.connected) onlineNames.push("QQ");
+      if (tg.running) onlineNames.push("Telegram");
+      if (ts.running && ts.public_url) onlineNames.push("Tailscale 永久外网网址");
+      if (tun.running && tun.public_url) onlineNames.push("手机流量外网开关");
+      summaryEl.innerHTML = onlineNames.length
+        ? '<span style="color:var(--success-text);font-weight:580;">当前在线：' + escapeHtml(onlineNames.join("、")) + "</span>"
+        : "当前尚未开启任何聊天机器人或外网开关（同一个局域网内仍可直接点开审批链接）";
+    }
+  }
+
+  async function saveNamedBridge(bridgeName, payload, label) {
+    try {
+      await apiFetch("/api/v1/bridges/" + encodeURIComponent(bridgeName), {
+        method: "PUT",
+        body: payload,
+      });
+      showToast(label + "设置已保存", "success");
+      await loadBridgesWorkspace();
+      await loadDashboardStats();
+    } catch (err) {
+      showToast("保存失败: " + err.message, "error");
+    }
+  }
+
+  async function openWeChatQrBindModal() {
+    stopWeChatQrPolling();
+    openModal(
+      "个人微信官方 ClawBot 扫码绑定",
+      '<div class="qr-modal-box">' +
+        '<div style="font-size:12.5px;color:var(--text-secondary);max-width:420px;">请用手机打开 <strong>微信 → 扫一扫</strong> 扫描下方本地生成的二维码并点确认授权（需先在微信「设置 → 插件」中开启微信 ClawBot）。</div>' +
+        '<div class="qr-svg-frame" id="wechat-qr-frame"><span style="color:#52525b;font-size:12px;">正在向微信服务器申请登录码...</span></div>' +
+        '<div class="qr-status-pill" id="wechat-qr-status-pill">准备中...</div>' +
+        '<div id="wechat-qr-fallback-url" style="display:none;width:100%;max-width:440px;">' +
+        '<div class="input-with-btn"><input type="text" class="input mono" id="wechat-qr-raw-input" readonly style="font-size:11px;height:30px;" />' +
+        '<button type="button" class="btn btn-sm" id="btn-copy-wechat-qr-raw">复制链接</button></div></div>' +
+        "</div>",
+      '<button type="button" class="btn" id="btn-wechat-qr-refresh">刷新二维码</button>' +
+        '<button type="button" class="btn btn-primary" id="btn-wechat-qr-close">关闭</button>'
+    );
+
+    $("btn-wechat-qr-close").addEventListener("click", closeModal);
+    $("btn-wechat-qr-refresh").addEventListener("click", function () {
+      fetchAndPollWeChatQr();
+    });
+    await fetchAndPollWeChatQr();
+  }
+
+  async function fetchAndPollWeChatQr() {
+    stopWeChatQrPolling();
+    const frame = $("wechat-qr-frame");
+    const pill = $("wechat-qr-status-pill");
+    const fbRow = $("wechat-qr-fallback-url");
+    if (!frame || !pill) return;
+
+    frame.innerHTML = '<span style="color:#52525b;font-size:12px;">正在获取微信登录二维码...</span>';
+    pill.className = "qr-status-pill";
+    pill.textContent = "申请登录码中...";
+
+    try {
+      const res = await apiFetch("/api/v1/bridges/wechat-clawbot/qrcode", {
+        method: "POST",
+        body: {},
+      });
+      if (res && res.ok === false) {
+        throw new Error(res.error || "获取微信二维码失败");
+      }
+      const qrcode = (res && res.qrcode) || "";
+      const content = (res && (res.qrcode_img_content || res.qrcode)) || "";
+      if (!content) {
+        throw new Error("服务端未返回有效二维码内容");
+      }
+
+      if (/^data:image\//i.test(content)) {
+        frame.innerHTML =
+          '<img src="' +
+          escapeHtml(content) +
+          '" alt="WeChat ClawBot QR" style="width:204px;height:204px;display:block;" />';
+      } else {
+        const svgStr = generateQrSvg(content);
+        if (svgStr) {
+          frame.innerHTML = svgStr;
+        } else {
+          frame.innerHTML = '<span style="color:#b91c1c;font-size:12px;">二维码内容过长，请复制下方链接在微信打开</span>';
+        }
+      }
+
+      if (fbRow && $("wechat-qr-raw-input")) {
+        fbRow.style.display = "block";
+        $("wechat-qr-raw-input").value = content;
+        if ($("btn-copy-wechat-qr-raw")) {
+          $("btn-copy-wechat-qr-raw").onclick = function () {
+            copyText(content, "微信扫码链接");
+          };
+        }
+      }
+
+      pill.className = "qr-status-pill";
+      pill.textContent = "等待手机微信扫码...";
+
+      if (!qrcode) return;
+      state.wechatQrActive = true;
+
+      async function pollOnce() {
+        if (!state.wechatQrActive) return;
+        try {
+          const st = await apiFetch(
+            "/api/v1/bridges/wechat-clawbot/qrcode-status?qrcode=" + encodeURIComponent(qrcode)
+          );
+          if (!state.wechatQrActive) return;
+          const status = String((st && st.status) || "wait").toLowerCase();
+          if (status === "confirmed" || (st && st.confirmed)) {
+            stopWeChatQrPolling();
+            pill.className = "qr-status-pill confirmed";
+            pill.textContent = "扫码绑定成功！已自动将你的微信加入白名单";
+            showToast("个人微信 ClawBot 扫码绑定成功！", "success");
+            await loadBridgesWorkspace();
+            await loadDashboardStats();
+            return;
+          }
+          if (status === "scaned" || status === "scanned") {
+            pill.className = "qr-status-pill";
+            pill.textContent = "已扫描！请在手机微信上点击「确认登录」...";
+          } else if (status === "expired") {
+            stopWeChatQrPolling();
+            pill.className = "qr-status-pill error";
+            pill.textContent = "二维码已过期，请点击左下角「刷新二维码」重试";
+            return;
+          } else if (st && st.ok === false) {
+            stopWeChatQrPolling();
+            pill.className = "qr-status-pill error";
+            pill.textContent = "状态查询失败：" + (st.error || "请重试");
+            return;
+          }
+        } catch (err) {
+          if (!state.wechatQrActive) return;
+          pill.className = "qr-status-pill error";
+          pill.textContent = "轮询暂遇异常，正在重试...";
+        }
+        if (state.wechatQrActive) {
+          state.wechatQrPollTimer = setTimeout(pollOnce, 2000);
+        }
+      }
+
+      state.wechatQrPollTimer = setTimeout(pollOnce, 2000);
+    } catch (err) {
+      frame.innerHTML =
+        '<span style="color:#b91c1c;font-size:12px;padding:12px;">' +
+        escapeHtml(err.message) +
+        "</span>";
+      pill.className = "qr-status-pill error";
+      pill.textContent = "获取二维码失败，请检查网络或重试";
+    }
+  }
+
   // -------------------------------------------------------------------------
   // 4. Send Message, Code Generator & Legacy Compatibility
   // -------------------------------------------------------------------------
@@ -2487,6 +5065,103 @@
     updatePlaygroundSnippets();
     updateWebhookGuide();
     updateCompatGuide();
+    updateWeChatFallbackChannelSelect();
+    syncNoipProfileSelectors();
+    renderEscalationChannelPills(
+      "escalation-channels-pills",
+      "global-esc-ch-chk",
+      (state.settings && state.settings.escalation_channel_ids) || []
+    );
+  }
+
+  // --- Multimodal Image / File Attachments for Playground ---
+  function formatBytesFriendly(bytes) {
+    const n = Number(bytes || 0);
+    if (n < 1024) return n + " B";
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+    return (n / (1024 * 1024)).toFixed(2) + " MB";
+  }
+
+  function renderPgMediaPreviews() {
+    const box = $("pg-media-preview-list");
+    const clearBtn = $("btn-pg-clear-media");
+    const hintEl = $("pg-media-count-hint");
+    if (!box) return;
+    if (clearBtn) {
+      clearBtn.style.display = state.pgAttachments.length ? "inline-flex" : "none";
+    }
+    if (hintEl) {
+      hintEl.textContent = state.pgAttachments.length
+        ? "已附带 " + state.pgAttachments.length + " 个附件（发送时自动转为 Base64 上传）"
+        : "支持 PNG/JPG/GIF/WebP 或任意小文件（单文件 ≤ 10MB）";
+    }
+    if (!state.pgAttachments.length) {
+      box.innerHTML = "";
+      return;
+    }
+    box.innerHTML = state.pgAttachments
+      .map(function (att, idx) {
+        const thumbHtml =
+          att.kind === "image" && att.dataUrl
+            ? '<img class="media-thumb-img" src="' + escapeHtml(att.dataUrl) + '" alt="' + escapeHtml(att.filename) + '" />'
+            : '<div class="media-thumb-img" style="display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--text-tertiary);">FILE</div>';
+        return (
+          '<div class="media-thumb-card">' +
+          thumbHtml +
+          '<div class="media-thumb-meta">' +
+          '<span class="media-thumb-name" title="' + escapeHtml(att.filename) + '">' + escapeHtml(att.filename) + "</span>" +
+          '<span class="media-thumb-size">' + escapeHtml(formatBytesFriendly(att.size)) + "</span>" +
+          "</div>" +
+          '<button type="button" class="btn btn-sm btn-icon btn-ghost pg-media-rm" data-idx="' + idx + '" title="移除附件" style="width:22px;height:22px;">' +
+          SVGS.close +
+          "</button></div>"
+        );
+      })
+      .join("");
+
+    box.querySelectorAll(".pg-media-rm").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const i = Number(btn.getAttribute("data-idx"));
+        state.pgAttachments.splice(i, 1);
+        renderPgMediaPreviews();
+        updatePlaygroundSnippets();
+      });
+    });
+  }
+
+  function addPlaygroundFiles(fileList) {
+    if (!fileList || !fileList.length) return;
+    const maxBytes = 10 * 1024 * 1024;
+    Array.from(fileList).forEach(function (file) {
+      if (!file) return;
+      if (file.size > maxBytes) {
+        showToast("文件「" + file.name + "」超过 10MB 限制，已跳过", "warning");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = function () {
+        const dataUrl = String(reader.result || "");
+        const commaIdx = dataUrl.indexOf(",");
+        const base64Data = commaIdx !== -1 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+        const mime = file.type || "application/octet-stream";
+        const isImg = mime.indexOf("image/") === 0;
+        const fname =
+          file.name ||
+          (isImg ? "pasted-" + Date.now() + "." + (mime.split("/")[1] || "png") : "attachment-" + Date.now());
+        state.pgAttachments.push({
+          kind: isImg ? "image" : "file",
+          filename: fname,
+          mime_type: mime,
+          base64_data: base64Data,
+          size: file.size,
+          dataUrl: isImg ? dataUrl : null,
+        });
+        renderPgMediaPreviews();
+        updatePlaygroundSnippets();
+        showToast("已添加附件：" + fname, "info");
+      };
+      reader.readAsDataURL(file);
+    });
   }
 
   function collectPlaygroundPayload() {
@@ -2509,8 +5184,23 @@
     if (urlVal) payload.url = urlVal;
     const profVal = $("pg-profile").value;
     if (profVal) payload.profile = profVal;
+    const topicVal = $("pg-topic") ? $("pg-topic").value : "";
+    if (topicVal) payload.topic = topicVal;
+    if ($("pg-require-ack") && $("pg-require-ack").checked) {
+      payload.require_ack = true;
+    }
     if (selectedChannels.length) payload.channels = selectedChannels;
     if (tags.length) payload.tags = tags;
+    if (state.pgAttachments.length) {
+      payload.attachments = state.pgAttachments.map(function (a) {
+        return {
+          kind: a.kind,
+          filename: a.filename,
+          mime_type: a.mime_type,
+          base64_data: a.base64_data,
+        };
+      });
+    }
     return payload;
   }
 
@@ -2532,7 +5222,18 @@
   function updatePlaygroundSnippets() {
     const codeEl = $("pg-generated-code");
     if (!codeEl) return;
-    const p = collectPlaygroundPayload();
+    const rawP = collectPlaygroundPayload();
+    const p = Object.assign({}, rawP);
+    if (p.attachments && p.attachments.length) {
+      p.attachments = p.attachments.map(function (a) {
+        return {
+          kind: a.kind,
+          filename: a.filename,
+          mime_type: a.mime_type,
+          base64_data: "<BASE64_DATA_OMITTED>",
+        };
+      });
+    }
     const origin = window.location.origin;
     const apiKey = getSessionApiKey();
     const hasConfiguredKey = Boolean(state.settings && state.settings.api_key);
@@ -2640,6 +5341,13 @@
       grafana: "步骤：打开 Grafana 告警设置 → Contact points → 新增 Webhook，把上方地址粘贴进去即可。",
       "uptime-kuma": "步骤：打开 Uptime Kuma 设置 → 通知 → 通知类型选 Webhook，把上方地址粘贴进 Post URL 保存即可。",
       qinglong: "步骤：打开青龙面板 → 系统设置 → 通知设置 → 自定义 Webhook，请求方式选 POST，填入上方地址即可。",
+      stripe: "步骤：打开 Stripe Dashboard → Developers → Webhooks → Add endpoint，填入上方地址并勾选 payment_intent / invoice / charge 等事件，收到款或扣款失败立即推手机。",
+      afdian: "步骤：打开爱发电开发者后台 → Webhook 回调地址，填入上方地址保存，有粉丝赞助下单或留言时自动推金额与备注给你。",
+      lemonsqueezy: "步骤：打开 LemonSqueezy → Settings → Webhooks → 新增 Webhook，填入上方地址并勾选 order_created / subscription_* 等事件即可。",
+      sentry: "步骤：打开 Sentry 项目 → Settings → Integrations → Webhooks，把上方地址填进 Callback URLs，触发报错会自动提炼异常类型和调用栈发到手机。",
+      synology: "步骤：打开群晖 DSM 控制面板 → 通知设置 → 推送服务 / Webhook → 新增自定义 Webhook，请求方式 POST + JSON，填入上方地址即可接收磁盘/快照/登录告警。",
+      fnos: "步骤：打开飞牛 fnOS 系统设置 → 通知设置 → 添加 Webhook，将上方地址粘贴为回调 URL，系统故障或硬盘 S.M.A.R.T. 预警将自动推送。",
+      home_assistant: "步骤：在 Home Assistant 的 configuration.yaml 中配置 rest_command 或自动化 Webhook 动作，向 POST 上方地址发送 entity_id / state / message JSON 即可。",
     };
 
     $("webhook-guide-code").textContent = guides[provider] || guides.qinglong;
@@ -2727,13 +5435,25 @@
     box.style.display = "block";
     const entries = Object.values(rep.results || {});
 
-    const statusLine = rep.suppressed_by_dedup
-      ? '<span class="badge level-warning">防刷屏拦下 (重复第 ' + rep.dedup_count + " 次)</span>"
+    const statusLine = rep.suppressed_by_rule
+      ? '<span class="badge">命中过滤规则静默拦截</span>'
+      : rep.suppressed_by_dedup
+      ? '<span class="badge level-warning">防重复拦下 (重复第 ' + rep.dedup_count + " 次)</span>"
+      : rep.storm_buffered
+      ? '<span class="badge level-warning">短时间消息较多，已暂存等待合并</span>'
       : rep.queued_by_dnd
       ? '<span class="badge level-info">免打扰时段，已帮你暂存</span>'
       : rep.overall_success
       ? '<span class="badge level-success">发送成功</span>'
       : '<span class="badge level-error">没有发出去</span>';
+
+    const ackBlock = rep.ack_url
+      ? '<div style="margin-top:8px;font-size:12px;">点“我已收到”确认链接：<a href="' +
+        escapeHtml(rep.ack_url) +
+        '" target="_blank" rel="noopener" style="color:var(--warning-text);text-decoration:underline;">' +
+        escapeHtml(rep.ack_url) +
+        "</a></div>"
+      : "";
 
     const rowsHtml = entries.length
       ? entries
@@ -2777,9 +5497,362 @@
       '<div style="font-size:12.5px;font-weight:560;">发送结果</div>' +
       statusLine +
       "</div>" +
+      ackBlock +
       rowsHtml +
       aiBlock +
       "</div>";
+  }
+
+  // -------------------------------------------------------------------------
+  // 4B. No-Public-IP Permanent Inboxes & Mobile 5G Image Relay
+  // -------------------------------------------------------------------------
+  function isLocalOnlyUrl(rawUrl) {
+    const s = String(rawUrl || "").trim();
+    if (!s) return true;
+    try {
+      const parsed = new URL(s);
+      const host = String(parsed.hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+      if (
+        !host ||
+        host === "localhost" ||
+        host === "127.0.0.1" ||
+        host === "::1" ||
+        host === "0.0.0.0" ||
+        host.indexOf("127.") === 0
+      ) {
+        return true;
+      }
+      return parsed.protocol !== "http:" && parsed.protocol !== "https:";
+    } catch (_) {
+      return true;
+    }
+  }
+
+  function parseKeywordList(raw) {
+    return String(raw || "")
+      .split(/[,，;\r\n]+/)
+      .map(function (s) { return s.trim(); })
+      .filter(Boolean);
+  }
+
+  function inferImapHostFromEmail(emailAddr) {
+    const em = String(emailAddr || "").trim().toLowerCase();
+    const atIdx = em.lastIndexOf("@");
+    if (atIdx === -1) return "";
+    const dom = em.slice(atIdx + 1);
+    if (dom === "qq.com" || dom === "foxmail.com") return "imap.qq.com";
+    if (dom === "163.com") return "imap.163.com";
+    if (dom === "126.com") return "imap.126.com";
+    if (dom === "gmail.com" || dom === "googlemail.com") return "imap.gmail.com";
+    return "";
+  }
+
+  function populateNoipProfileSelect(selId, defaultLabel, selectedVal) {
+    const sel = $(selId);
+    if (!sel) return;
+    const prev = selectedVal !== undefined ? selectedVal || "" : sel.value;
+    sel.innerHTML =
+      '<option value="">' +
+      escapeHtml(defaultLabel) +
+      "</option>" +
+      (state.profiles || [])
+        .map(function (p) {
+          return (
+            '<option value="' +
+            escapeHtml(p.name) +
+            '">' +
+            escapeHtml(p.name + (p.description ? " — " + p.description : "")) +
+            "</option>"
+          );
+        })
+        .join("");
+    sel.value = prev || "";
+  }
+
+  function syncNoipProfileSelectors(cmProfile, imapProfile) {
+    const data = state.inboxesStatus || {};
+    const cm = data.cloud_mailbox || {};
+    const imap = data.imap || data.imap_email || data.imap_inbox || {};
+    const cmTarget =
+      cmProfile !== undefined
+        ? cmProfile
+        : ($("noip-cm-profile") && $("noip-cm-profile").value) || cm.default_profile || "";
+    const imapTarget =
+      imapProfile !== undefined
+        ? imapProfile
+        : ($("noip-imap-profile") && $("noip-imap-profile").value) || imap.default_profile || "";
+    populateNoipProfileSelect("noip-cm-profile", "不选分组（默认全发）", cmTarget);
+    populateNoipProfileSelect("noip-imap-profile", "不选分组（默认转发到所有已开启的方式）", imapTarget);
+  }
+
+  function syncNoipRelayProviderBoxes() {
+    const provSel = $("noip-relay-provider");
+    const prov = provSel ? provSel.value : "ntfy_temp";
+    const isCustom = prov === "custom_http";
+    if ($("noip-relay-ntfy-box")) {
+      $("noip-relay-ntfy-box").style.display = isCustom ? "none" : "";
+    }
+    if ($("noip-relay-custom-box")) {
+      $("noip-relay-custom-box").style.display = isCustom ? "" : "none";
+    }
+  }
+
+  function syncMediaRelayFormFromSettings(relayOverride) {
+    const s = state.settings || {};
+    const r = relayOverride || {};
+    const reach =
+      (state.inboxesStatus && state.inboxesStatus.external_reachability) || {};
+    const hasSettings = Object.keys(s).length > 0;
+    const enabled =
+      r.enabled !== undefined
+        ? Boolean(r.enabled)
+        : hasSettings
+        ? Boolean(s.media_cloud_relay_enabled)
+        : Boolean(reach.media_cloud_relay_enabled);
+    const provider =
+      r.provider ||
+      s.media_cloud_relay_provider ||
+      reach.media_cloud_relay_provider ||
+      "ntfy_temp";
+    const server =
+      r.server ||
+      r.server_url ||
+      s.media_cloud_relay_server ||
+      reach.media_cloud_relay_server ||
+      "https://ntfy.sh";
+    const customUrl =
+      r.custom_url !== undefined
+        ? r.custom_url
+        : s.media_cloud_relay_custom_url || "";
+    const token =
+      r.token !== undefined ? r.token : s.media_cloud_relay_token || "";
+    const jsonPath =
+      r.json_path || s.media_cloud_relay_json_path || "data.url";
+
+    if ($("noip-relay-enabled")) {
+      $("noip-relay-enabled").checked = enabled;
+    }
+    syncOptinBoxVisibility("noip-relay-enabled", "noip-relay-body");
+    if ($("noip-relay-provider")) {
+      $("noip-relay-provider").value =
+        provider === "custom_http" ? "custom_http" : "ntfy_temp";
+    }
+    if ($("noip-relay-server")) {
+      $("noip-relay-server").value = server || "https://ntfy.sh";
+    }
+    if ($("noip-relay-custom-url")) {
+      $("noip-relay-custom-url").value = customUrl || "";
+    }
+    if ($("noip-relay-token")) {
+      $("noip-relay-token").value = token || "";
+    }
+    if ($("noip-relay-json-path")) {
+      $("noip-relay-json-path").value = jsonPath || "data.url";
+    }
+    syncNoipRelayProviderBoxes();
+  }
+
+  function renderPlaygroundMediaRelayHint() {
+    const hintBar = $("pg-media-relay-hint");
+    if (!hintBar) return;
+    const s = state.settings || {};
+    const reach =
+      (state.inboxesStatus && state.inboxesStatus.external_reachability) || {};
+    const hasSettings = Object.keys(s).length > 0;
+    const pubUrl = String(
+      (hasSettings ? s.public_base_url : "") ||
+        reach.effective_external_base_url ||
+        reach.public_base_url ||
+        reach.effective_public_base_url ||
+        ""
+    ).trim();
+    const hasPublicUrl = Boolean(pubUrl && !isLocalOnlyUrl(pubUrl));
+    const relayEnabled = Boolean(
+      hasSettings
+        ? s.media_cloud_relay_enabled
+        : reach.media_cloud_relay_enabled
+    );
+    hintBar.style.display = hasPublicUrl || relayEnabled ? "none" : "";
+  }
+
+  async function loadInboxesWorkspace(silent) {
+    try {
+      const data = await apiFetch("/api/v1/inboxes/status");
+      state.inboxesStatus = data || {};
+      renderInboxesUI();
+      renderPlaygroundMediaRelayHint();
+    } catch (err) {
+      if (!silent) {
+        showToast("加载免公网收发状态失败: " + err.message, "error");
+      }
+    }
+  }
+
+  function renderInboxesUI() {
+    const data = state.inboxesStatus || {};
+
+    // 1. Cloud Mailbox (Permanent Receiving URL)
+    const cm = data.cloud_mailbox || {};
+    const cmServer = cm.server_url || "https://ntfy.sh";
+    const cmCode = cm.inbox_code || "";
+    const cmUrl =
+      cm.inbox_url ||
+      cm.public_url ||
+      cm.url ||
+      (cmCode ? String(cmServer).replace(/\/+$/, "") + "/" + cmCode : "");
+
+    if ($("noip-cm-enabled")) {
+      $("noip-cm-enabled").checked = Boolean(cm.enabled);
+    }
+    syncOptinBoxVisibility("noip-cm-enabled", "noip-cm-body");
+    if ($("noip-cm-url")) $("noip-cm-url").value = cmUrl;
+    if ($("noip-cm-pin")) $("noip-cm-pin").value = cm.secret_pin || "";
+    if ($("noip-cm-server")) $("noip-cm-server").value = cmServer;
+
+    const cmBadge = $("noip-cm-status");
+    if (cmBadge) {
+      const cmErr = cm.last_error || cm.error || "";
+      if (cm.running || cm.connected) {
+        cmBadge.className = "badge level-success";
+        cmBadge.textContent = "运行中";
+        cmBadge.title = "";
+      } else if (cm.enabled && cmErr) {
+        cmBadge.className = "badge level-warning";
+        cmBadge.textContent = "连接提示";
+        cmBadge.title = cmErr;
+      } else if (cm.enabled) {
+        cmBadge.className = "badge level-info";
+        cmBadge.textContent = "已开启";
+        cmBadge.title = "";
+      } else {
+        cmBadge.className = "badge";
+        cmBadge.textContent = "未开启";
+        cmBadge.title = "";
+      }
+    }
+
+    const cmUsage = $("noip-cm-usage");
+    if (cmUsage) {
+      const cmErr = cm.last_error || cm.error || "";
+      if (cmUrl) {
+        cmUsage.innerHTML =
+          '用法：直接把上方网址填进外部软件的回调地址，或者用 <code>curl -d "测试消息" "' +
+          escapeHtml(cmUrl) +
+          '"</code> 就能往家里电脑发通知（关机期间的消息会在云端暂存 12 小时，开机自动补收）。' +
+          (cmErr
+            ? '<div style="margin-top:6px;color:var(--warning-text);">最近提示：' +
+              escapeHtml(cmErr) +
+              "</div>"
+            : "");
+      } else {
+        cmUsage.innerHTML =
+          '生成后把网址填进外部软件或定时任务，或用 <code>curl -d "消息内容" 你的收件网址</code> 就能随时往家里电脑发通知。';
+      }
+    }
+
+    // 2. Spare Email Forwarding (IMAP)
+    const imap = data.imap || data.imap_email || data.imap_inbox || {};
+    if ($("noip-imap-enabled")) {
+      $("noip-imap-enabled").checked = Boolean(imap.enabled);
+    }
+    if ($("noip-imap-email")) $("noip-imap-email").value = imap.email_address || "";
+    if ($("noip-imap-password")) $("noip-imap-password").value = imap.email_password || "";
+    if ($("noip-imap-host")) $("noip-imap-host").value = imap.imap_host || "";
+    if ($("noip-imap-port")) $("noip-imap-port").value = Number(imap.imap_port || 993);
+    if ($("noip-imap-folder")) $("noip-imap-folder").value = imap.folder || "INBOX";
+    if ($("noip-imap-interval")) {
+      $("noip-imap-interval").value = Number(imap.poll_interval_seconds || 45);
+    }
+    if ($("noip-imap-keywords")) {
+      $("noip-imap-keywords").value = Array.isArray(imap.keyword_filters)
+        ? imap.keyword_filters.join(", ")
+        : imap.keyword_filters || "";
+    }
+    if ($("noip-imap-extract-images")) {
+      $("noip-imap-extract-images").checked = imap.extract_images !== false;
+    }
+    if ($("noip-imap-ai-summary")) {
+      $("noip-imap-ai-summary").checked = Boolean(imap.ai_summarize);
+    }
+
+    // Highlight active IMAP preset chip if host matches
+    if ($("noip-imap-presets")) {
+      const curHost = String(imap.imap_host || "").trim().toLowerCase();
+      $("noip-imap-presets")
+        .querySelectorAll("[data-imap-preset]")
+        .forEach(function (btn) {
+          const p = IMAP_PRESETS[btn.getAttribute("data-imap-preset")];
+          const matched = Boolean(p && curHost && p.host.toLowerCase() === curHost);
+          btn.classList.toggle("active", matched);
+          btn.classList.toggle("btn-primary", matched);
+        });
+    }
+
+    const imapBadge = $("noip-imap-status");
+    if (imapBadge) {
+      const imapErr = imap.last_error || imap.error || "";
+      if (imap.enabled && imapErr) {
+        imapBadge.className = "badge level-warning";
+        imapBadge.textContent = "连接提示：" + String(imapErr).slice(0, 24);
+        imapBadge.title = imapErr;
+      } else if (imap.running) {
+        imapBadge.className = "badge level-success";
+        imapBadge.textContent = "运行中";
+        imapBadge.title = "";
+      } else if (imap.enabled) {
+        imapBadge.className = "badge level-info";
+        imapBadge.textContent = "已开启";
+        imapBadge.title = "";
+      } else {
+        imapBadge.className = "badge";
+        imapBadge.textContent = "未开启";
+        imapBadge.title = "";
+      }
+    }
+
+    // Sync profile selectors for both Cloud Mailbox and IMAP
+    syncNoipProfileSelectors(cm.default_profile || "", imap.default_profile || "");
+
+    // 3. Media Cloud Relay
+    syncMediaRelayFormFromSettings(data.media_cloud_relay || null);
+  }
+
+  function collectImapFormPayload(overrideEnabled) {
+    const emailAddr = $("noip-imap-email") ? $("noip-imap-email").value.trim() : "";
+    let host = $("noip-imap-host") ? $("noip-imap-host").value.trim() : "";
+    if (!host && emailAddr) {
+      const inferred = inferImapHostFromEmail(emailAddr);
+      if (inferred) {
+        host = inferred;
+        if ($("noip-imap-host")) $("noip-imap-host").value = inferred;
+      }
+    }
+    return {
+      enabled:
+        overrideEnabled !== undefined
+          ? Boolean(overrideEnabled)
+          : Boolean($("noip-imap-enabled") && $("noip-imap-enabled").checked),
+      imap_host: host,
+      imap_port: Math.max(1, Number(($("noip-imap-port") && $("noip-imap-port").value) || 993)),
+      use_ssl: true,
+      email_address: emailAddr,
+      email_password: $("noip-imap-password") ? $("noip-imap-password").value.trim() : "",
+      folder: ($("noip-imap-folder") && $("noip-imap-folder").value.trim()) || "INBOX",
+      poll_interval_seconds: Math.max(
+        10,
+        Number(($("noip-imap-interval") && $("noip-imap-interval").value) || 45)
+      ),
+      keyword_filters: parseKeywordList(
+        $("noip-imap-keywords") ? $("noip-imap-keywords").value : ""
+      ),
+      default_profile: ($("noip-imap-profile") && $("noip-imap-profile").value) || null,
+      extract_images: $("noip-imap-extract-images")
+        ? $("noip-imap-extract-images").checked
+        : true,
+      ai_summarize: $("noip-imap-ai-summary")
+        ? $("noip-imap-ai-summary").checked
+        : false,
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -2806,6 +5879,9 @@
       state.agentConfig = cfg;
 
       $("ag-enabled").checked = Boolean(cfg.agent_enabled);
+      if ($("ag-suggest-runbooks")) {
+        $("ag-suggest-runbooks").checked = Boolean(cfg.agent_suggest_runbooks);
+      }
       applyAgentModeVisual(cfg.agent_mode || "auto");
       $("ag-strategy").value = cfg.agent_dispatch_strategy || "async_followup";
       $("ag-base-url").value = cfg.agent_base_url || "";
@@ -2825,9 +5901,432 @@
 
       renderAgentLogsList(results[1] || []);
       populateAgentHistoryPicker((results[2] || {}).items || []);
+      await loadRunbooks();
     } catch (err) {
       showToast("加载 AI 设置失败: " + err.message, "error");
     }
+  }
+
+  // --- Whitelisted Auto-Remediation Commands ---
+  const RUNBOOK_SCENARIO_TEMPLATES = [
+    {
+      id: "docker",
+      icon: "🐳",
+      title: "重启某个 Docker 容器",
+      sub: "服务卡死时一键重启容器",
+      action_type: "exec_argv",
+      name: "重启指定 Docker 容器",
+      desc: "当容器无响应或连接异常时重启该 Docker 容器",
+      argvLines: "docker\nrestart\n你的容器名",
+      timeout: 30,
+    },
+    {
+      id: "http",
+      icon: "🌐",
+      title: "访问某个重启网址",
+      sub: "调用内部 HTTP 接口重启服务",
+      action_type: "http_request",
+      name: "调用服务重启接口",
+      desc: "通过调用内部重启接口恢复服务正常运行",
+      method: "POST",
+      url: "http://127.0.0.1:8080/restart",
+      timeout: 30,
+    },
+    {
+      id: "cache",
+      icon: "🧹",
+      title: "清理临时缓存文件夹",
+      sub: "磁盘爆满时清理临时目录",
+      action_type: "exec_argv",
+      name: "清理临时缓存",
+      desc: "清理临时缓存目录释放磁盘空间",
+      argvLines: "python\n-c\nimport shutil; shutil.rmtree('./tmp_cache', ignore_errors=True)",
+      timeout: 60,
+    },
+    {
+      id: "script",
+      icon: "⚙️",
+      title: "运行指定重启脚本",
+      sub: "执行你提前写好的恢复脚本",
+      action_type: "exec_argv",
+      name: "运行重启脚本",
+      desc: "运行提前准备好的本地维护或重启脚本",
+      argvLines: "python\nrestart_service.py",
+      timeout: 60,
+    },
+  ];
+
+  async function loadRunbooks() {
+    try {
+      state.runbooks = (await apiFetch("/api/v1/runbooks")) || [];
+    } catch (_) {
+      state.runbooks = [];
+    }
+    renderRunbooksList();
+  }
+
+  function renderRunbooksList() {
+    const box = $("runbooks-list-container");
+    if (!box) return;
+    if (!state.runbooks.length) {
+      box.innerHTML =
+        '<div class="empty-state" style="grid-column:1/-1;">还没有添加允许执行的修复命令。点右上角「添加修复命令」，提前录入如“重启某个 Docker 容器”或“访问某个重启网址”后，就能配合 AI 或在聊天框发「修复 动作名」使用。</div>';
+      return;
+    }
+
+    box.innerHTML = state.runbooks
+      .map(function (rb) {
+        const isHttp = rb.action_type === "http_request";
+        const cmdPreview = isHttp
+          ? ((rb.http_config && rb.http_config.method) || "POST") + " " + ((rb.http_config && rb.http_config.url) || "")
+          : (rb.exec_argv || []).join(" ");
+        return (
+          '<div class="channel-card ' +
+          (rb.enabled ? "" : "disabled") +
+          '" data-rbid="' +
+          escapeHtml(rb.id) +
+          '">' +
+          "<div>" +
+          '<div class="channel-card-top">' +
+          "<div>" +
+          '<h3 class="channel-name">' +
+          '<span class="status-dot ' +
+          (rb.enabled ? "online" : "") +
+          '"></span><span>' +
+          escapeHtml(rb.name) +
+          "</span></h3>" +
+          '<div class="channel-meta">' +
+          "<code>" + escapeHtml(rb.id) + "</code>" +
+          '<span class="badge level-info">' + (isHttp ? "访问网页接口 (HTTP)" : "本机固定命令") + "</span>" +
+          (rb.require_approval ? '<span class="badge level-warning">需手机批准</span>' : '<span class="badge">免审批</span>') +
+          (rb.verify_url ? '<span class="badge level-success">执行后自动检查恢复</span>' : "") +
+          "</div></div>" +
+          '<label class="switch" title="启用或暂停这条修复命令">' +
+          '<input type="checkbox" class="rb-toggle-chk" data-id="' +
+          escapeHtml(rb.id) +
+          '" ' +
+          (rb.enabled ? "checked" : "") +
+          ' /><span class="switch-slider"></span></label></div>' +
+          (rb.description
+            ? '<div style="font-size:12px;color:var(--text-secondary);margin-top:6px;">' + escapeHtml(rb.description) + "</div>"
+            : "") +
+          '<div class="mono" style="margin-top:6px;font-size:11.5px;color:var(--text-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' +
+          escapeHtml(cmdPreview) +
+          '">' +
+          escapeHtml(cmdPreview || "(未填写命令)") +
+          "</div>" +
+          '<div class="rb-exec-out" data-id="' + escapeHtml(rb.id) + '" style="display:none;"></div>' +
+          "</div>" +
+          '<div class="channel-actions">' +
+          '<button type="button" class="btn btn-sm btn-primary rb-btn-exec" data-id="' +
+          escapeHtml(rb.id) +
+          '">手动试运行</button>' +
+          '<div style="display:flex;gap:6px;">' +
+          '<button type="button" class="btn btn-sm rb-btn-edit" data-id="' +
+          escapeHtml(rb.id) +
+          '">修改</button>' +
+          '<button type="button" class="btn btn-sm btn-icon btn-danger rb-btn-del" data-id="' +
+          escapeHtml(rb.id) +
+          '" title="删除">' +
+          SVGS.trash +
+          "</button></div></div></div>"
+        );
+      })
+      .join("");
+
+    box.querySelectorAll(".rb-toggle-chk").forEach(function (chk) {
+      chk.addEventListener("change", async function () {
+        const id = chk.getAttribute("data-id");
+        try {
+          await apiFetch("/api/v1/runbooks/" + encodeURIComponent(id), {
+            method: "PUT",
+            body: { enabled: chk.checked },
+          });
+          showToast(chk.checked ? "修复命令已启用" : "修复命令已暂停", "success");
+          await loadRunbooks();
+          await loadDashboardStats();
+        } catch (err) {
+          chk.checked = !chk.checked;
+          showToast("更新失败: " + err.message, "error");
+        }
+      });
+    });
+
+    box.querySelectorAll(".rb-btn-exec").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        const id = btn.getAttribute("data-id");
+        const rb = state.runbooks.find(function (x) { return x.id === id; });
+        if (!window.confirm("确定要手动运行修复命令「" + (rb ? rb.name : id) + "」吗？")) return;
+        const outEl = box.querySelector('.rb-exec-out[data-id="' + id + '"]');
+        btn.disabled = true;
+        btn.textContent = "运行中...";
+        try {
+          const res = await apiFetch("/api/v1/runbooks/" + encodeURIComponent(id) + "/execute", {
+            method: "POST",
+            body: {},
+          });
+          if (outEl) {
+            outEl.style.display = "block";
+            const statusText = res.success ? "运行成功" : "运行失败";
+            const metaBits = [];
+            if (res.exit_code !== null && res.exit_code !== undefined) metaBits.push("退出码 " + res.exit_code);
+            if (res.http_status !== null && res.http_status !== undefined) metaBits.push("HTTP " + res.http_status);
+            if (res.verify_status_code !== null && res.verify_status_code !== undefined) {
+              metaBits.push("恢复检查 " + res.verify_status_code + (res.verify_ok ? "✓" : "✗"));
+            }
+            if (res.duration_ms !== undefined) metaBits.push(Math.round(res.duration_ms) + "ms");
+            const logText = [res.stdout_tail, res.stderr_tail, res.error].filter(Boolean).join("\n");
+            outEl.innerHTML =
+              '<div class="inline-result-box">' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">' +
+              '<span class="badge ' + (res.success ? "level-success" : "level-error") + '">' + statusText + "</span>" +
+              '<span class="mono" style="font-size:11px;color:var(--text-tertiary);">' + escapeHtml(metaBits.join(" · ")) + "</span>" +
+              "</div>" +
+              (logText ? "<pre>" + escapeHtml(logText.slice(0, 800)) + "</pre>" : "") +
+              "</div>";
+          }
+          showToast(res.success ? "修复命令运行成功！" : "修复命令运行失败: " + (res.error || ""), res.success ? "success" : "warning");
+          await loadAgentLogs();
+        } catch (err) {
+          showToast("运行失败: " + err.message, "error");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "手动试运行";
+        }
+      });
+    });
+
+    box.querySelectorAll(".rb-btn-edit").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const rb = state.runbooks.find(function (x) { return x.id === btn.getAttribute("data-id"); });
+        if (rb) openRunbookModal(rb);
+      });
+    });
+
+    box.querySelectorAll(".rb-btn-del").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        if (!window.confirm("确定删除这条修复命令吗？")) return;
+        try {
+          await apiFetch("/api/v1/runbooks/" + encodeURIComponent(btn.getAttribute("data-id")), {
+            method: "DELETE",
+          });
+          showToast("已删除修复命令", "success");
+          await loadRunbooks();
+          await loadDashboardStats();
+        } catch (err) {
+          showToast("删除失败: " + err.message, "error");
+        }
+      });
+    });
+  }
+
+  function openRunbookModal(existingRb) {
+    const isEdit = Boolean(existingRb);
+    const actType = isEdit ? existingRb.action_type : "exec_argv";
+    const httpCfg = (isEdit && existingRb.http_config) || {};
+    const existingBodyIsKv =
+      httpCfg.json && typeof httpCfg.json === "object" && !Array.isArray(httpCfg.json);
+    const existingRawBody = existingBodyIsKv
+      ? ""
+      : httpCfg.json
+      ? JSON.stringify(httpCfg.json)
+      : httpCfg.body
+      ? String(httpCfg.body)
+      : "";
+
+    const templatesHtml = !isEdit
+      ? '<div class="form-group">' +
+        '<label class="form-label">点一个常见修复场景，一键填好模板：</label>' +
+        '<div class="scenario-templates-grid" id="rb-scenario-templates">' +
+        RUNBOOK_SCENARIO_TEMPLATES.map(function (tpl) {
+          return (
+            '<button type="button" class="scenario-tpl-btn" data-rbtpl="' + escapeHtml(tpl.id) + '">' +
+            '<span class="scenario-tpl-icon">' + tpl.icon + "</span>" +
+            '<span class="scenario-tpl-title">' + escapeHtml(tpl.title) + "</span>" +
+            '<span class="scenario-tpl-sub">' + escapeHtml(tpl.sub) + "</span>" +
+            "</button>"
+          );
+        }).join("") +
+        "</div></div>"
+      : "";
+
+    openModal(
+      isEdit ? "修改修复命令 · " + existingRb.name : "添加出问题时允许执行的修复命令",
+      templatesHtml +
+        '<div class="guide-callout">' +
+        "只允许执行你提前填好的固定命令，AI 绝不能自己乱敲命令。也可以设置访问某个内部重启网址。保存后默认关闭，按需打开开关即可。" +
+        "</div>" +
+        '<div class="form-grid">' +
+        '<div class="form-group"><label class="form-label">修复动作名称 <span class="tag-required">必填</span></label>' +
+        '<input type="text" class="input" id="modal-rb-name" value="' + escapeHtml(isEdit ? existingRb.name : "") + '" placeholder="例如：重启指定 Docker 容器" /></div>' +
+        '<div class="form-group"><label class="form-label">怎么执行修复？</label>' +
+        '<select class="select" id="modal-rb-type">' +
+        '<option value="exec_argv" ' + (actType === "exec_argv" ? "selected" : "") + ">运行本机程序或命令</option>" +
+        '<option value="http_request" ' + (actType === "http_request" ? "selected" : "") + ">访问一个网页接口 (HTTP)</option>" +
+        "</select></div></div>" +
+        '<div class="form-group"><label class="form-label">什么情况下用它？（写给 AI 看，方便出报错时推荐给你）</label>' +
+        '<input type="text" class="input" id="modal-rb-desc" value="' + escapeHtml(isEdit ? existingRb.description : "") + '" placeholder="例如：当缓存服务连接超时或卡死时重启容器" /></div>' +
+        '<div id="modal-rb-exec-panel" style="display:' + (actType === "exec_argv" ? "block" : "none") + ';">' +
+        '<div class="form-group"><label class="form-label">要执行的程序和参数（每行填一个词，不用加引号） <span class="tag-required">必填</span></label>' +
+        '<textarea class="textarea mono" rows="3" id="modal-rb-argv" placeholder="例如每行一个词：\ndocker\nrestart\n你的容器名">' +
+        escapeHtml(isEdit ? (existingRb.exec_argv || []).join("\n") : "") +
+        "</textarea></div>" +
+        '<div class="form-group"><label class="form-label">在哪个文件夹下运行（可不填）</label>' +
+        '<input type="text" class="input mono" id="modal-rb-cwd" value="' + escapeHtml(isEdit && existingRb.working_dir ? existingRb.working_dir : "") + '" placeholder="留空则默认在当前文件夹运行" /></div></div>' +
+        '<div id="modal-rb-http-panel" style="display:' + (actType === "http_request" ? "block" : "none") + ';">' +
+        '<div class="form-grid">' +
+        '<div class="form-group"><label class="form-label">请求方式</label>' +
+        '<select class="select" id="modal-rb-http-method">' +
+        ["POST", "GET", "PUT", "DELETE"]
+          .map(function (m) {
+            return '<option value="' + m + '" ' + ((httpCfg.method || "POST").toUpperCase() === m ? "selected" : "") + ">" + m + "</option>";
+          })
+          .join("") +
+        "</select></div>" +
+        '<div class="form-group"><label class="form-label">要访问的网址 <span class="tag-required">必填</span></label>' +
+        '<input type="url" class="input mono" id="modal-rb-http-url" value="' + escapeHtml(httpCfg.url || "") + '" placeholder="http://127.0.0.1:8080/restart" /></div></div>' +
+        '<div class="form-group"><label class="form-label">附带参数（选填，点“添加一行”逐条填写）</label>' +
+        '<div id="modal-rb-http-body-kv"></div></div>' +
+        '<div class="form-group"><label class="form-label">自定义请求头（选填，如鉴权令牌）</label>' +
+        '<div id="modal-rb-http-headers-kv"></div></div>' +
+        '<details class="advanced-fold" style="margin-bottom:12px;"' + (existingRawBody ? " open" : "") + ">" +
+        "<summary><span>高级：自定义原始请求文本（一般不用填）</span>" + SVGS.chevronDown + "</summary>" +
+        '<div class="advanced-fold-body">' +
+        '<textarea class="textarea mono" rows="2" id="modal-rb-http-raw-body" placeholder="只有对方接口要求纯文本或特殊格式时才填这里">' +
+        escapeHtml(existingRawBody) +
+        "</textarea></div></details></div>" +
+        '<div class="form-grid">' +
+        '<div class="form-group"><label class="form-label">最多等多久算超时（秒）</label>' +
+        '<input type="number" min="1" max="600" class="input mono" id="modal-rb-timeout" value="' + escapeHtml(String(isEdit ? existingRb.timeout_seconds : 30)) + '" /></div>' +
+        '<div class="form-group"><label class="form-label">执行完检查哪个网址确认恢复？ <span class="tag-optional">选填</span></label>' +
+        '<input type="url" class="input mono" id="modal-rb-verify-url" value="' + escapeHtml(isEdit && existingRb.verify_url ? existingRb.verify_url : "") + '" placeholder="http://127.0.0.1:8080/health" /></div></div>' +
+        '<div class="form-group"><div class="switch-row"><span>AI 推荐后必须经你手机点头【批准】才运行（强烈推荐）</span>' +
+        '<label class="switch"><input type="checkbox" id="modal-rb-req-apr" ' + (!isEdit || existingRb.require_approval ? "checked" : "") + ' /><span class="switch-slider"></span></label></div></div>' +
+        '<div class="switch-row"><span>启用这条修复命令（默认关闭，按需开启）</span>' +
+        '<label class="switch"><input type="checkbox" id="modal-rb-enabled" ' + (isEdit && existingRb.enabled ? "checked" : "") + ' /><span class="switch-slider"></span></label></div>',
+      '<button type="button" class="btn" id="btn-rb-cancel">取消</button>' +
+        '<button type="button" class="btn btn-primary" id="btn-rb-save">保存修复命令</button>'
+    );
+
+    renderKvEditor(
+      $("modal-rb-http-body-kv"),
+      existingBodyIsKv ? httpCfg.json : {},
+      "参数名（如 service）",
+      "参数值（如 redis）"
+    );
+    renderKvEditor(
+      $("modal-rb-http-headers-kv"),
+      httpCfg.headers || {},
+      "请求头名称（如 Authorization）",
+      "内容（如 Bearer xxx）"
+    );
+
+    if (!isEdit && $("rb-scenario-templates")) {
+      $("rb-scenario-templates").querySelectorAll(".scenario-tpl-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const tplId = btn.getAttribute("data-rbtpl");
+          const tpl = RUNBOOK_SCENARIO_TEMPLATES.find(function (t) { return t.id === tplId; });
+          if (!tpl) return;
+          $("rb-scenario-templates").querySelectorAll(".scenario-tpl-btn").forEach(function (b) {
+            b.classList.toggle("active", b === btn);
+          });
+          $("modal-rb-name").value = tpl.name;
+          $("modal-rb-desc").value = tpl.desc || "";
+          $("modal-rb-type").value = tpl.action_type;
+          $("modal-rb-timeout").value = String(tpl.timeout || 30);
+          const isHttp = tpl.action_type === "http_request";
+          $("modal-rb-exec-panel").style.display = isHttp ? "none" : "block";
+          $("modal-rb-http-panel").style.display = isHttp ? "block" : "none";
+          if (isHttp) {
+            $("modal-rb-http-method").value = tpl.method || "POST";
+            $("modal-rb-http-url").value = tpl.url || "";
+          } else {
+            $("modal-rb-argv").value = tpl.argvLines || "";
+          }
+          showToast("已套用「" + tpl.title + "」模板，按需改一下名称或网址即可保存", "info");
+        });
+      });
+    }
+
+    $("modal-rb-type").addEventListener("change", function (ev) {
+      const isHttp = ev.target.value === "http_request";
+      $("modal-rb-exec-panel").style.display = isHttp ? "none" : "block";
+      $("modal-rb-http-panel").style.display = isHttp ? "block" : "none";
+    });
+
+    $("btn-rb-cancel").addEventListener("click", closeModal);
+    $("btn-rb-save").addEventListener("click", async function () {
+      const name = $("modal-rb-name").value.trim();
+      const actionType = $("modal-rb-type").value;
+      if (!name) {
+        showToast("请先填写修复动作名称", "warning");
+        return;
+      }
+      const payload = {
+        name: name,
+        description: $("modal-rb-desc").value.trim(),
+        enabled: $("modal-rb-enabled").checked,
+        action_type: actionType,
+        exec_argv: [],
+        http_config: {},
+        working_dir: $("modal-rb-cwd").value.trim() || null,
+        timeout_seconds: Math.max(1, Number($("modal-rb-timeout").value || 30)),
+        require_approval: $("modal-rb-req-apr").checked,
+        verify_url: $("modal-rb-verify-url").value.trim() || null,
+        verify_delay_seconds: isEdit ? Number(existingRb.verify_delay_seconds || 3) : 3,
+      };
+      if (actionType === "exec_argv") {
+        const rawText = $("modal-rb-argv").value.trim();
+        const lines = rawText
+          .split(/\r?\n/)
+          .map(function (l) { return l.trim(); })
+          .filter(Boolean);
+        payload.exec_argv = lines.length > 1 ? lines : splitArgsSafe(rawText);
+        if (!payload.exec_argv.length) {
+          showToast("请填写要执行的程序和参数", "warning");
+          return;
+        }
+      } else {
+        const url = $("modal-rb-http-url").value.trim();
+        if (!url) {
+          showToast("请填写要访问的网址", "warning");
+          return;
+        }
+        payload.http_config = { method: $("modal-rb-http-method").value || "POST", url: url };
+        const hdrs = collectKvEditor($("modal-rb-http-headers-kv"));
+        if (Object.keys(hdrs).length) {
+          payload.http_config.headers = hdrs;
+        }
+        const bodyKv = collectKvEditor($("modal-rb-http-body-kv"));
+        const rawBody = ($("modal-rb-http-raw-body") ? $("modal-rb-http-raw-body").value : "").trim();
+        if (Object.keys(bodyKv).length) {
+          payload.http_config.json = bodyKv;
+        } else if (rawBody) {
+          try {
+            payload.http_config.json = JSON.parse(rawBody);
+          } catch (_) {
+            payload.http_config.body = rawBody;
+          }
+        }
+      }
+      try {
+        if (isEdit) {
+          await apiFetch("/api/v1/runbooks/" + encodeURIComponent(existingRb.id), {
+            method: "PUT",
+            body: payload,
+          });
+          showToast("修复命令已更新", "success");
+        } else {
+          await apiFetch("/api/v1/runbooks", { method: "POST", body: payload });
+          showToast("修复命令已添加", "success");
+        }
+        closeModal();
+        await loadRunbooks();
+        await loadDashboardStats();
+      } catch (err) {
+        showToast("保存失败: " + err.message, "error");
+      }
+    });
   }
 
   async function loadAgentLogs() {
@@ -2867,19 +6366,28 @@
     }
     box.innerHTML = logs
       .map(function (lg) {
+        const ev = String(lg.event_type || "");
         const cls =
-          lg.event_type === "agent.completed"
+          ev === "agent.completed" ||
+          ev === "runbook.executed" ||
+          ev === "runbook.approved" ||
+          ev === "mcp_guard.approved"
             ? "level-success"
-            : lg.event_type === "agent.failed"
+            : ev === "agent.failed" ||
+              ev === "runbook.rejected" ||
+              ev === "mcp_guard.denied"
             ? "level-error"
+            : ev === "mcp_guard.blocked" || ev === "runbook.suggested"
+            ? "level-warning"
             : "level-info";
+        const label = formatAgentEventLabel(ev);
         return (
           '<div class="event-item">' +
           '<div class="event-main">' +
           '<div class="event-title-row"><span class="badge ' +
           cls +
           '">' +
-          escapeHtml(lg.event_type) +
+          escapeHtml(label) +
           "</span></div>" +
           '<div class="event-summary">' +
           escapeHtml(lg.summary) +
@@ -2893,7 +6401,7 @@
   }
 
   // -------------------------------------------------------------------------
-  // 6. Connect Coding AI (MCP) & Mobile Approvals
+  // 6. Connect Coding AI (MCP), Human Input Approvals & MCP Security Guard Proxy
   // -------------------------------------------------------------------------
   async function loadMcpAndApprovals() {
     renderMcpToolsCards();
@@ -2905,16 +6413,427 @@
           "/api/v1/approvals" +
             (state.approvalStatusFilter ? "?status=" + encodeURIComponent(state.approvalStatusFilter) : "")
         ),
-        apiFetch("/api/v1/remote-bridge/status"),
+        loadBridgesWorkspace().catch(function () { return null; }),
+        loadMcpUpstreams().catch(function () { return null; }),
       ]);
       state.mcpSnippets = results[0];
-      state.remoteBridge = results[2];
       renderMcpSnippetCode();
       renderApprovalsList(results[1] || []);
-      renderRemoteBridgeStatus();
     } catch (err) {
       showToast("加载配置失败: " + err.message, "error");
     }
+  }
+
+  const MCP_GUARD_TEMPLATES = [
+    {
+      id: "db",
+      icon: "🗄️",
+      title: "保护数据库（删表/清空前先问我）",
+      sub: "查询自动放行，删改数据先发手机确认",
+      name: "数据库安全锁",
+      transport: "stdio",
+      command: "npx",
+      args: "-y @modelcontextprotocol/server-postgres",
+      rules: [
+        {
+          name: "放行只读查询",
+          tool_pattern: "*select*,*query*,*describe*,*list*,*show*,*read*",
+          arg_regex: "",
+          action: "allow",
+        },
+        {
+          name: "删表或修改数据前先问我",
+          tool_pattern: "*drop*,*delete*,*truncate*,*alter*,*update*,*execute*",
+          arg_regex: "(?i)\\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE)\\b",
+          action: "require_approval",
+        },
+      ],
+    },
+    {
+      id: "files",
+      icon: "📁",
+      title: "保护电脑文件（删改重要文件先问我）",
+      sub: "读文件直接放行，删改移动前问我",
+      name: "文件操作安全锁",
+      transport: "stdio",
+      command: "npx",
+      args: "-y @modelcontextprotocol/server-filesystem",
+      rules: [
+        {
+          name: "放行读取与搜索",
+          tool_pattern: "*read*,*list*,*search*,*stat*,*get*",
+          arg_regex: "",
+          action: "allow",
+        },
+        {
+          name: "删改或移动文件前先问我",
+          tool_pattern: "*delete*,*remove*,*unlink*,*write*,*move*,*rename*,*edit*",
+          arg_regex: "",
+          action: "require_approval",
+        },
+      ],
+    },
+    {
+      id: "shell",
+      icon: "💻",
+      title: "保护命令行（执行危险命令先问我）",
+      sub: "AI 运行终端命令前先发手机确认",
+      name: "命令行安全锁",
+      transport: "stdio",
+      command: "uvx",
+      args: "mcp-server-shell",
+      rules: [
+        {
+          name: "执行命令前先发手机问我",
+          tool_pattern: "*run*,*exec*,*shell*,*bash*,*command*,*terminal*",
+          arg_regex: "",
+          action: "require_approval",
+        },
+      ],
+    },
+  ];
+
+  async function loadMcpUpstreams() {
+    try {
+      state.mcpUpstreams = (await apiFetch("/api/v1/mcp-guard/upstreams")) || [];
+    } catch (_) {
+      state.mcpUpstreams = [];
+    }
+    renderMcpUpstreamsList();
+  }
+
+  function renderMcpUpstreamsList() {
+    const box = $("mcp-upstreams-list-container");
+    if (!box) return;
+    if (!state.mcpUpstreams.length) {
+      box.innerHTML =
+        '<div class="empty-state" style="grid-column:1/-1;">还没有添加要管住的 AI 插件。点右上角「添加一个要管住的 AI 插件 (MCP)」，给数据库、电脑文件、命令行插件加上安全锁，危险操作前先发手机问你！</div>';
+      return;
+    }
+
+    const origin = window.location.origin;
+    box.innerHTML = state.mcpUpstreams
+      .map(function (up) {
+        const proxyUrl = up.proxy_url || origin + "/mcp/proxy/" + encodeURIComponent(up.id);
+        const localProxyCmd = "python -m omnipush mcp-proxy --upstream " + up.id;
+        const isHttp = up.transport === "http";
+        const targetText = isHttp
+          ? up.http_url || "(未填插件网络地址)"
+          : [up.command || ""].concat(up.args || []).join(" ");
+        const rulesPreview = (up.rules || [])
+          .slice(0, 3)
+          .map(function (r) {
+            const cls =
+              r.action === "deny" ? "level-error" : r.action === "allow" ? "level-success" : "level-warning";
+            return '<span class="badge ' + cls + '">' + escapeHtml(r.name || r.tool_pattern || r.action) + "</span>";
+          })
+          .join(" ");
+
+        return (
+          '<div class="channel-card ' +
+          (up.enabled ? "" : "disabled") +
+          '">' +
+          "<div>" +
+          '<div class="channel-card-top">' +
+          "<div>" +
+          '<h3 class="channel-name">' +
+          '<span class="status-dot ' +
+          (up.enabled ? "online" : "") +
+          '"></span><span>' +
+          escapeHtml(up.name) +
+          "</span></h3>" +
+          '<div class="channel-meta">' +
+          '<span class="badge level-info">' + (isHttp ? "远程网络接口" : "本机运行") + "</span>" +
+          "<code>" + escapeHtml(up.id) + "</code>" +
+          '<span class="badge">规则 ' + (up.rules || []).length + " 条</span>" +
+          "</div></div>" +
+          '<label class="switch" title="启用或暂停这道安全锁">' +
+          '<input type="checkbox" class="mcpup-toggle-chk" data-id="' +
+          escapeHtml(up.id) +
+          '" ' +
+          (up.enabled ? "checked" : "") +
+          ' /><span class="switch-slider"></span></label></div>' +
+          '<div class="mono" style="margin-top:8px;font-size:11.5px;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' +
+          escapeHtml(targetText) +
+          '">受管插件：' +
+          escapeHtml(targetText) +
+          "</div>" +
+          (rulesPreview ? '<div style="margin-top:6px;display:flex;gap:5px;flex-wrap:wrap;">' + rulesPreview + "</div>" : "") +
+          '<div class="input-with-btn" style="margin-top:8px;">' +
+          '<input type="text" class="input mono" value="' + escapeHtml(proxyUrl) + '" readonly style="font-size:11px;height:28px;" />' +
+          '<button type="button" class="btn btn-sm mcpup-copy-url" data-val="' + escapeHtml(proxyUrl) + '">复制网络代理地址</button></div>' +
+          "</div>" +
+          '<div class="channel-actions">' +
+          '<button type="button" class="btn btn-sm mcpup-copy-cli" data-val="' + escapeHtml(localProxyCmd) + '">复制本机接入命令</button>' +
+          '<div style="display:flex;gap:6px;">' +
+          '<button type="button" class="btn btn-sm mcpup-btn-edit" data-id="' + escapeHtml(up.id) + '">修改</button>' +
+          '<button type="button" class="btn btn-sm btn-icon btn-danger mcpup-btn-del" data-id="' + escapeHtml(up.id) + '" title="删除">' +
+          SVGS.trash +
+          "</button></div></div></div>"
+        );
+      })
+      .join("");
+
+    box.querySelectorAll(".mcpup-toggle-chk").forEach(function (chk) {
+      chk.addEventListener("change", async function () {
+        const id = chk.getAttribute("data-id");
+        try {
+          await apiFetch("/api/v1/mcp-guard/upstreams/" + encodeURIComponent(id), {
+            method: "PUT",
+            body: { enabled: chk.checked },
+          });
+          showToast(chk.checked ? "安全锁已开启" : "安全锁已暂停", "success");
+          await loadMcpUpstreams();
+          await loadDashboardStats();
+        } catch (err) {
+          chk.checked = !chk.checked;
+          showToast("更新失败: " + err.message, "error");
+        }
+      });
+    });
+
+    box.querySelectorAll(".mcpup-copy-url").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        copyText(btn.getAttribute("data-val"), "网络代理地址");
+      });
+    });
+
+    box.querySelectorAll(".mcpup-copy-cli").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        copyText(btn.getAttribute("data-val"), "本机接入命令");
+      });
+    });
+
+    box.querySelectorAll(".mcpup-btn-edit").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const up = state.mcpUpstreams.find(function (x) { return x.id === btn.getAttribute("data-id"); });
+        if (up) openMcpUpstreamModal(up);
+      });
+    });
+
+    box.querySelectorAll(".mcpup-btn-del").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        if (!window.confirm("确定删除这道 AI 插件安全锁吗？")) return;
+        try {
+          await apiFetch("/api/v1/mcp-guard/upstreams/" + encodeURIComponent(btn.getAttribute("data-id")), {
+            method: "DELETE",
+          });
+          showToast("已删除安全锁配置", "success");
+          await loadMcpUpstreams();
+          await loadDashboardStats();
+        } catch (err) {
+          showToast("删除失败: " + err.message, "error");
+        }
+      });
+    });
+  }
+
+  function openMcpUpstreamModal(existingUp) {
+    const isEdit = Boolean(existingUp);
+    const trans = isEdit ? existingUp.transport : "stdio";
+    const initRules =
+      isEdit && existingUp.rules && existingUp.rules.length
+        ? existingUp.rules
+        : [
+            {
+              name: "拦截危险删除与执行操作",
+              tool_pattern: "*delete*,*drop*,*remove*,*exec*,*truncate*,*destroy*",
+              arg_regex: "(?i)\\b(DROP|DELETE|TRUNCATE|rm\\s+-rf)\\b",
+              action: "require_approval",
+            },
+          ];
+
+    const profOpts =
+      '<option value="">默认通知方式</option>' +
+      (state.profiles || [])
+        .map(function (p) {
+          const sel = isEdit && existingUp.approval_profile === p.name ? "selected" : "";
+          return '<option value="' + escapeHtml(p.name) + '" ' + sel + ">" + escapeHtml(p.name) + "</option>";
+        })
+        .join("");
+
+    function buildRuleRowHtml(r) {
+      return (
+        '<div class="guard-rule-row">' +
+        '<input type="text" class="input gr-name" placeholder="规则名称" value="' + escapeHtml(r.name || "") + '" style="height:31px;font-size:12px;" />' +
+        '<input type="text" class="input mono gr-pat" placeholder="工具名（如 *delete*）" value="' + escapeHtml(r.tool_pattern || "") + '" style="height:31px;font-size:11.5px;" />' +
+        '<input type="text" class="input mono gr-regex" placeholder="触发词（选填，高级）" value="' + escapeHtml(r.arg_regex || "") + '" style="height:31px;font-size:11.5px;" />' +
+        '<select class="select gr-act" style="height:31px;font-size:12px;">' +
+        '<option value="require_approval" ' + (r.action === "require_approval" ? "selected" : "") + ">先发手机问我</option>" +
+        '<option value="allow" ' + (r.action === "allow" ? "selected" : "") + ">直接放行</option>" +
+        '<option value="deny" ' + (r.action === "deny" ? "selected" : "") + ">直接禁止</option>" +
+        "</select>" +
+        '<button type="button" class="btn btn-sm btn-icon btn-danger gr-rm" title="移除规则">' + SVGS.close + "</button>" +
+        "</div>"
+      );
+    }
+
+    const templatesHtml = !isEdit
+      ? '<div class="form-group">' +
+        '<label class="form-label">点一个常见保护场景，一键填好拦截规则：</label>' +
+        '<div class="scenario-templates-grid" id="up-scenario-templates">' +
+        MCP_GUARD_TEMPLATES.map(function (tpl) {
+          return (
+            '<button type="button" class="scenario-tpl-btn" data-uptpl="' + escapeHtml(tpl.id) + '">' +
+            '<span class="scenario-tpl-icon">' + tpl.icon + "</span>" +
+            '<span class="scenario-tpl-title">' + escapeHtml(tpl.title) + "</span>" +
+            '<span class="scenario-tpl-sub">' + escapeHtml(tpl.sub) + "</span>" +
+            "</button>"
+          );
+        }).join("") +
+        "</div></div>"
+      : "";
+
+    openModal(
+      isEdit ? "修改 AI 安全锁 · " + existingUp.name : "添加一个要管住的 AI 插件 (MCP)",
+      templatesHtml +
+        '<div class="form-grid">' +
+        '<div class="form-group"><label class="form-label">给这道安全锁起个名字 <span class="tag-required">必填</span></label>' +
+        '<input type="text" class="input" id="modal-up-name" value="' + escapeHtml(isEdit ? existingUp.name : "") + '" placeholder="例如：数据库安全锁 / 文件操作安全锁" /></div>' +
+        '<div class="form-group"><label class="form-label">这个插件是怎么运行的？</label>' +
+        '<select class="select" id="modal-up-transport">' +
+        '<option value="stdio" ' + (trans === "stdio" ? "selected" : "") + ">在这台电脑本地运行</option>" +
+        '<option value="http" ' + (trans === "http" ? "selected" : "") + ">远程网络接口 (HTTP / SSE)</option>" +
+        "</select></div></div>" +
+        '<div id="modal-up-stdio-panel" style="display:' + (trans === "stdio" ? "block" : "none") + ';">' +
+        '<div class="form-grid">' +
+        '<div class="form-group"><label class="form-label">启动程序 <span class="tag-required">必填</span></label>' +
+        '<input type="text" class="input mono" id="modal-up-cmd" value="' + escapeHtml(isEdit ? existingUp.command : "") + '" placeholder="例如 npx 或 uvx 或 python" /></div>' +
+        '<div class="form-group"><label class="form-label">启动参数（空格分隔）</label>' +
+        '<input type="text" class="input mono" id="modal-up-args" value="' + escapeHtml(isEdit ? (existingUp.args || []).join(" ") : "") + '" placeholder="-y @modelcontextprotocol/server-postgres" /></div></div>' +
+        '<div class="form-group"><label class="form-label">环境变量（选填，点“添加一行”逐条填写，不用写大括号）</label>' +
+        '<div id="modal-up-env-kv"></div></div></div>' +
+        '<div id="modal-up-http-panel" style="display:' + (trans === "http" ? "block" : "none") + ';">' +
+        '<div class="form-group"><label class="form-label">插件网络地址 <span class="tag-required">必填</span></label>' +
+        '<input type="url" class="input mono" id="modal-up-http-url" value="' + escapeHtml(isEdit ? existingUp.http_url : "") + '" placeholder="http://127.0.0.1:9100/mcp" /></div>' +
+        '<div class="form-group"><label class="form-label">自定义请求头（选填，点“添加一行”逐条填写）</label>' +
+        '<div id="modal-up-headers-kv"></div></div></div>' +
+        '<div class="form-group">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">' +
+        '<label class="form-label" style="margin:0;">哪些操作需要拦住？（从上到下依次判断，没命中的默认放行）</label>' +
+        '<button type="button" class="btn btn-sm" id="btn-up-add-rule">+ 添加规则</button></div>' +
+        '<div class="guard-rule-row" style="margin-bottom:4px;font-size:11px;color:var(--text-tertiary);font-weight:560;">' +
+        "<span>规则名称</span><span>哪些操作受管（工具名）</span><span>触发词（选填，高级）</span><span>处理方式</span><span></span></div>" +
+        '<div id="modal-up-rules-box">' + initRules.map(buildRuleRowHtml).join("") + "</div></div>" +
+        '<div class="form-grid">' +
+        '<div class="form-group"><label class="form-label">手机确认最多等多久（秒）</label>' +
+        '<input type="number" min="10" class="input mono" id="modal-up-timeout" value="' + escapeHtml(String(isEdit ? existingUp.approval_timeout_seconds : 300)) + '" /></div>' +
+        '<div class="form-group"><label class="form-label">把询问消息发给哪个分组</label>' +
+        '<select class="select" id="modal-up-profile">' + profOpts + "</select></div></div>" +
+        '<div class="switch-row"><span>启用这道安全锁（默认关闭，按需开启）</span>' +
+        '<label class="switch"><input type="checkbox" id="modal-up-enabled" ' + (isEdit && existingUp.enabled ? "checked" : "") + ' /><span class="switch-slider"></span></label></div>',
+      '<button type="button" class="btn" id="btn-up-cancel">取消</button>' +
+        '<button type="button" class="btn btn-primary" id="btn-up-save">保存安全锁</button>'
+    );
+
+    renderKvEditor(
+      $("modal-up-env-kv"),
+      isEdit && existingUp.env ? existingUp.env : {},
+      "变量名（如 DATABASE_URL）",
+      "变量值"
+    );
+    renderKvEditor(
+      $("modal-up-headers-kv"),
+      isEdit && existingUp.http_headers ? existingUp.http_headers : {},
+      "请求头名称（如 Authorization）",
+      "内容（如 Bearer xxx）"
+    );
+
+    function bindRuleRemoveBtns() {
+      $("modal-up-rules-box").querySelectorAll(".gr-rm").forEach(function (btn) {
+        btn.onclick = function () { btn.parentElement.remove(); };
+      });
+    }
+    bindRuleRemoveBtns();
+
+    if (!isEdit && $("up-scenario-templates")) {
+      $("up-scenario-templates").querySelectorAll(".scenario-tpl-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const tplId = btn.getAttribute("data-uptpl");
+          const tpl = MCP_GUARD_TEMPLATES.find(function (t) { return t.id === tplId; });
+          if (!tpl) return;
+          $("up-scenario-templates").querySelectorAll(".scenario-tpl-btn").forEach(function (b) {
+            b.classList.toggle("active", b === btn);
+          });
+          $("modal-up-name").value = tpl.name;
+          $("modal-up-transport").value = tpl.transport || "stdio";
+          const isHttp = (tpl.transport || "stdio") === "http";
+          $("modal-up-stdio-panel").style.display = isHttp ? "none" : "block";
+          $("modal-up-http-panel").style.display = isHttp ? "block" : "none";
+          $("modal-up-cmd").value = tpl.command || "";
+          $("modal-up-args").value = tpl.args || "";
+          $("modal-up-rules-box").innerHTML = (tpl.rules || []).map(buildRuleRowHtml).join("");
+          bindRuleRemoveBtns();
+          showToast("已套用「" + tpl.title + "」保护规则", "info");
+        });
+      });
+    }
+
+    $("btn-up-add-rule").addEventListener("click", function () {
+      const div = document.createElement("div");
+      div.innerHTML = buildRuleRowHtml({ name: "新拦截规则", tool_pattern: "*write*,*exec*", arg_regex: "", action: "require_approval" });
+      $("modal-up-rules-box").appendChild(div.firstElementChild);
+      bindRuleRemoveBtns();
+    });
+
+    $("modal-up-transport").addEventListener("change", function (ev) {
+      const isHttp = ev.target.value === "http";
+      $("modal-up-stdio-panel").style.display = isHttp ? "none" : "block";
+      $("modal-up-http-panel").style.display = isHttp ? "block" : "none";
+    });
+
+    $("btn-up-cancel").addEventListener("click", closeModal);
+    $("btn-up-save").addEventListener("click", async function () {
+      const name = $("modal-up-name").value.trim();
+      const transport = $("modal-up-transport").value;
+      if (!name) {
+        showToast("请先给这道安全锁起个名字", "warning");
+        return;
+      }
+      const envObj = collectKvEditor($("modal-up-env-kv"));
+      const hdrsObj = collectKvEditor($("modal-up-headers-kv"));
+      const rules = [];
+      $("modal-up-rules-box").querySelectorAll(".guard-rule-row").forEach(function (row) {
+        const rName = row.querySelector(".gr-name").value.trim() || "拦截规则";
+        const rPat = row.querySelector(".gr-pat").value.trim();
+        const rReg = row.querySelector(".gr-regex").value.trim();
+        const rAct = row.querySelector(".gr-act").value || "require_approval";
+        if (rPat || rReg) {
+          rules.push({ name: rName, tool_pattern: rPat, arg_regex: rReg, action: rAct });
+        }
+      });
+
+      const payload = {
+        name: name,
+        enabled: $("modal-up-enabled").checked,
+        transport: transport,
+        command: $("modal-up-cmd").value.trim(),
+        args: splitArgsSafe($("modal-up-args").value),
+        env: envObj,
+        http_url: $("modal-up-http-url").value.trim(),
+        http_headers: hdrsObj,
+        rules: rules,
+        approval_timeout_seconds: Math.max(10, Number($("modal-up-timeout").value || 300)),
+        approval_profile: $("modal-up-profile").value || null,
+      };
+      try {
+        if (isEdit) {
+          await apiFetch("/api/v1/mcp-guard/upstreams/" + encodeURIComponent(existingUp.id), {
+            method: "PUT",
+            body: payload,
+          });
+          showToast("安全锁已更新", "success");
+        } else {
+          await apiFetch("/api/v1/mcp-guard/upstreams", { method: "POST", body: payload });
+          showToast("安全锁已创建！可复制下方网络地址或本机接入命令填进 AI 工具", "success");
+        }
+        closeModal();
+        await loadMcpUpstreams();
+        await loadDashboardStats();
+      } catch (err) {
+        showToast("保存失败: " + err.message, "error");
+      }
+    });
   }
 
   function updateMcpPasteGuide() {
@@ -2941,9 +6860,9 @@
       return (
         '<div class="event-item" style="padding:9px 12px;">' +
         '<div class="event-main">' +
-        '<div class="event-title-row"><code>' +
-        escapeHtml(t.name) +
-        '</code><span class="badge">' +
+        '<div class="event-title-row"><strong>' +
+        escapeHtml(t.title) +
+        '</strong><span class="badge">' +
         escapeHtml(t.badge) +
         "</span></div>" +
         '<div class="event-summary">' +
@@ -2977,7 +6896,7 @@
     const box = $("approvals-list-container");
     if (!records.length) {
       box.innerHTML =
-        '<div class="empty-state">目前没有待你确认的请求。想看看手机点按钮确认是什么样子，可以点右上角「发一条模拟审批试试」！</div>';
+        '<div class="empty-state">目前没有待你确认的请求。想看看手机点按钮确认或验证码表单回填是什么样子，可以点右上角「发一条模拟审批试试」！</div>';
       return;
     }
 
@@ -2991,19 +6910,112 @@
     box.innerHTML = records
       .map(function (rec) {
         const isPending = rec.status === "pending";
+        const attachTokens = rec.attachment_tokens || [];
+        const attachHtml = attachTokens.length
+          ? '<div class="approval-attachments">' +
+            attachTokens
+              .map(function (tok) {
+                const imgUrl = "/media/" + encodeURIComponent(tok);
+                return (
+                  '<a href="' + imgUrl + '" target="_blank" rel="noopener" title="点击查看大图">' +
+                  '<img class="approval-attach-img" src="' + imgUrl + '" alt="审批附件图" /></a>'
+                );
+              })
+              .join("") +
+            "</div>"
+          : "";
+
+        const inputFields = rec.input_fields || [];
+        const inputFormHtml =
+          isPending && inputFields.length
+            ? '<div class="approval-input-form" data-apr-form="' +
+              escapeHtml(rec.id) +
+              '">' +
+              '<div style="font-size:11.5px;font-weight:600;color:var(--brand);">需要你填写并回传给 AI 的信息</div>' +
+              inputFields
+                .map(function (f) {
+                  const fType = f.field_type || "text";
+                  const reqMark = f.required ? '<span class="tag-required">必填</span>' : '<span class="tag-optional">选填</span>';
+                  let ctrl = "";
+                  if (fType === "select" && Array.isArray(f.options) && f.options.length) {
+                    ctrl =
+                      '<select class="select apr-field-inp" data-key="' +
+                      escapeHtml(f.key) +
+                      '" data-required="' +
+                      (f.required ? "1" : "0") +
+                      '">' +
+                      f.options
+                        .map(function (o) {
+                          return '<option value="' + escapeHtml(o) + '">' + escapeHtml(o) + "</option>";
+                        })
+                        .join("") +
+                      "</select>";
+                  } else {
+                    const inpType = fType === "password" ? "password" : fType === "number" ? "number" : "text";
+                    ctrl =
+                      '<input type="' +
+                      inpType +
+                      '" class="input apr-field-inp" data-key="' +
+                      escapeHtml(f.key) +
+                      '" data-required="' +
+                      (f.required ? "1" : "0") +
+                      '" placeholder="' +
+                      escapeHtml(f.placeholder || "") +
+                      '" />';
+                  }
+                  return (
+                    '<div class="form-group" style="margin-bottom:4px;">' +
+                    '<label class="form-label"><span>' +
+                    escapeHtml(f.label || f.key) +
+                    reqMark +
+                    "</span></label>" +
+                    ctrl +
+                    "</div>"
+                  );
+                })
+                .join("") +
+              "</div>"
+            : "";
+
+        const submittedValues = rec.input_values || {};
+        const submittedKeys = Object.keys(submittedValues);
+        const submittedHtml =
+          !isPending && submittedKeys.length
+            ? '<div style="margin-top:6px;font-size:12px;color:var(--text-secondary);">回填内容：' +
+              submittedKeys
+                .map(function (k) {
+                  return "<code>" + escapeHtml(k) + "=" + escapeHtml(submittedValues[k]) + "</code>";
+                })
+                .join(" ") +
+              "</div>"
+            : "";
+
         const actionHtml = isPending
           ? '<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:8px;">' +
+            inputFormHtml +
             '<input type="text" class="input apr-comment-input" data-id="' +
             escapeHtml(rec.id) +
-            '" placeholder="顺手写句交代（选填，例如：同意，记得先备份一下）..." />' +
+            '" placeholder="顺手写句交代（选填，拒绝时写下批注还会原路发给 AI 纠正操作）..." />' +
             '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
             (rec.options || ["approve", "reject"])
               .map(function (opt) {
                 const lower = String(opt).toLowerCase();
-                const isApprove = lower === "approve" || lower === "批准" || lower === "yes";
-                const isReject = lower === "reject" || lower === "拒绝" || lower === "deny";
+                const isApprove =
+                  lower === "approve" || lower === "批准" || lower === "yes" || lower === "submit" || lower === "approve_runbook";
+                const isReject = lower === "reject" || lower === "拒绝" || lower === "deny" || lower === "ignore" || lower === "cancel";
                 const btnCls = isApprove ? "btn-success" : isReject ? "btn-danger" : "btn-primary";
-                const btnLabel = isApprove ? "同意执行" : isReject ? "拒绝" : opt;
+                const btnLabel =
+                  lower === "approve"
+                    ? "同意执行"
+                    : lower === "approve_runbook"
+                    ? "批准自愈执行"
+                    : lower === "submit"
+                    ? "提交回填信息"
+                    : lower === "reject"
+                    ? "拒绝"
+                    : lower === "ignore"
+                    ? "忽略"
+                    : opt;
                 return (
                   '<button type="button" class="btn btn-sm ' +
                   btnCls +
@@ -3023,6 +7035,7 @@
             escapeHtml(rec.decision || rec.status) +
             "</strong>" +
             (rec.comment ? " · 备注：" + escapeHtml(rec.comment) : "") +
+            submittedHtml +
             "</div>";
 
         return (
@@ -3037,6 +7050,8 @@
           escapeHtml(rec.requester) +
           "</strong> · " +
           escapeHtml(formatTime(rec.created_at)) +
+          (inputFields.length ? ' · <span class="badge level-info">含表单回填</span>' : "") +
+          (attachTokens.length ? ' · <span class="badge">附图 ' + attachTokens.length + "</span>" : "") +
           "</div></div>" +
           '<span class="badge status-' +
           escapeHtml(rec.status) +
@@ -3044,6 +7059,7 @@
           escapeHtml(statusTextMap[rec.status] || rec.status) +
           "</span></div>" +
           (rec.description ? renderSafeMarkdown(rec.description) : "") +
+          attachHtml +
           '<div style="font-size:12px;"><a href="/approve/' +
           encodeURIComponent(rec.token) +
           '" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:4px;color:var(--info);text-decoration:none;">' +
@@ -3060,12 +7076,41 @@
       btn.addEventListener("click", async function () {
         const id = btn.getAttribute("data-id");
         const decision = btn.getAttribute("data-decision");
+        const lowerDec = String(decision || "").toLowerCase();
+        const isRejectLike =
+          lowerDec === "reject" || lowerDec === "deny" || lowerDec === "cancel" || lowerDec === "ignore" || lowerDec === "拒绝";
         const commentInp = box.querySelector('.apr-comment-input[data-id="' + id + '"]');
         const comment = commentInp ? commentInp.value.trim() : "";
+
+        const inputValues = {};
+        const formWrap = box.querySelector('[data-apr-form="' + id + '"]');
+        if (formWrap) {
+          let missingKey = null;
+          formWrap.querySelectorAll(".apr-field-inp").forEach(function (inp) {
+            const k = inp.getAttribute("data-key");
+            const req = inp.getAttribute("data-required") === "1";
+            const v = inp.value;
+            if (req && !String(v || "").trim() && !isRejectLike) {
+              missingKey = k;
+            }
+            if (String(v || "").trim() !== "") {
+              inputValues[k] = v;
+            }
+          });
+          if (missingKey) {
+            showToast("请先填写必填项：" + missingKey, "warning");
+            return;
+          }
+        }
+
+        const payload = { decision: decision, comment: comment || null };
+        if (Object.keys(inputValues).length) {
+          payload.input_values = inputValues;
+        }
         try {
           await apiFetch("/api/v1/approvals/" + encodeURIComponent(id) + "/decide", {
             method: "POST",
-            body: { decision: decision, comment: comment || null },
+            body: payload,
           });
           showToast("已提交你的决定", "success");
           await loadApprovals();
@@ -3081,7 +7126,7 @@
     openModal(
       "发一条模拟审批体验一下",
       '<div class="guide-callout">' +
-        "点下方发送后，你的手机/电脑会收到一条带审批链接的通知；点开链接就能体验在手机上点「同意 / 拒绝」的效果。" +
+        "点下方发送后，你的手机/电脑会收到一条带审批链接的通知；可勾选「附带表单输入框」体验让手机填验证码或信息并回传给 AI 的效果。" +
         "</div>" +
         '<div class="form-group">' +
         '<label class="form-label">询问标题</label>' +
@@ -3089,6 +7134,10 @@
         '<div class="form-group">' +
         '<label class="form-label">具体内容说明</label>' +
         '<textarea class="textarea" id="modal-apr-desc" rows="3">本次共更新 3 个文件，自动化测试全部通过，预计重启耗时 5 秒。</textarea></div>' +
+        '<div class="form-group"><div class="switch-row">' +
+        '<div><strong>附带演示表单输入项（例如模拟填写 6 位短信验证码）</strong>' +
+        '<div class="form-hint">开启后审批卡片将展示大字体输入框，供手机或本页填回参数</div></div>' +
+        '<label class="switch"><input type="checkbox" id="modal-apr-with-input" /><span class="switch-slider"></span></label></div></div>' +
         '<details class="advanced-fold">' +
         "<summary><span>更多选填设置（自定义按钮文字、有效时间）</span>" +
         SVGS.chevronDown +
@@ -3109,18 +7158,27 @@
         .value.split(",")
         .map(function (s) { return s.trim(); })
         .filter(Boolean);
-      try {
-        await apiFetch("/api/v1/approvals", {
-          method: "POST",
-          body: {
-            title: $("modal-apr-title").value.trim() || "请求确认",
-            description: $("modal-apr-desc").value,
-            options: opts.length ? opts : ["approve", "reject"],
-            requester: "模拟演练",
-            expires_in_seconds: Number($("modal-apr-exp").value || 1800),
-            wait: false,
+      const body = {
+        title: $("modal-apr-title").value.trim() || "请求确认",
+        description: $("modal-apr-desc").value,
+        options: opts.length ? opts : ["approve", "reject"],
+        requester: "模拟演练",
+        expires_in_seconds: Number($("modal-apr-exp").value || 1800),
+        wait: false,
+      };
+      if ($("modal-apr-with-input") && $("modal-apr-with-input").checked) {
+        body.input_fields = [
+          {
+            key: "verify_code",
+            label: "短信 / 二次验证码",
+            field_type: "text",
+            required: true,
+            placeholder: "请输入 6 位数字验证码",
           },
-        });
+        ];
+      }
+      try {
+        await apiFetch("/api/v1/approvals", { method: "POST", body: body });
         closeModal();
         showToast("模拟审批已发出，可以在右侧列表点预览链接体验！", "success");
         await loadApprovals();
@@ -3135,7 +7193,83 @@
     const rb = state.remoteBridge;
     if (!rb) return;
     const tun = rb.tunnel || {};
-    const tg = rb.telegram || {};
+    const ts =
+      (rb && rb.tailscale) ||
+      (state.bridgesStatus && state.bridgesStatus.tailscale) ||
+      {};
+    const tg = rb.telegram || (rb.bridges && rb.bridges.telegram) || {};
+
+    const tunnelAnyOnline = Boolean(ts.running || tun.running);
+    setBridgePickerDot("tunnel", {
+      running: tunnelAnyOnline,
+      public_url:
+        (ts.running && ts.public_url) ||
+        (tun.running && tun.public_url) ||
+        (tunnelAnyOnline ? "online" : ""),
+      error: !tunnelAnyOnline ? tun.error || ts.error || "" : "",
+    });
+    setBridgePickerDot("telegram", tg);
+    renderUnverifiedSenderBanner("telegram", tg);
+
+    // Tailscale permanent public URL card
+    const tsBadge = $("ts-status-badge");
+    const tsHint = $("ts-hint-text");
+    const tsStart = $("btn-ts-start");
+    const tsStop = $("btn-ts-stop");
+    const tsUrlRow = $("ts-url-row");
+    const tsUrlInp = $("ts-url-display");
+
+    if (tsBadge && tsHint && tsStart && tsStop && tsUrlRow && tsUrlInp) {
+      if (ts.running) {
+        tsBadge.textContent = "已开启永久网址";
+        tsBadge.className = "badge level-success";
+        tsHint.textContent =
+          "永久外网网址已自动生效！重启电脑网址也不会变，手机 5G 流量下可直接打开审批页、多人订阅页和高清图片。";
+        tsStart.style.display = "none";
+        tsStop.style.display = "inline-flex";
+        if (ts.public_url) {
+          tsUrlRow.style.display = "flex";
+          tsUrlInp.value = ts.public_url;
+        } else {
+          tsUrlRow.style.display = "none";
+          tsUrlInp.value = "";
+        }
+      } else if (ts.installed && ts.logged_in) {
+        tsBadge.textContent = "已就绪 · 未开启";
+        tsBadge.className = "badge level-info";
+        tsHint.textContent = ts.error
+          ? ts.error
+          : "已检测到本机已登录 Tailscale" +
+            (ts.dns_name ? "（设备域名：" + ts.dns_name + "）" : "") +
+            "，点右侧按钮即可一键开启免费永久外网网址，重启电脑网址永远不变！";
+        tsStart.style.display = "inline-flex";
+        tsStop.style.display = "none";
+        tsUrlRow.style.display = "none";
+        tsUrlInp.value = "";
+      } else if (ts.installed) {
+        tsBadge.textContent = "请先登录 Tailscale";
+        tsBadge.className = "badge level-warning";
+        tsHint.textContent =
+          ts.error ||
+          ts.install_hint ||
+          "已检测到电脑安装了 Tailscale，请先打开 Tailscale 客户端完成登录，再回来点右侧按钮一键开启永久外网网址。";
+        tsStart.style.display = "inline-flex";
+        tsStop.style.display = "none";
+        tsUrlRow.style.display = "none";
+        tsUrlInp.value = "";
+      } else {
+        tsBadge.textContent = "未安装 Tailscale";
+        tsBadge.className = "badge";
+        tsHint.textContent =
+          ts.error ||
+          ts.install_hint ||
+          "不用买域名、个人永久免费！请先前往 tailscale.com 安装并登录客户端，再回来点右侧按钮一键拿到固定不变的 https://设备名.ts.net 永久网址。";
+        tsStart.style.display = "inline-flex";
+        tsStop.style.display = "none";
+        tsUrlRow.style.display = "none";
+        tsUrlInp.value = "";
+      }
+    }
 
     const badge = $("tunnel-status-badge");
     const hint = $("tunnel-hint-text");
@@ -3160,7 +7294,7 @@
           ? tun.error
           : tun.installed
           ? "已检测到本机 cloudflared，点右侧按钮即可秒开免费临时公网地址（无需注册账号）"
-          : tun.install_hint || "在终端执行 winget install Cloudflare.cloudflared 即可免费启用一键穿透";
+          : tun.install_hint || "在终端执行 winget install Cloudflare.cloudflared 即可免费启用一键外网链接";
         btnStart.style.display = "inline-flex";
         btnStop.style.display = "none";
         urlRow.style.display = "none";
@@ -3172,10 +7306,12 @@
       $("tgb-bot-token").value = tg.bot_token || "";
       $("tgb-chat-ids").value = (tg.allowed_chat_ids || []).join(", ");
       $("tgb-proxy").value = tg.proxy || "";
-      $("tgb-run-status").textContent = tg.running
-        ? "正在后台轮询监听你的手机点击（无需公网 IP）"
-        : tg.last_error
+      $("tgb-run-status").textContent = tg.last_error
         ? "提示：" + tg.last_error
+        : tg.security_warning
+        ? tg.security_warning
+        : tg.running
+        ? "正在后台监听你的手机消息（无需公网 IP）"
         : "未开启";
     }
   }
@@ -3213,12 +7349,25 @@
             const stBadge = it.suppressed_by_rule
               ? '<span class="badge">已按规则屏蔽</span>'
               : it.suppressed_by_dedup
-              ? '<span class="badge level-warning">防刷屏拦下 (' + it.dedup_count + ")</span>"
+              ? '<span class="badge level-warning">防重复拦下 (' + it.dedup_count + ")</span>"
               : it.queued_by_dnd
               ? '<span class="badge level-info">免打扰暂存</span>'
               : it.overall_success
               ? '<span class="badge level-success">发送成功</span>'
               : '<span class="badge level-error">没发出去</span>';
+
+            const ackBadge =
+              it.ack_status === "pending"
+                ? ' <span class="badge status-pending">等点“收到”</span>'
+                : it.ack_status === "acked"
+                ? ' <span class="badge level-success">已点“收到”</span>'
+                : it.ack_status === "escalated"
+                ? ' <span class="badge level-critical">已换备用方式再催</span>'
+                : "";
+
+            const attCount = Array.isArray(it.attachments) ? it.attachments.length : 0;
+            const attBadge = attCount > 0 ? ' <span class="badge">附件 ' + attCount + "</span>" : "";
+            const topicBadge = it.topic ? ' <span class="badge level-info">#' + escapeHtml(it.topic) + "</span>" : "";
 
             const aiBadge = it.agent_analysis
               ? '<span class="badge level-info">有分析报告</span>'
@@ -3236,7 +7385,10 @@
               "</td>" +
               "<td><strong>" +
               escapeHtml(it.title) +
-              "</strong></td>" +
+              "</strong>" +
+              attBadge +
+              topicBadge +
+              "</td>" +
               "<td><code>" +
               escapeHtml(it.source) +
               "</code>" +
@@ -3244,6 +7396,7 @@
               "</td>" +
               "<td>" +
               stBadge +
+              ackBadge +
               "</td>" +
               "<td>" +
               aiBadge +
@@ -3313,12 +7466,51 @@
             .join("")
         : '<div class="empty-state" style="padding:14px;">没有发送回执（可能被防刷屏拦下、暂存在免打扰里，或当时还未添加接收方式）</div>';
 
+      const attachmentsArr = Array.isArray(item.attachments) ? item.attachments : [];
+      const attachmentsHtml = attachmentsArr.length
+        ? '<div style="margin-top:14px;">' +
+          '<div style="font-size:12.5px;font-weight:600;color:var(--text-secondary);margin-bottom:6px;">附带图片与文件 (' +
+          attachmentsArr.length +
+          ')</div><div class="drawer-media-grid">' +
+          attachmentsArr
+            .map(function (att) {
+              const href = att.preview_url || (att.token ? "/media/" + encodeURIComponent(att.token) : att.url || "");
+              if (!href) {
+                return '<span class="badge">' + escapeHtml(att.filename || "附件") + "</span>";
+              }
+              if (att.kind === "image" || String(att.mime_type || "").indexOf("image/") === 0) {
+                return (
+                  '<a href="' + escapeHtml(href) + '" target="_blank" rel="noopener" title="' + escapeHtml(att.filename || "图片") + '">' +
+                  '<img class="drawer-media-thumb" src="' + escapeHtml(href) + '" alt="' + escapeHtml(att.filename || "附件图片") + '" /></a>'
+                );
+              }
+              return (
+                '<a class="btn btn-sm" href="' + escapeHtml(href) + '" target="_blank" rel="noopener">' +
+                escapeHtml(att.filename || "下载文件") +
+                "</a>"
+              );
+            })
+            .join("") +
+          "</div></div>"
+        : "";
+
+      const ackStatusBadge =
+        item.ack_status === "pending"
+          ? '<span class="badge status-pending">重要通知：等待你点“收到”</span>'
+          : item.ack_status === "acked"
+          ? '<span class="badge level-success">重要通知：已点“收到”</span>'
+          : item.ack_status === "escalated"
+          ? '<span class="badge level-critical">重要通知：超时已换备用方式再催</span>'
+          : "";
+
       const bodyHtml =
         '<div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">' +
         levelBadge(item.level) +
         '<span class="badge">来源：' +
         escapeHtml(item.source) +
         "</span>" +
+        (item.topic ? '<span class="badge level-info">订阅频道 #' + escapeHtml(item.topic) + "</span>" : "") +
+        ackStatusBadge +
         '<span class="mono" style="font-size:11.5px;color:var(--text-tertiary);">' +
         escapeHtml(formatTime(item.created_at)) +
         "</span></div>" +
@@ -3336,11 +7528,15 @@
         '<div style="font-size:11.5px;font-weight:600;color:var(--text-tertiary);margin-bottom:8px;">消息内容</div>' +
         renderSafeMarkdown(item.content) +
         "</div>" +
+        attachmentsHtml +
         '<div style="font-size:12.5px;font-weight:600;color:var(--text-secondary);margin:16px 0 8px;">各接收方式发送情况</div>' +
         resultsHtml +
         '<div style="display:flex;align-items:center;justify-content:space-between;margin:16px 0 8px;gap:8px;flex-wrap:wrap;">' +
         '<div style="font-size:12.5px;font-weight:600;color:var(--text-secondary);">消息操作与 AI 分析</div>' +
-        '<div style="display:flex;gap:6px;">' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+        (item.ack_status === "pending"
+          ? '<button type="button" class="btn btn-sm btn-success" id="btn-drawer-quick-ack">我已收到，不用再催</button>'
+          : "") +
         '<button type="button" class="btn btn-sm" id="btn-drawer-resend">重新发送这一条</button>' +
         '<button type="button" class="btn btn-sm btn-primary" id="btn-drawer-run-ai">让 AI 分析这条消息</button>' +
         "</div></div>" +
@@ -3351,6 +7547,33 @@
         "</div>";
 
       openDrawer("消息详情", bodyHtml);
+
+      if ($("btn-drawer-quick-ack")) {
+        $("btn-drawer-quick-ack").addEventListener("click", async function () {
+          const btn = $("btn-drawer-quick-ack");
+          btn.disabled = true;
+          try {
+            const list = (await apiFetch("/api/v1/escalations")) || [];
+            const match = list.find(function (e) { return e.message_id === item.message_id && e.status === "pending"; });
+            if (!match) {
+              showToast("未找到对应的待确认记录（可能已经点过“收到”或已超时）", "warning");
+              return;
+            }
+            await apiFetch("/api/v1/escalations/" + encodeURIComponent(match.id) + "/ack", {
+              method: "POST",
+              body: {},
+            });
+            showToast("已标记为“我已收到”，不再继续催促！", "success");
+            closeDrawer();
+            if (state.activeView === "history") loadHistory();
+            if (state.activeView === "routing") loadEscalations();
+            await loadDashboardStats();
+          } catch (err) {
+            showToast("操作失败: " + err.message, "error");
+            btn.disabled = false;
+          }
+        });
+      }
 
       $("btn-drawer-resend").addEventListener("click", async function () {
         await resendHistoryMessageById(item.message_id, $("btn-drawer-resend"));
@@ -3370,7 +7593,7 @@
             showToast("AI 分析完成", "success");
             if (state.activeView === "history") loadHistory();
           } else {
-            showToast("无法分析: " + (res.error || "请先去「AI 自动帮看报错」页面填好密钥"), "warning");
+            showToast("无法分析: " + (res.error || "请先去「AI 看报错与自动修复」页面填好密钥"), "warning");
           }
         } catch (err) {
           showToast("分析失败: " + err.message, "error");
@@ -3432,6 +7655,193 @@
     }
   }
 
+  // --- Per-App Access Passwords ---
+  async function loadAppTokens() {
+    try {
+      state.appTokens = (await apiFetch("/api/v1/app-tokens")) || [];
+    } catch (_) {
+      state.appTokens = [];
+    }
+    renderAppTokensList();
+  }
+
+  function showNewlyIssuedAppToken(tokObj) {
+    const banner = $("apptoken-once-banner");
+    if (!banner || !tokObj || !tokObj.token) return;
+    banner.style.display = "block";
+    banner.innerHTML =
+      '<div class="token-reveal-box">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+      '<strong style="color:var(--warning-text);">新生成的独立通行密码「' +
+      escapeHtml(tokObj.name) +
+      '」只在这里展示一次，请立即复制保存！</strong>' +
+      '<button type="button" class="btn btn-sm btn-ghost" id="btn-dismiss-once-token">我已存好，关闭提示</button></div>' +
+      '<div class="input-with-btn">' +
+      '<input type="text" class="input mono" id="once-token-value" value="' +
+      escapeHtml(tokObj.token) +
+      '" readonly />' +
+      '<button type="button" class="btn btn-primary btn-sm" id="btn-copy-once-token">一键复制密码</button></div></div>';
+    $("btn-copy-once-token").addEventListener("click", function () {
+      copyText(tokObj.token, "软件独立通行密码");
+    });
+    $("btn-dismiss-once-token").addEventListener("click", function () {
+      banner.style.display = "none";
+      banner.innerHTML = "";
+    });
+  }
+
+  function renderAppTokensList() {
+    const box = $("apptokens-list-container");
+    if (!box) return;
+    if (!state.appTokens.length) {
+      box.innerHTML =
+        '<div class="empty-state" style="padding:18px;">还没有生成软件独立通行密码。点右上角「生成一个新通行密码」，给不同的脚本或程序单独发一把密码，随时可以限速或停用！</div>';
+      return;
+    }
+
+    box.innerHTML = state.appTokens
+      .map(function (t) {
+        const rlText = Number(t.rate_limit_per_minute || 0) > 0 ? t.rate_limit_per_minute + " 次/分" : "不限速";
+        return (
+          '<div class="channel-card ' +
+          (t.enabled ? "" : "disabled") +
+          '">' +
+          '<div class="channel-card-top">' +
+          "<div>" +
+          '<h3 class="channel-name">' +
+          '<span class="status-dot ' +
+          (t.enabled ? "online" : "") +
+          '"></span><span>' +
+          escapeHtml(t.name) +
+          "</span> <code>" +
+          escapeHtml(t.token) +
+          "</code></h3>" +
+          '<div class="channel-meta">' +
+          (t.default_profile ? '<span class="badge level-info">默认分组: ' + escapeHtml(t.default_profile) + "</span>" : "") +
+          '<span class="badge">限速: ' + escapeHtml(rlText) + "</span>" +
+          '<span class="badge">累计使用: ' + Number(t.total_calls || 0) + " 次</span>" +
+          (t.last_used_at ? "<span>最近使用: " + escapeHtml(formatTime(t.last_used_at)) + "</span>" : "<span>尚未使用</span>") +
+          "</div></div>" +
+          '<div style="display:flex;gap:6px;align-items:center;">' +
+          '<label class="switch" title="启用或停用这把通行密码">' +
+          '<input type="checkbox" class="atok-toggle-chk" data-id="' +
+          escapeHtml(t.id) +
+          '" ' +
+          (t.enabled ? "checked" : "") +
+          ' /><span class="switch-slider"></span></label>' +
+          '<button type="button" class="btn btn-sm atok-btn-edit" data-id="' +
+          escapeHtml(t.id) +
+          '">修改</button>' +
+          '<button type="button" class="btn btn-sm btn-icon btn-danger atok-btn-del" data-id="' +
+          escapeHtml(t.id) +
+          '" title="作废并删除">' +
+          SVGS.trash +
+          "</button></div></div></div>"
+        );
+      })
+      .join("");
+
+    box.querySelectorAll(".atok-toggle-chk").forEach(function (chk) {
+      chk.addEventListener("change", async function () {
+        const id = chk.getAttribute("data-id");
+        try {
+          await apiFetch("/api/v1/app-tokens/" + encodeURIComponent(id), {
+            method: "PUT",
+            body: { enabled: chk.checked },
+          });
+          showToast(chk.checked ? "通行密码已启用" : "通行密码已停用", "success");
+          await loadAppTokens();
+        } catch (err) {
+          chk.checked = !chk.checked;
+          showToast("更新失败: " + err.message, "error");
+        }
+      });
+    });
+
+    box.querySelectorAll(".atok-btn-edit").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const tok = state.appTokens.find(function (x) { return x.id === btn.getAttribute("data-id"); });
+        if (tok) openAppTokenModal(tok);
+      });
+    });
+
+    box.querySelectorAll(".atok-btn-del").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        if (!window.confirm("确定作废并删除这把通行密码吗？使用它的外部程序将立即失效。")) return;
+        try {
+          await apiFetch("/api/v1/app-tokens/" + encodeURIComponent(btn.getAttribute("data-id")), {
+            method: "DELETE",
+          });
+          showToast("通行密码已作废删除", "success");
+          await loadAppTokens();
+          await loadDashboardStats();
+        } catch (err) {
+          showToast("删除失败: " + err.message, "error");
+        }
+      });
+    });
+  }
+
+  function openAppTokenModal(existingTok) {
+    const isEdit = Boolean(existingTok);
+    const profOpts =
+      '<option value="">不绑定默认分组</option>' +
+      (state.profiles || [])
+        .map(function (p) {
+          const sel = isEdit && existingTok.default_profile === p.name ? "selected" : "";
+          return '<option value="' + escapeHtml(p.name) + '" ' + sel + ">" + escapeHtml(p.name) + "</option>";
+        })
+        .join("");
+
+    openModal(
+      isEdit ? "修改软件独立通行密码 · " + existingTok.name : "生成一个新通行密码",
+      '<div class="form-group"><label class="form-label">给哪个软件 / 脚本用？ <span class="tag-required">必填</span></label>' +
+        '<input type="text" class="input" id="modal-atok-name" value="' + escapeHtml(isEdit ? existingTok.name : "") + '" placeholder="例如：群晖 NAS 告警脚本 / 实验室服务器" /></div>' +
+        '<div class="form-grid">' +
+        '<div class="form-group"><label class="form-label">默认发给哪个群发分组 <span class="tag-optional">选填</span></label>' +
+        '<select class="select" id="modal-atok-profile">' + profOpts + "</select></div>" +
+        '<div class="form-group"><label class="form-label">每分钟最多允许发几条（0 = 不限速）</label>' +
+        '<input type="number" min="0" class="input mono" id="modal-atok-rl" value="' + escapeHtml(String(isEdit ? existingTok.rate_limit_per_minute : 60)) + '" /></div></div>' +
+        '<div class="switch-row"><span>启用这把通行密码</span>' +
+        '<label class="switch"><input type="checkbox" id="modal-atok-enabled" ' + (!isEdit || existingTok.enabled ? "checked" : "") + ' /><span class="switch-slider"></span></label></div>',
+      '<button type="button" class="btn" id="btn-atok-cancel">取消</button>' +
+        '<button type="button" class="btn btn-primary" id="btn-atok-save">' + (isEdit ? "保存修改" : "立即生成") + "</button>"
+    );
+
+    $("btn-atok-cancel").addEventListener("click", closeModal);
+    $("btn-atok-save").addEventListener("click", async function () {
+      const name = $("modal-atok-name").value.trim();
+      if (!name) {
+        showToast("请先填写软件或脚本名称", "warning");
+        return;
+      }
+      const payload = {
+        name: name,
+        default_profile: $("modal-atok-profile").value || null,
+        rate_limit_per_minute: Math.max(0, Number($("modal-atok-rl").value || 0)),
+        enabled: $("modal-atok-enabled").checked,
+      };
+      try {
+        if (isEdit) {
+          await apiFetch("/api/v1/app-tokens/" + encodeURIComponent(existingTok.id), {
+            method: "PUT",
+            body: payload,
+          });
+          showToast("通行密码配置已更新", "success");
+        } else {
+          const created = await apiFetch("/api/v1/app-tokens", { method: "POST", body: payload });
+          showNewlyIssuedAppToken(created);
+          showToast("新通行密码已生成！请立即复制保存上方密码", "success");
+        }
+        closeModal();
+        await loadAppTokens();
+        await loadDashboardStats();
+      } catch (err) {
+        showToast("操作失败: " + err.message, "error");
+      }
+    });
+  }
+
   async function handleBackupFileSelected(file) {
     if (!file) return;
     const out = $("backup-import-result");
@@ -3443,23 +7853,33 @@
         body: { bundle: parsed, mode: "merge" },
       });
       const c = res.counts || {};
+      const parts = [
+        Number(c.channels || 0) + " 个接收方式",
+        Number(c.profiles || 0) + " 个分组",
+        Number(c.rules || 0) + " 条规则",
+        Number(c.watchdogs || 0) + " 个看门狗",
+      ];
+      if (c.watchers) parts.push(Number(c.watchers) + " 个自动盯梢任务");
+      if (c.runbooks) parts.push(Number(c.runbooks) + " 个修复命令");
+      if (c.topics) parts.push(Number(c.topics) + " 个订阅频道");
+      if (c.app_tokens) parts.push(Number(c.app_tokens) + " 个软件通行密码");
+      if (c.mcp_guard_upstreams || c.mcp_upstreams) {
+        parts.push(Number(c.mcp_guard_upstreams || c.mcp_upstreams) + " 个 AI 安全锁");
+      }
       if (out) {
         out.style.display = "block";
         out.innerHTML =
           '<div class="switch-row" style="border-color:var(--success-border);color:var(--success-text);font-size:12.5px;">' +
           "导入恢复成功！已同步 " +
-          Number(c.channels || 0) +
-          " 个接收方式、" +
-          Number(c.profiles || 0) +
-          " 个分组、" +
-          Number(c.rules || 0) +
-          " 条规则、" +
-          Number(c.watchdogs || 0) +
-          " 个看门狗。</div>";
+          parts.join("、") +
+          "。</div>";
       }
-      showToast("配置已成功导入恢复！", "success");
+      showToast("全量配置已成功导入恢复！", "success");
       await refreshAllBootstrapData();
-      if (state.activeView === "history") await loadHistory();
+      if (state.activeView === "history") {
+        await loadHistory();
+        await loadAppTokens();
+      }
     } catch (err) {
       showToast("导入失败（请检查是否是有效的备份 JSON 文件）: " + err.message, "error");
     }
@@ -3499,9 +7919,15 @@
       loadRoutingAndSettings();
     } else if (v === "watchdog") {
       loadWatchdogs();
+      loadWatchers();
+    } else if (v === "bridges") {
+      loadChannelsAndSpecs();
+      loadBridgesWorkspace();
     } else if (v === "playground") {
       loadChannelsAndSpecs();
       loadRoutingAndSettings();
+      loadInboxesWorkspace(state.pgSubView !== "noip");
+      renderPlaygroundMediaRelayHint();
     } else if (v === "agent") {
       loadAgentWorkspace();
     } else if (v === "mcp") {
@@ -3509,6 +7935,7 @@
     } else if (v === "history") {
       loadRoutingAndSettings();
       loadHistory();
+      loadAppTokens();
     }
   }
 
@@ -3530,7 +7957,11 @@
 
     document.querySelectorAll("[data-jump]").forEach(function (btn) {
       btn.addEventListener("click", function () {
-        switchView(btn.getAttribute("data-jump"));
+        const target = btn.getAttribute("data-jump");
+        switchView(target);
+        if (btn.id === "chip-jump-watchers") {
+          switchWatchdogTab("active");
+        }
       });
     });
 
@@ -3683,9 +8114,34 @@
       renderChannelSpecsCatalog();
     });
 
-    // Routing & DND controls
+    // Routing sub-tabs & collapsible opt-in boxes
+    document.querySelectorAll("#routing-subtabs [data-rtab]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        switchRoutingTab(btn.getAttribute("data-rtab"));
+      });
+    });
+    switchRoutingTab(state.routingSubTab);
+
+    if ($("storm-guard-enabled")) {
+      $("storm-guard-enabled").addEventListener("change", function () {
+        syncOptinBoxVisibility("storm-guard-enabled", "storm-guard-body");
+      });
+    }
+    syncOptinBoxVisibility("storm-guard-enabled", "storm-guard-body");
+
+    if ($("escalation-enabled")) {
+      $("escalation-enabled").addEventListener("change", function () {
+        syncOptinBoxVisibility("escalation-enabled", "escalation-body");
+      });
+    }
+    syncOptinBoxVisibility("escalation-enabled", "escalation-body");
+
+    // Routing, Dedup, Message Merge, Reminder Follow-ups & Subscription Channels controls
     $("form-global-dnd").addEventListener("submit", async function (ev) {
       ev.preventDefault();
+      const escChannels = Array.from(document.querySelectorAll(".global-esc-ch-chk:checked")).map(
+        function (el) { return el.value; }
+      );
       try {
         await apiFetch("/api/v1/settings", {
           method: "PUT",
@@ -3694,14 +8150,41 @@
             dnd_start: $("dnd-start-input").value || "23:00",
             dnd_end: $("dnd-end-input").value || "08:00",
             dedup_window_seconds: Number($("global-dedup-input").value || 0),
+            dedup_mode: $("global-dedup-mode") ? $("global-dedup-mode").value : "smart",
+            storm_guard_enabled: $("storm-guard-enabled") ? $("storm-guard-enabled").checked : false,
+            storm_window_seconds: $("storm-window-seconds") ? Math.max(10, Number($("storm-window-seconds").value || 60)) : 60,
+            storm_threshold: $("storm-threshold") ? Math.max(2, Number($("storm-threshold").value || 10)) : 10,
+            escalation_enabled: $("escalation-enabled") ? $("escalation-enabled").checked : false,
+            escalation_ack_timeout_seconds: $("escalation-timeout-seconds")
+              ? Math.max(10, Number($("escalation-timeout-seconds").value || 180))
+              : 180,
+            escalation_channel_ids: escChannels,
           },
         });
-        showToast("免打扰与防刷屏设置已保存", "success");
+        showToast("免打扰、防重复与防漏接设置已保存", "success");
         await loadRoutingAndSettings();
       } catch (err) {
         showToast("保存失败: " + err.message, "error");
       }
     });
+    if ($("btn-flush-storm")) {
+      $("btn-flush-storm").addEventListener("click", async function () {
+        try {
+          const res = await apiFetch("/api/v1/storm/flush", { method: "POST", body: {} });
+          const flushed = res && (res.flushed || res.count || (Array.isArray(res.reports) && res.reports.length));
+          showToast(flushed ? "攒下的合并消息已立即发出！" : "目前没有攒下的合并消息", flushed ? "success" : "info");
+          await loadDashboardStats();
+        } catch (err) {
+          showToast("发出合并消息失败: " + err.message, "error");
+        }
+      });
+    }
+    if ($("btn-refresh-escalations")) {
+      $("btn-refresh-escalations").addEventListener("click", loadEscalations);
+    }
+    if ($("btn-new-topic")) {
+      $("btn-new-topic").addEventListener("click", function () { openTopicModal(null); });
+    }
     $("btn-routing-flush-dnd").addEventListener("click", flushDndQueueNow);
     $("btn-new-profile").addEventListener("click", function () { openProfileModal(null); });
     if ($("btn-new-rule")) {
@@ -3714,9 +8197,189 @@
       $("btn-rule-preset-critical").addEventListener("click", function () { addQuickPresetRule("critical"); });
     }
 
-    // Watchdog controls
+    // Watchdog Dual-Tab & Auto-Monitor controls
+    document.querySelectorAll("#watchdog-subtabs .subview-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        switchWatchdogTab(btn.getAttribute("data-wdtab"));
+      });
+    });
+    if ($("btn-new-watcher")) {
+      $("btn-new-watcher").addEventListener("click", function () { openWatcherModal(null); });
+    }
+    if ($("watcher-allow-lan-input")) {
+      $("watcher-allow-lan-input").addEventListener("change", async function (ev) {
+        try {
+          await apiFetch("/api/v1/settings", {
+            method: "PUT",
+            body: { watcher_allow_lan_urls: ev.target.checked },
+          });
+          showToast(
+            ev.target.checked ? "已允许监控家里或公司局域网里的设备地址" : "已恢复仅允许监控公网网址",
+            "success"
+          );
+        } catch (err) {
+          ev.target.checked = !ev.target.checked;
+          showToast("设置失败: " + err.message, "error");
+        }
+      });
+    }
     if ($("btn-new-watchdog")) {
       $("btn-new-watchdog").addEventListener("click", function () { openWatchdogModal(null); });
+    }
+
+    // Chat Bots Platform Picker & controls
+    document.querySelectorAll("#bridge-picker-tabs [data-brtab]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        switchBridgeTab(btn.getAttribute("data-brtab"));
+      });
+    });
+    switchBridgeTab(state.activeBridgeTab);
+
+    if ($("btn-refresh-bridges")) {
+      $("btn-refresh-bridges").addEventListener("click", loadBridgesWorkspace);
+    }
+    if ($("chatops-enabled-input")) {
+      $("chatops-enabled-input").addEventListener("change", async function (ev) {
+        try {
+          await apiFetch("/api/v1/bridges/chatops/config", {
+            method: "PUT",
+            body: { chatops_enabled: ev.target.checked },
+          });
+          showToast(
+            ev.target.checked
+              ? "已开启在聊天框发消息查电脑状态、改设置"
+              : "已关闭聊天框控机指令（仍可在聊天框回复同意或拒绝）",
+            "success"
+          );
+        } catch (err) {
+          ev.target.checked = !ev.target.checked;
+          showToast("保存失败: " + err.message, "error");
+        }
+      });
+    }
+    if ($("btn-wechat-qr-bind")) {
+      $("btn-wechat-qr-bind").addEventListener("click", openWeChatQrBindModal);
+    }
+    if ($("form-bridge-wechat")) {
+      $("form-bridge-wechat").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        saveNamedBridge(
+          "wechat_clawbot",
+          {
+            enabled: $("br-wechat-enabled").checked,
+            wake_fallback_channel_id: $("br-wechat-fallback").value || "",
+            allowed_user_ids: parseIdList($("br-wechat-users").value),
+          },
+          "个人微信机器人"
+        );
+      });
+    }
+    if ($("br-wechat-enabled")) {
+      $("br-wechat-enabled").addEventListener("change", function () {
+        saveNamedBridge(
+          "wechat_clawbot",
+          {
+            enabled: $("br-wechat-enabled").checked,
+            wake_fallback_channel_id: $("br-wechat-fallback").value || "",
+            allowed_user_ids: parseIdList($("br-wechat-users").value),
+          },
+          "个人微信机器人"
+        );
+      });
+    }
+    if ($("form-bridge-wecom")) {
+      $("form-bridge-wecom").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        saveNamedBridge(
+          "wecom_aibot",
+          {
+            enabled: $("br-wecom-enabled").checked,
+            bot_id: $("br-wecom-bot-id").value.trim(),
+            secret: $("br-wecom-secret").value.trim(),
+            allowed_user_ids: parseIdList($("br-wecom-users").value),
+          },
+          "企业微信机器人"
+        );
+      });
+    }
+    if ($("br-wecom-enabled")) {
+      $("br-wecom-enabled").addEventListener("change", function () {
+        saveNamedBridge("wecom_aibot", { enabled: $("br-wecom-enabled").checked }, "企业微信机器人");
+      });
+    }
+    if ($("form-bridge-dingtalk")) {
+      $("form-bridge-dingtalk").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        saveNamedBridge(
+          "dingtalk_stream",
+          {
+            enabled: $("br-dingtalk-enabled").checked,
+            client_id: $("br-dingtalk-client-id").value.trim(),
+            client_secret: $("br-dingtalk-client-secret").value.trim(),
+            allowed_user_ids: parseIdList($("br-dingtalk-users").value),
+          },
+          "钉钉机器人"
+        );
+      });
+    }
+    if ($("br-dingtalk-enabled")) {
+      $("br-dingtalk-enabled").addEventListener("change", function () {
+        saveNamedBridge("dingtalk_stream", { enabled: $("br-dingtalk-enabled").checked }, "钉钉机器人");
+      });
+    }
+    if ($("form-bridge-feishu")) {
+      $("form-bridge-feishu").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        saveNamedBridge(
+          "feishu_ws",
+          {
+            enabled: $("br-feishu-enabled").checked,
+            app_id: $("br-feishu-app-id").value.trim(),
+            app_secret: $("br-feishu-app-secret").value.trim(),
+            allowed_user_ids: parseIdList($("br-feishu-users").value),
+          },
+          "飞书机器人"
+        );
+      });
+    }
+    if ($("br-feishu-enabled")) {
+      $("br-feishu-enabled").addEventListener("change", function () {
+        saveNamedBridge("feishu_ws", { enabled: $("br-feishu-enabled").checked }, "飞书机器人");
+      });
+    }
+    if ($("br-onebot-mode")) {
+      $("br-onebot-mode").addEventListener("change", function () {
+        if ($("br-onebot-forward-row")) {
+          $("br-onebot-forward-row").style.display = $("br-onebot-mode").value === "forward_ws" ? "flex" : "none";
+        }
+      });
+    }
+    if ($("btn-copy-onebot-reverse")) {
+      $("btn-copy-onebot-reverse").addEventListener("click", function () {
+        copyText($("br-onebot-reverse-url").value, "QQ 机器人接入地址");
+      });
+    }
+    if ($("form-bridge-onebot")) {
+      $("form-bridge-onebot").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        saveNamedBridge(
+          "onebot_ws",
+          {
+            enabled: $("br-onebot-enabled").checked,
+            mode: $("br-onebot-mode").value,
+            ws_url: $("br-onebot-ws-url").value.trim(),
+            access_token: $("br-onebot-token").value.trim(),
+            allowed_user_ids: parseIdList($("br-onebot-users").value),
+            allowed_group_ids: parseIdList($("br-onebot-groups").value),
+          },
+          "QQ 机器人"
+        );
+      });
+    }
+    if ($("br-onebot-enabled")) {
+      $("br-onebot-enabled").addEventListener("change", function () {
+        saveNamedBridge("onebot_ws", { enabled: $("br-onebot-enabled").checked }, "QQ 机器人");
+      });
     }
     if ($("btn-wd-preset-daily")) {
       $("btn-wd-preset-daily").addEventListener("click", async function () {
@@ -3745,7 +8408,18 @@
       });
     });
 
-    ["pg-title", "pg-content", "pg-level", "pg-format", "pg-url", "pg-profile", "pg-tags", "pg-analyze"].forEach(
+    [
+      "pg-title",
+      "pg-content",
+      "pg-level",
+      "pg-format",
+      "pg-url",
+      "pg-profile",
+      "pg-topic",
+      "pg-require-ack",
+      "pg-tags",
+      "pg-analyze",
+    ].forEach(
       function (id) {
         const el = $(id);
         if (el) {
@@ -3762,6 +8436,64 @@
         }
       }
     );
+
+    // Multimodal dropzone, file picker & clipboard paste on composer
+    if ($("btn-pg-pick-media") && $("pg-media-input")) {
+      $("btn-pg-pick-media").addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        $("pg-media-input").value = "";
+        $("pg-media-input").click();
+      });
+      $("pg-media-input").addEventListener("change", function (ev) {
+        addPlaygroundFiles(ev.target.files);
+      });
+    }
+    if ($("btn-pg-clear-media")) {
+      $("btn-pg-clear-media").addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        state.pgAttachments = [];
+        renderPgMediaPreviews();
+        updatePlaygroundSnippets();
+      });
+    }
+    if ($("pg-media-dropzone") && $("pg-media-input")) {
+      const dz = $("pg-media-dropzone");
+      dz.addEventListener("click", function () {
+        $("pg-media-input").value = "";
+        $("pg-media-input").click();
+      });
+      dz.addEventListener("dragover", function (ev) {
+        ev.preventDefault();
+        dz.classList.add("dragover");
+      });
+      dz.addEventListener("dragleave", function () {
+        dz.classList.remove("dragover");
+      });
+      dz.addEventListener("drop", function (ev) {
+        ev.preventDefault();
+        dz.classList.remove("dragover");
+        if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length) {
+          addPlaygroundFiles(ev.dataTransfer.files);
+        }
+      });
+    }
+    if ($("pg-pane-compose")) {
+      $("pg-pane-compose").addEventListener("paste", function (ev) {
+        const cb = ev.clipboardData || window.clipboardData;
+        if (!cb || !cb.items) return;
+        const files = [];
+        for (let i = 0; i < cb.items.length; i++) {
+          const item = cb.items[i];
+          if (item && item.kind === "file") {
+            const f = item.getAsFile();
+            if (f) files.push(f);
+          }
+        }
+        if (files.length) {
+          addPlaygroundFiles(files);
+        }
+      });
+    }
 
     document.querySelectorAll("[data-pg-preset]").forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -3874,6 +8606,411 @@
       }
     });
 
+    // Real-time Media Relay Hint one-click enable in Playground Composer
+    if ($("btn-pg-enable-media-relay")) {
+      $("btn-pg-enable-media-relay").addEventListener("click", async function () {
+        const btn = $("btn-pg-enable-media-relay");
+        btn.disabled = true;
+        const origText = btn.textContent;
+        btn.textContent = "开启中...";
+        try {
+          const updated = await apiFetch("/api/v1/settings", {
+            method: "PUT",
+            body: {
+              media_cloud_relay_enabled: true,
+              media_cloud_relay_provider: "ntfy_temp",
+            },
+          });
+          state.settings = Object.assign({}, state.settings || {}, updated || {}, {
+            media_cloud_relay_enabled: true,
+            media_cloud_relay_provider: "ntfy_temp",
+          });
+          if ($("noip-relay-enabled")) {
+            $("noip-relay-enabled").checked = true;
+            syncOptinBoxVisibility("noip-relay-enabled", "noip-relay-body");
+          }
+          if ($("noip-relay-provider")) {
+            $("noip-relay-provider").value = "ntfy_temp";
+            syncNoipRelayProviderBoxes();
+          }
+          renderPlaygroundMediaRelayHint();
+          showToast(
+            "已开启免公网手机看图！发给钉钉、苹果 Bark 等渠道的图片现在也能在手机流量下直接打开了",
+            "success"
+          );
+          loadInboxesWorkspace(true);
+        } catch (err) {
+          showToast("开启失败: " + err.message, "error");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
+      });
+    }
+
+    // No-Public-IP Permanent Inboxes & Mobile 5G Image Relay (Tab 4 in Playground)
+    syncOptinBoxVisibility("noip-cm-enabled", "noip-cm-body");
+    syncOptinBoxVisibility("noip-relay-enabled", "noip-relay-body");
+    syncNoipRelayProviderBoxes();
+
+    if ($("btn-noip-cm-generate")) {
+      $("btn-noip-cm-generate").addEventListener("click", async function () {
+        const btn = $("btn-noip-cm-generate");
+        btn.disabled = true;
+        const origText = btn.textContent;
+        btn.textContent = "生成中...";
+        try {
+          const res = await apiFetch("/api/v1/inboxes/cloud-mailbox/generate", {
+            method: "POST",
+            body: {},
+          });
+          if (res && (res.inbox_url || res.public_url) && $("noip-cm-url")) {
+            $("noip-cm-url").value = res.inbox_url || res.public_url;
+          }
+          await loadInboxesWorkspace(false);
+          showToast("已生成你的专属永久外网接收网址！", "success");
+        } catch (err) {
+          showToast("生成失败: " + err.message, "error");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
+      });
+    }
+
+    if ($("btn-noip-cm-copy")) {
+      $("btn-noip-cm-copy").addEventListener("click", function () {
+        const urlVal = $("noip-cm-url") ? $("noip-cm-url").value.trim() : "";
+        if (!urlVal) {
+          showToast("请先点击「一键生成我的永久外网接收网址」", "warning");
+          return;
+        }
+        copyText(urlVal, "永久外网接收网址");
+      });
+    }
+
+    if ($("noip-cm-enabled")) {
+      $("noip-cm-enabled").addEventListener("change", async function () {
+        syncOptinBoxVisibility("noip-cm-enabled", "noip-cm-body");
+        const cmData = (state.inboxesStatus && state.inboxesStatus.cloud_mailbox) || {};
+        const hasCode = Boolean(
+          cmData.inbox_code || ($("noip-cm-url") && $("noip-cm-url").value.trim())
+        );
+        if (!hasCode) return;
+        try {
+          await apiFetch("/api/v1/inboxes/cloud-mailbox", {
+            method: "PUT",
+            body: {
+              enabled: $("noip-cm-enabled").checked,
+              server_url:
+                ($("noip-cm-server") && $("noip-cm-server").value.trim()) ||
+                "https://ntfy.sh",
+              secret_pin: $("noip-cm-pin") ? $("noip-cm-pin").value.trim() : "",
+              default_profile:
+                ($("noip-cm-profile") && $("noip-cm-profile").value) || null,
+            },
+          });
+          showToast(
+            $("noip-cm-enabled").checked
+              ? "已开启云端永久收件网址"
+              : "已暂停云端永久收件网址",
+            "success"
+          );
+          await loadInboxesWorkspace(false);
+        } catch (err) {
+          $("noip-cm-enabled").checked = !$("noip-cm-enabled").checked;
+          syncOptinBoxVisibility("noip-cm-enabled", "noip-cm-body");
+          showToast("保存失败: " + err.message, "error");
+        }
+      });
+    }
+
+    if ($("form-noip-cm")) {
+      $("form-noip-cm").addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        try {
+          await apiFetch("/api/v1/inboxes/cloud-mailbox", {
+            method: "PUT",
+            body: {
+              enabled: $("noip-cm-enabled") ? $("noip-cm-enabled").checked : true,
+              server_url:
+                ($("noip-cm-server") && $("noip-cm-server").value.trim()) ||
+                "https://ntfy.sh",
+              secret_pin: $("noip-cm-pin") ? $("noip-cm-pin").value.trim() : "",
+              default_profile:
+                ($("noip-cm-profile") && $("noip-cm-profile").value) || null,
+            },
+          });
+          await loadInboxesWorkspace(false);
+          showToast("云端永久收件设置已保存！", "success");
+        } catch (err) {
+          showToast("保存失败: " + err.message, "error");
+        }
+      });
+    }
+
+    if ($("noip-imap-presets")) {
+      $("noip-imap-presets").addEventListener("click", function (ev) {
+        const btn = ev.target.closest("[data-imap-preset]");
+        if (!btn) return;
+        const key = btn.getAttribute("data-imap-preset");
+        const preset = IMAP_PRESETS[key];
+        if (!preset) return;
+        if ($("noip-imap-host")) $("noip-imap-host").value = preset.host;
+        if ($("noip-imap-port")) $("noip-imap-port").value = preset.port;
+        $("noip-imap-presets")
+          .querySelectorAll("[data-imap-preset]")
+          .forEach(function (b) {
+            b.classList.toggle("active", b === btn);
+            b.classList.toggle("btn-primary", b === btn);
+          });
+        if ($("noip-imap-email")) $("noip-imap-email").focus();
+        showToast(
+          "已自动填入 " +
+            preset.label +
+            " 的服务器地址和 " +
+            preset.port +
+            " 端口，只需填邮箱账号和授权码即可",
+          "info"
+        );
+      });
+    }
+
+    if ($("btn-noip-imap-test")) {
+      $("btn-noip-imap-test").addEventListener("click", async function () {
+        const btn = $("btn-noip-imap-test");
+        const box = $("noip-imap-test-result");
+        const payload = collectImapFormPayload();
+        if (!payload.imap_host || !payload.email_address || !payload.email_password) {
+          if (box) {
+            box.style.display = "block";
+            box.innerHTML =
+              '<div style="color:var(--warning-text);font-weight:580;">请先点选上方邮箱类型，并填好「邮箱账号」和「邮箱授权码」再测试</div>';
+          }
+          showToast("请先点选邮箱并填好邮箱账号和授权码", "warning");
+          return;
+        }
+        btn.disabled = true;
+        const origText = btn.textContent;
+        btn.textContent = "正在连接邮箱测试...";
+        if (box) {
+          box.style.display = "block";
+          box.innerHTML =
+            '<div style="font-size:12px;color:var(--text-tertiary);">正在连接 ' +
+            escapeHtml(payload.imap_host) +
+            " 检查收件箱...</div>";
+        }
+        try {
+          const res = await apiFetch("/api/v1/inboxes/imap/test", {
+            method: "POST",
+            body: payload,
+          });
+          if (res && res.ok === false) {
+            throw new Error(res.error || res.detail || "邮箱连接测试失败");
+          }
+          const total =
+            res && res.total_messages !== undefined
+              ? res.total_messages
+              : res && res.message_count !== undefined
+              ? res.message_count
+              : res && res.total !== undefined
+              ? res.total
+              : 0;
+          const latestSubj =
+            (res &&
+              (res.latest_subject ||
+                res.last_subject ||
+                (res.latest_email && res.latest_email.subject))) ||
+            "";
+          const latestFrom =
+            (res &&
+              (res.latest_from ||
+                res.latest_sender ||
+                (res.latest_email && res.latest_email.sender))) ||
+            "";
+          if (box) {
+            box.style.display = "block";
+            box.innerHTML =
+              '<div style="color:var(--success-text);font-weight:580;margin-bottom:4px;">邮箱连接测试成功！</div>' +
+              '<div style="font-size:12px;color:var(--text-secondary);">收件箱共有 <strong>' +
+              escapeHtml(String(total)) +
+              "</strong> 封邮件" +
+              (latestSubj
+                ? " · 最新一封标题：「" +
+                  escapeHtml(latestSubj) +
+                  "」" +
+                  (latestFrom ? "（发件人：" + escapeHtml(latestFrom) + "）" : "")
+                : "（当前收件箱暂无邮件）") +
+              "</div>";
+          }
+          showToast("邮箱连接成功！点「保存并开启收信转发」即可生效", "success");
+        } catch (err) {
+          if (box) {
+            box.style.display = "block";
+            box.innerHTML =
+              '<div style="color:var(--danger-text);font-weight:580;margin-bottom:4px;">连接测试未通过</div>' +
+              '<div style="font-size:12px;color:var(--text-secondary);">' +
+              escapeHtml(err.message) +
+              "</div>";
+          }
+          showToast("邮箱测试失败: " + err.message, "error");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
+      });
+    }
+
+    if ($("form-noip-imap")) {
+      $("form-noip-imap").addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        const rawPayload = collectImapFormPayload();
+        const shouldEnable =
+          rawPayload.enabled ||
+          Boolean(
+            rawPayload.imap_host &&
+              rawPayload.email_address &&
+              rawPayload.email_password
+          );
+        const payload = Object.assign({}, rawPayload, { enabled: shouldEnable });
+        if (
+          payload.enabled &&
+          (!payload.imap_host || !payload.email_address || !payload.email_password)
+        ) {
+          showToast("请先点选上方邮箱类型，并填好邮箱账号和授权码", "warning");
+          return;
+        }
+        try {
+          await apiFetch("/api/v1/inboxes/imap", {
+            method: "PUT",
+            body: payload,
+          });
+          await loadInboxesWorkspace(false);
+          showToast(
+            payload.enabled
+              ? "邮箱收信转发已保存并开启！以后收到新邮件会自动转发给你"
+              : "邮箱收信设置已保存",
+            "success"
+          );
+        } catch (err) {
+          showToast("保存失败: " + err.message, "error");
+        }
+      });
+    }
+
+    if ($("noip-imap-enabled")) {
+      $("noip-imap-enabled").addEventListener("change", async function () {
+        const wantEnabled = $("noip-imap-enabled").checked;
+        const payload = collectImapFormPayload(wantEnabled);
+        const curImap =
+          (state.inboxesStatus &&
+            (state.inboxesStatus.imap || state.inboxesStatus.imap_email)) ||
+          {};
+        const hasCreds = Boolean(
+          (payload.imap_host && payload.email_address && payload.email_password) ||
+            (curImap.imap_host &&
+              curImap.email_address &&
+              (curImap.email_password || curImap.has_password))
+        );
+        if (!hasCreds) {
+          if (wantEnabled) {
+            showToast(
+              "请先点选上方邮箱并填好邮箱账号和授权码，再点下方「保存并开启收信转发」",
+              "info"
+            );
+          }
+          return;
+        }
+        try {
+          await apiFetch("/api/v1/inboxes/imap", {
+            method: "PUT",
+            body: payload,
+          });
+          await loadInboxesWorkspace(false);
+          showToast(
+            wantEnabled ? "已开启闲置邮箱自动转发" : "已暂停闲置邮箱自动转发",
+            "success"
+          );
+        } catch (err) {
+          $("noip-imap-enabled").checked = !wantEnabled;
+          showToast("切换失败: " + err.message, "error");
+        }
+      });
+    }
+
+    if ($("noip-relay-enabled")) {
+      $("noip-relay-enabled").addEventListener("change", async function () {
+        const enabled = $("noip-relay-enabled").checked;
+        syncOptinBoxVisibility("noip-relay-enabled", "noip-relay-body");
+        if (!enabled && state.settings && state.settings.media_cloud_relay_enabled) {
+          try {
+            await apiFetch("/api/v1/settings", {
+              method: "PUT",
+              body: { media_cloud_relay_enabled: false },
+            });
+            state.settings.media_cloud_relay_enabled = false;
+            renderPlaygroundMediaRelayHint();
+            await loadInboxesWorkspace(true);
+            showToast("已关闭免公网临时云图床发图", "info");
+          } catch (err) {
+            $("noip-relay-enabled").checked = true;
+            syncOptinBoxVisibility("noip-relay-enabled", "noip-relay-body");
+            showToast("保存失败: " + err.message, "error");
+          }
+        }
+      });
+    }
+
+    if ($("noip-relay-provider")) {
+      $("noip-relay-provider").addEventListener("change", syncNoipRelayProviderBoxes);
+    }
+
+    if ($("form-noip-media-relay")) {
+      $("form-noip-media-relay").addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        const enabled = $("noip-relay-enabled")
+          ? $("noip-relay-enabled").checked
+          : false;
+        const provider =
+          ($("noip-relay-provider") && $("noip-relay-provider").value) ||
+          "ntfy_temp";
+        const customUrl = $("noip-relay-custom-url")
+          ? $("noip-relay-custom-url").value.trim()
+          : "";
+        if (enabled && provider === "custom_http" && !customUrl) {
+          showToast("使用自定义图床时，请先填写图床上传网址", "warning");
+          return;
+        }
+        try {
+          await apiFetch("/api/v1/settings", {
+            method: "PUT",
+            body: {
+              media_cloud_relay_enabled: enabled,
+              media_cloud_relay_provider: provider,
+              media_cloud_relay_server:
+                ($("noip-relay-server") && $("noip-relay-server").value.trim()) ||
+                "https://ntfy.sh",
+              media_cloud_relay_custom_url: customUrl,
+              media_cloud_relay_token: $("noip-relay-token")
+                ? $("noip-relay-token").value.trim()
+                : "",
+              media_cloud_relay_json_path:
+                ($("noip-relay-json-path") &&
+                  $("noip-relay-json-path").value.trim()) ||
+                "data.url",
+            },
+          });
+          await Promise.all([
+            loadRoutingAndSettings(),
+            loadInboxesWorkspace(false),
+          ]);
+          showToast("免公网手机看图设置已保存！", "success");
+        } catch (err) {
+          showToast("保存失败: " + err.message, "error");
+        }
+      });
+    }
+
     // AI Agent mode cards & presets
     document.querySelectorAll("#ag-mode-cards .mode-card").forEach(function (card) {
       card.addEventListener("click", function () {
@@ -3922,6 +9059,7 @@
           method: "PUT",
           body: {
             agent_enabled: $("ag-enabled").checked,
+            agent_suggest_runbooks: $("ag-suggest-runbooks") ? $("ag-suggest-runbooks").checked : false,
             agent_mode: $("ag-mode").value,
             agent_dispatch_strategy: $("ag-strategy").value,
             agent_base_url: $("ag-base-url").value.trim(),
@@ -3942,6 +9080,9 @@
         showToast("保存失败: " + err.message, "error");
       }
     });
+    if ($("btn-new-runbook")) {
+      $("btn-new-runbook").addEventListener("click", function () { openRunbookModal(null); });
+    }
 
     $("ag-pick-history").addEventListener("change", function (ev) {
       const opt = ev.target.selectedOptions[0];
@@ -4038,8 +9179,87 @@
       });
     });
     $("btn-new-approval").addEventListener("click", openCreateApprovalModal);
+    if ($("btn-new-mcp-upstream")) {
+      $("btn-new-mcp-upstream").addEventListener("click", function () { openMcpUpstreamModal(null); });
+    }
+    if ($("btn-new-apptoken")) {
+      $("btn-new-apptoken").addEventListener("click", function () { openAppTokenModal(null); });
+    }
 
-    // Remote Approval Bridge (Cloudflare Tunnel + Telegram Bot Polling)
+    // Remote Approval Bridge (Tailscale Permanent URL + Cloudflare Tunnel + Telegram Bot Polling)
+    if ($("btn-ts-start")) {
+      $("btn-ts-start").addEventListener("click", async function () {
+        const btn = $("btn-ts-start");
+        btn.disabled = true;
+        const origText = btn.textContent;
+        btn.textContent = "正在开启永久网址...";
+        try {
+          const res = await apiFetch("/api/v1/bridges/tailscale/start", {
+            method: "POST",
+            body: {},
+          });
+          if (res && res.status) {
+            state.remoteBridge = res.status;
+            state.bridgesStatus = res.status;
+            if (res.tailscale) {
+              state.remoteBridge.tailscale = res.tailscale;
+              state.bridgesStatus.tailscale = res.tailscale;
+            }
+          }
+          showToast("已开启永久外网网址！重启电脑网址也不会变", "success");
+          await Promise.all([
+            loadBridgesWorkspace(),
+            loadRoutingAndSettings(),
+            loadInboxesWorkspace(true),
+          ]);
+          renderPlaygroundMediaRelayHint();
+        } catch (err) {
+          showToast("开启 Tailscale 外网网址失败: " + err.message, "error");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
+      });
+    }
+    if ($("btn-ts-stop")) {
+      $("btn-ts-stop").addEventListener("click", async function () {
+        const btn = $("btn-ts-stop");
+        btn.disabled = true;
+        const origText = btn.textContent;
+        btn.textContent = "正在关闭...";
+        try {
+          const res = await apiFetch("/api/v1/bridges/tailscale/stop", {
+            method: "POST",
+            body: {},
+          });
+          if (res && res.status) {
+            state.remoteBridge = res.status;
+            state.bridgesStatus = res.status;
+            if (res.tailscale) {
+              state.remoteBridge.tailscale = res.tailscale;
+              state.bridgesStatus.tailscale = res.tailscale;
+            }
+          }
+          showToast("已关闭 Tailscale 外网网址", "info");
+          await Promise.all([
+            loadBridgesWorkspace(),
+            loadRoutingAndSettings(),
+            loadInboxesWorkspace(true),
+          ]);
+          renderPlaygroundMediaRelayHint();
+        } catch (err) {
+          showToast("关闭 Tailscale 外网网址失败: " + err.message, "error");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
+      });
+    }
+    if ($("btn-copy-ts-url")) {
+      $("btn-copy-ts-url").addEventListener("click", function () {
+        copyText($("ts-url-display").value, "Tailscale 永久外网网址");
+      });
+    }
     if ($("btn-tunnel-start")) {
       $("btn-tunnel-start").addEventListener("click", async function () {
         const btn = $("btn-tunnel-start");
@@ -4051,12 +9271,16 @@
             body: { local_url: window.location.origin },
           });
           state.remoteBridge = res.status;
+          state.bridgesStatus = res.status;
+          renderAllBridgesUI();
           renderRemoteBridgeStatus();
           if (res.tunnel && res.tunnel.running && res.tunnel.public_url) {
             showToast("外网链接已开启！现在手机流量也能直接点审批了", "success");
           } else {
             showToast((res.tunnel && res.tunnel.error) || "未能启动隧道，请看卡片提示", "warning");
           }
+          await Promise.all([loadRoutingAndSettings(), loadInboxesWorkspace(true)]);
+          renderPlaygroundMediaRelayHint();
         } catch (err) {
           showToast("启动外网隧道失败: " + err.message, "error");
         } finally {
@@ -4070,8 +9294,12 @@
         try {
           const res = await apiFetch("/api/v1/remote-bridge/tunnel/stop", { method: "POST", body: {} });
           state.remoteBridge = res.status;
+          state.bridgesStatus = res.status;
+          renderAllBridgesUI();
           renderRemoteBridgeStatus();
           showToast("临时外网链接已关闭", "info");
+          await Promise.all([loadRoutingAndSettings(), loadInboxesWorkspace(true)]);
+          renderPlaygroundMediaRelayHint();
         } catch (err) {
           showToast("关闭失败: " + err.message, "error");
         }
@@ -4085,10 +9313,7 @@
     if ($("form-tg-bridge")) {
       $("form-tg-bridge").addEventListener("submit", async function (ev) {
         ev.preventDefault();
-        const chatIds = $("tgb-chat-ids")
-          .value.split(/[,，\s]+/)
-          .map(function (s) { return s.trim(); })
-          .filter(Boolean);
+        const chatIds = parseIdList($("tgb-chat-ids").value);
         try {
           state.remoteBridge = await apiFetch("/api/v1/remote-bridge/telegram", {
             method: "PUT",
@@ -4099,11 +9324,19 @@
               proxy: $("tgb-proxy").value.trim(),
             },
           });
+          state.bridgesStatus = state.remoteBridge;
+          renderAllBridgesUI();
           renderRemoteBridgeStatus();
           showToast("Telegram 远程审批设置已保存", "success");
+          await loadDashboardStats();
         } catch (err) {
           showToast("保存失败: " + err.message, "error");
         }
+      });
+    }
+    if ($("tgb-enabled")) {
+      $("tgb-enabled").addEventListener("change", function () {
+        saveNamedBridge("telegram", { enabled: $("tgb-enabled").checked }, "Telegram 机器人");
       });
     }
 
@@ -4122,7 +9355,14 @@
       });
     }
 
-    // History & Security controls
+    // History sub-tabs & Security controls
+    document.querySelectorAll("#history-subtabs [data-htab]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        switchHistoryTab(btn.getAttribute("data-htab"));
+      });
+    });
+    switchHistoryTab(state.historySubTab);
+
     $("btn-hist-filter").addEventListener("click", function () {
       state.historyOffset = 0;
       loadHistory();

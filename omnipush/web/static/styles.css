@@ -412,6 +412,12 @@ svg.ico {
   border-color: var(--warning-border);
 }
 
+.nav-badge.online {
+  background: var(--success-soft);
+  color: var(--success-text);
+  border-color: var(--success-border);
+}
+
 .sidebar-footer {
   padding-top: 10px;
   margin-top: 8px;
@@ -1910,12 +1916,796 @@ details.advanced-fold[open] .fold-chevron {
   transition: width 0.35s ease;
 }
 
+/* ==========================================================================
+   OmniPush 2.0 Progressive UI Components
+   (Overview Strip, Opt-In Cards, Media Dropzone, Chat Bots, QR Modal, Monitors, Actions, AI Guard)
+   ========================================================================== */
+
+.overview-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.overview-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 15px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--card-shadow);
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  color: var(--text-primary);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.overview-chip:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-surface-2);
+}
+
+.overview-chip-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.overview-chip-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.overview-chip-icon.brand {
+  background: var(--brand-soft);
+  border-color: var(--brand-border);
+  color: var(--brand);
+}
+
+.overview-chip-icon.success {
+  background: var(--success-soft);
+  border-color: var(--success-border);
+  color: var(--success-text);
+}
+
+.overview-chip-icon.info {
+  background: var(--info-soft);
+  border-color: var(--info-border);
+  color: var(--info);
+}
+
+.overview-chip-label {
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--text-primary);
+}
+
+.overview-chip-sub {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+
+.overview-chip-num {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 19px;
+  font-weight: 660;
+  color: var(--text-primary);
+}
+
+.optin-box {
+  padding: 13px 14px;
+  border-radius: 9px;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.optin-box-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.optin-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6.5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: var(--brand-soft);
+  color: var(--brand);
+  border: 1px solid var(--brand-border);
+  margin-left: 6px;
+}
+
+/* Multimodal Image/File Dropzone & Thumbnails */
+.media-dropzone {
+  border: 1.5px dashed var(--border-default);
+  border-radius: 9px;
+  padding: 14px 16px;
+  background: var(--bg-surface-2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.media-dropzone:hover,
+.media-dropzone.dragover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.media-dropzone-text {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.media-preview-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.media-thumb-card {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  max-width: 240px;
+}
+
+.media-thumb-img {
+  width: 38px;
+  height: 38px;
+  border-radius: 5px;
+  object-fit: cover;
+  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+  background: var(--bg-surface-3);
+}
+
+.media-thumb-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.media-thumb-name {
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 145px;
+}
+
+.media-thumb-size {
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+}
+
+/* Chat Bots Workbench & Quick Command Bar */
+.bridges-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.bridge-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 11px;
+  padding: 16px 18px;
+  box-shadow: var(--card-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bridge-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bridge-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 620;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.bridge-card-desc {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-tertiary);
+  line-height: 1.5;
+}
+
+.chatops-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.chatops-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+/* Local Pure-SVG QR Code Modal */
+.qr-modal-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 4px;
+  text-align: center;
+}
+
+.qr-svg-frame {
+  background: #ffffff;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-default);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 224px;
+  min-height: 224px;
+}
+
+.qr-svg-frame svg {
+  display: block;
+  width: 204px;
+  height: 204px;
+}
+
+.qr-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 560;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-default);
+  color: var(--text-secondary);
+}
+
+.qr-status-pill.confirmed {
+  background: var(--success-soft);
+  border-color: var(--success-border);
+  color: var(--success-text);
+}
+
+.qr-status-pill.error {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: var(--danger-text);
+}
+
+/* Watcher Test Run & Runbook Output Panels */
+.inline-result-box {
+  margin-top: 8px;
+  padding: 9px 11px;
+  border-radius: 7px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  word-break: break-word;
+}
+
+.inline-result-box pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-code);
+  color: #e4e4e7;
+  font-size: 11.5px;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+/* Approval Attachments & Dynamic Form Inputs */
+.approval-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.approval-attach-img {
+  max-width: 220px;
+  max-height: 180px;
+  border-radius: 8px;
+  border: 1px solid var(--border-default);
+  object-fit: contain;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.approval-input-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+/* AI Security Lock Rules Editor */
+.guard-rule-row {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr 1.1fr 124px 30px;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+/* One-time Password Reveal Box */
+.token-reveal-box {
+  padding: 13px 14px;
+  border-radius: 9px;
+  background: var(--warning-soft);
+  border: 1px solid var(--warning-border);
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Drawer Media Grid */
+.drawer-media-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.drawer-media-thumb {
+  width: 116px;
+  height: 92px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface-3);
+  transition: transform 0.14s ease;
+}
+
+.drawer-media-thumb:hover {
+  transform: scale(1.03);
+}
+
+/* ==========================================================================
+   Stage 11 Plain-Language & Guided UX Components
+   (Collapsible Opt-In Body, Single-Platform Picker, 3-Step Guides,
+    Auto-Detect Sender Banner, Scenario Templates, KV Editor, Target Preview,
+    Plain-Chinese Log Presets)
+   ========================================================================== */
+
+/* Collapsible Opt-In Body */
+.optin-box-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* Single-Platform Chat Bot Picker Bar */
+.bridge-picker-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--card-shadow);
+}
+
+.bridge-picker-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7.5px 13px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 540;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.bridge-picker-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.bridge-picker-btn.active {
+  background: var(--cta-bg);
+  color: var(--cta-text);
+  border-color: transparent;
+  font-weight: 600;
+  box-shadow: var(--cta-shadow);
+}
+
+.bridge-picker-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+  opacity: 0.45;
+  flex-shrink: 0;
+  transition: background 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+}
+
+.bridge-picker-btn.active .bridge-picker-dot {
+  background: var(--cta-text);
+  opacity: 0.5;
+}
+
+.bridge-picker-dot.online,
+.bridge-picker-btn.active .bridge-picker-dot.online {
+  background: var(--success);
+  opacity: 1;
+  box-shadow: 0 0 0 3px var(--success-soft);
+}
+
+.bridge-picker-dot.warn,
+.bridge-picker-btn.active .bridge-picker-dot.warn {
+  background: var(--warning);
+  opacity: 1;
+  box-shadow: 0 0 0 3px var(--warning-soft);
+}
+
+/* Single Visible Platform Panel Container */
+.bridge-panels-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bridge-panel {
+  max-width: 840px;
+  width: 100%;
+}
+
+/* 3-Step Onboarding Guide Inside Bot Panels */
+.bridge-step-guide {
+  padding: 11px 14px;
+  border-radius: 9px;
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-border);
+  font-size: 12.5px;
+  color: var(--text-primary);
+  line-height: 1.55;
+}
+
+.bridge-step-guide-title {
+  font-size: 12.5px;
+  font-weight: 620;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+
+.bridge-step-guide ol {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-secondary);
+}
+
+.bridge-step-guide li {
+  line-height: 1.55;
+}
+
+/* Auto-Detect Unverified Sender Banner */
+.unverified-sender-slot {
+  width: 100%;
+}
+
+.unverified-sender-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  border-radius: 9px;
+  background: var(--warning-soft);
+  border: 1px solid var(--warning-border);
+  color: var(--text-primary);
+  font-size: 12.5px;
+}
+
+.unverified-sender-text {
+  flex: 1;
+  min-width: 210px;
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+
+.unverified-sender-text strong {
+  color: var(--warning-text);
+  font-weight: 620;
+}
+
+/* 1-Click Beginner Scenario Template Cards */
+.scenario-templates-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.scenario-tpl-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-default);
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--text-primary);
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.1s ease;
+}
+
+.scenario-tpl-btn:hover {
+  border-color: var(--brand-border);
+  background: var(--brand-soft);
+}
+
+.scenario-tpl-btn:active {
+  transform: translateY(0.5px);
+}
+
+.scenario-tpl-btn.active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.scenario-tpl-icon {
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+.scenario-tpl-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.scenario-tpl-sub {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  line-height: 1.35;
+}
+
+/* Visual Key-Value Row Editor (Replaces Raw JSON Textareas) */
+.kv-editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+
+.kv-editor-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) 30px;
+  gap: 6px;
+  align-items: center;
+}
+
+/* URL Content Preview & Clickable JSON Field Pills */
+.preview-result-box {
+  margin-top: 8px;
+  padding: 11px 13px;
+  border-radius: 8px;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-default);
+  font-size: 12px;
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.preview-field-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 185px;
+  overflow-y: auto;
+}
+
+.preview-field-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4.5px 9px;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  color: var(--text-primary);
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11.5px;
+  cursor: pointer;
+  max-width: 100%;
+  text-align: left;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.preview-field-pill:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.preview-excerpt {
+  padding: 9px 11px;
+  border-radius: 7px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+/* Plain-Chinese Log Monitor Preset Checkboxes */
+.log-preset-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+
+/* ==========================================================================
+   Stage 12 No-Public-IP Receiving & Mobile Image Viewing Components
+   ========================================================================== */
+
+.subview-bar {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.noip-reassure-banner {
+  padding: 13px 16px;
+  border-radius: 10px;
+  background: var(--success-soft);
+  border: 1px solid var(--success-border);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.6;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.noip-reassure-title {
+  font-size: 13px;
+  font-weight: 620;
+  color: var(--success-text);
+}
+
+.noip-reassure-text {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.58;
+}
+
+.media-relay-hint-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding: 10px 13px;
+  border-radius: 9px;
+  background: var(--warning-soft);
+  border: 1px solid var(--warning-border);
+  color: var(--text-primary);
+}
+
+.media-relay-hint-text {
+  flex: 1;
+  min-width: 220px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.media-relay-hint-bar.ready {
+  background: var(--success-soft);
+  border-color: var(--success-border);
+}
+
+.media-relay-hint-bar.ready .media-relay-hint-text {
+  color: var(--success-text);
+}
+
 @media (max-width: 1160px) {
   .steps-grid,
-  .stats-grid {
+  .stats-grid,
+  .overview-strip,
+  .bridges-grid {
     grid-template-columns: 1fr;
   }
   .two-col-grid {
+    grid-template-columns: 1fr;
+  }
+  .guard-rule-row {
     grid-template-columns: 1fr;
   }
 }
@@ -1929,6 +2719,13 @@ details.advanced-fold[open] .fold-chevron {
   }
   .form-grid,
   .mode-cards {
+    grid-template-columns: 1fr;
+  }
+  .subview-bar {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .kv-editor-row {
     grid-template-columns: 1fr;
   }
   .topbar {
