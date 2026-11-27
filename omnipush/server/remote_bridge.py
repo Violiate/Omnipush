@@ -13,7 +13,7 @@ import sys
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Set
+from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional, Set, Tuple
 
 import httpx
 
@@ -22,10 +22,19 @@ try:
 except ImportError:  # pragma: no cover
     logger = logging.getLogger("omnipush.server.remote_bridge")
 
+from omnipush.bridges import (
+    BaseInteractiveBridge,
+    ChatOpsRouter,
+    DingTalkStreamBridge,
+    FeishuWSBridge,
+    OneBotWSBridge,
+    WeChatClawBotBridge,
+    WeComAiBotWSBridge,
+)
 from omnipush.channels.base import get_shared_ssl_context
 from omnipush.engine import OmniPushEngine
 from omnipush.formatter import is_safe_url, markdown_to_telegram_html
-from omnipush.models import ApprovalRecord
+from omnipush.models import ApprovalRecord, utc_now_iso
 from omnipush.server.approvals import (
      REJECT_DECISIONS,
     ApprovalConflictError,
@@ -41,6 +50,14 @@ TRYCLOUDFLARE_URL_RE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
 CLOUDFLARED_INSTALL_HINT = (
     "未检测到 cloudflared。Windows 用户可执行 `winget install Cloudflare.cloudflared` "
     "一键免费安装（无需注册账号、零配置开箱即用），macOS 用户可执行 `brew install cloudflared`。"
+)
+
+TAILSCALE_PREV_URL_SETTING_KEY = "tailscale_prev_public_base_url"
+TAILSCALE_MANAGED_URL_SETTING_KEY = "tailscale_managed_public_base_url"
+
+TAILSCALE_INSTALL_HINT = (
+    "未检测到 Tailscale。请前往 https://tailscale.com/download 免费下载安装并登录账号，"
+    "开启后即可获得个人永久免费的固定外网网址（如 https://设备名.ts.net），重启电脑也不会变化。"
 )
 
 _TG_COMMAND_RE = re.compile(
@@ -137,6 +154,45 @@ def detect_cloudflared(custom_bin: str = "") -> Optional[str]:
     return resolved
 
 
+def detect_tailscale(custom_bin: str = "") -> Optional[str]:
+    """
+    Locate the `tailscale` executable across a custom path, system PATH,
+    and standard Windows Tailscale installation directories.
+    """
+    custom_clean = str(custom_bin or "").strip()
+    if custom_clean:
+        expanded = os.path.expanduser(os.path.expandvars(custom_clean))
+        candidate = Path(expanded)
+        if candidate.is_file():
+            return str(candidate)
+        found_custom = shutil.which(expanded)
+        return found_custom if found_custom else None
+
+    for bin_name in ("tailscale", "tailscale.exe"):
+        found = shutil.which(bin_name)
+        if found:
+            return found
+
+    win_bases: List[str] = []
+    if (
+        sys.platform == "win32"
+        or os.environ.get("ProgramFiles")
+        or os.environ.get("ProgramFiles(x86)")
+    ):
+        pf = os.environ.get("ProgramFiles") or r"C:\Program Files"
+        pf86 = os.environ.get("ProgramFiles(x86)") or r"C:\Program Files (x86)"
+        win_bases.extend([pf, pf86])
+
+    for base in win_bases:
+        if not base:
+            continue
+        candidate = Path(base) / "Tailscale" / "tailscale.exe"
+        if candidate.is_file():
+            return str(candidate)
+
+    return None
+
+
 class TelegramApprovalPoller:
     """
     NAT-free outbound Telegram Bot approval bridge.
@@ -155,20 +211,86 @@ class TelegramApprovalPoller:
         engine: OmniPushEngine,
         approval_manager: ApprovalManager,
         http_client: Optional[httpx.AsyncClient] = None,
+        chatops_router: Optional[ChatOpsRouter] = None,
     ) -> None:
         self.storage = storage
         self.engine = engine
         self.approval_manager = approval_manager
         self._http_client = http_client
+        self.chatops_router = chatops_router
 
         self._offset: int = 0
         self.last_error: Optional[str] = None
+        self.last_unverified_sender: Optional[Dict[str, str]] = None
         self._task: Optional[asyncio.Task[None]] = None
         self._closing_tasks: Set[asyncio.Task[Any]] = set()
         self._stop_event: asyncio.Event = asyncio.Event()
         self._subscribed: bool = False
 
         self._ensure_subscribed()
+
+    @staticmethod
+    def _extract_sender_name(from_obj: Any, chat_obj: Any) -> str:
+        for obj in (from_obj, chat_obj):
+            if not isinstance(obj, dict):
+                continue
+            username = str(obj.get("username") or "").strip()
+            first = str(obj.get("first_name") or "").strip()
+            last = str(obj.get("last_name") or "").strip()
+            full_name = " ".join(part for part in (first, last) if part).strip()
+            if full_name and username:
+                return f"{full_name} (@{username})"
+            if username:
+                return f"@{username}"
+            if full_name:
+                return full_name
+            title = str(obj.get("title") or "").strip()
+            if title:
+                return title
+        return ""
+
+    def record_unverified_sender(
+        self,
+        sender_id: str,
+        sender_name: str = "",
+        sample_text: str = "",
+    ) -> None:
+        """Record the latest unauthorized Telegram sender for one-click trust."""
+        clean_id = str(sender_id or "").strip()
+        if not clean_id:
+            return
+        self.last_unverified_sender = {
+            "user_id": clean_id,
+            "sender_name": str(sender_name or "").strip(),
+            "sample_text": str(sample_text or "").strip()[:30],
+            "seen_at": utc_now_iso(),
+        }
+
+    def clear_unverified_sender(self) -> None:
+        """Clear any recorded unverified Telegram sender."""
+        self.last_unverified_sender = None
+
+    def trust_last_unverified_sender(self) -> Dict[str, Any]:
+        """Add `last_unverified_sender['user_id']` into `allowed_chat_ids` and persist."""
+        last = self.last_unverified_sender
+        user_id = str((last or {}).get("user_id") or "").strip()
+        if not user_id:
+            raise ValueError(
+                "还没有收到未绑定账号发来的消息，请先用手机给机器人发一句“你好”！"
+            )
+        merged = self.get_config(mask_secret=False)
+        allowed = list(merged.get("allowed_chat_ids") or [])
+        if user_id not in allowed:
+            allowed.append(user_id)
+        merged["allowed_chat_ids"] = _normalize_chat_ids(allowed)
+        self.storage.set_setting(TELEGRAM_BRIDGE_SETTING_KEY, merged)
+        self.clear_unverified_sender()
+        return {
+            "ok": True,
+            "bridge": "telegram",
+            "trusted_user_id": user_id,
+            "status": self.get_status(),
+        }
 
     @property
     def offset(self) -> int:
@@ -221,8 +343,8 @@ class TelegramApprovalPoller:
         security_warning: Optional[str] = None
         if raw_cfg["enabled"] and not raw_cfg["allowed_chat_ids"]:
             security_warning = (
-                "安全提示：已开启 Telegram 远程审批，但尚未配置 allowed_chat_ids 白名单；"
-                "所有回调与指令将被安全拦截。"
+                "已开启机器人，但还没绑定你本人的账号。"
+                "请用手机给机器人发一句“你好”，然后在下方点击「一键绑定我本人」即可！"
             )
         return {
             **masked_cfg,
@@ -231,6 +353,7 @@ class TelegramApprovalPoller:
             "offset": self._offset,
             "last_error": self.last_error,
             "security_warning": security_warning,
+            "last_unverified_sender": self.last_unverified_sender,
         }
 
     def update_config(self, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -283,6 +406,11 @@ class TelegramApprovalPoller:
             "poll_timeout_seconds": poll_timeout,
         }
         self.storage.set_setting(TELEGRAM_BRIDGE_SETTING_KEY, new_cfg)
+        if (
+            self.last_unverified_sender
+            and self.last_unverified_sender.get("user_id") in allowed_chat_ids
+        ):
+            self.clear_unverified_sender()
         self.last_error = None
 
         # Restart or stop background poller to reflect updated credentials/settings
@@ -464,6 +592,11 @@ class TelegramApprovalPoller:
         message_id = msg_obj.get("message_id")
 
         if not allowed_set:
+            self.record_unverified_sender(
+                sender_id=message_chat_id or from_user_id,
+                sender_name=self._extract_sender_name(from_user, chat_obj),
+                sample_text=data,
+            )
             if cq_id:
                 await self._tg_post(
                     http,
@@ -481,6 +614,11 @@ class TelegramApprovalPoller:
             message_chat_id and message_chat_id in allowed_set
         )
         if not is_authorized:
+            self.record_unverified_sender(
+                sender_id=message_chat_id or from_user_id,
+                sender_name=self._extract_sender_name(from_user, chat_obj),
+                sample_text=data,
+            )
             if cq_id:
                 await self._tg_post(
                     http,
@@ -653,47 +791,63 @@ class TelegramApprovalPoller:
         allowed_set: Set[str],
     ) -> None:
         text = str(msg.get("text") or "").strip()
-        if not text.startswith("/"):
+        chat_obj = msg.get("chat") or {}
+        from_obj = msg.get("from") or {}
+        chat_id = str(chat_obj.get("id") or "").strip()
+        from_user_id = str(from_obj.get("id") or "").strip()
+
+        is_authorized = bool(allowed_set) and (
+            (chat_id and chat_id in allowed_set)
+            or (from_user_id and from_user_id in allowed_set)
+        )
+        if not is_authorized:
+            self.record_unverified_sender(
+                sender_id=chat_id or from_user_id,
+                sender_name=self._extract_sender_name(from_obj, chat_obj),
+                sample_text=text,
+            )
+            if text.startswith("/") and _TG_COMMAND_RE.match(text) and chat_id:
+                reject_text = (
+                    "⛔ 安全拦截：尚未配置 allowed_chat_ids 白名单，拒绝执行批复指令。"
+                    if not allowed_set
+                    else "⛔ 无权操作该审批单"
+                )
+                await self._tg_post(
+                    http,
+                    cfg,
+                    "sendMessage",
+                    {
+                        "chat_id": chat_id,
+                        "text": reject_text,
+                    },
+                )
             return
 
-        match = _TG_COMMAND_RE.match(text)
+        if not text:
+            return
+
+        match = _TG_COMMAND_RE.match(text) if text.startswith("/") else None
         if not match:
+            if self.chatops_router is not None:
+                reply = await self.chatops_router.handle_text(
+                    text,
+                    sender_id=from_user_id or chat_id,
+                    source="telegram",
+                )
+                if reply and chat_id:
+                    await self._tg_post(
+                        http,
+                        cfg,
+                        "sendMessage",
+                        {
+                            "chat_id": chat_id,
+                            "text": reply,
+                        },
+                    )
             return
 
         verb = match.group(1).lower()
         rest = (match.group(2) or "").strip()
-
-        chat_id = str((msg.get("chat") or {}).get("id") or "").strip()
-        from_user_id = str((msg.get("from") or {}).get("id") or "").strip()
-
-        if not allowed_set:
-            if chat_id:
-                await self._tg_post(
-                    http,
-                    cfg,
-                    "sendMessage",
-                    {
-                        "chat_id": chat_id,
-                        "text": "⛔ 安全拦截：尚未配置 allowed_chat_ids 白名单，拒绝执行批复指令。",
-                    },
-                )
-            return
-
-        is_authorized = (chat_id and chat_id in allowed_set) or (
-            from_user_id and from_user_id in allowed_set
-        )
-        if not is_authorized:
-            if chat_id:
-                await self._tg_post(
-                    http,
-                    cfg,
-                    "sendMessage",
-                    {
-                        "chat_id": chat_id,
-                        "text": "⛔ 无权操作该审批单",
-                    },
-                )
-            return
 
         if not rest:
             if chat_id:
@@ -1153,12 +1307,386 @@ class CloudflaredTunnelManager:
         await self.stop_tunnel()
 
 
+class TailscaleFunnelManager:
+    """
+    One-click permanent public HTTPS domain manager powered by Tailscale Funnel
+    (`tailscale funnel --bg --yes <port>`).
+
+    Automatically writes `https://<device>.ts.net` to `public_base_url` when enabled
+    and safely restores the previous `public_base_url` when stopped (unless the user
+    manually changed `public_base_url` to another custom domain in the meantime).
+    """
+
+    def __init__(
+        self,
+        storage: OmniPushStorage,
+        detect_fn: Optional[Callable[[str], Optional[str]]] = None,
+        subprocess_runner: Optional[
+            Callable[..., Awaitable[Tuple[int, str, str]]]
+        ] = None,
+    ) -> None:
+        self.storage = storage
+        self._detect_fn: Callable[[str], Optional[str]] = (
+            detect_fn if detect_fn is not None else detect_tailscale
+        )
+        self._subprocess_runner = subprocess_runner
+
+        self._running: bool = False
+        self._public_url: str = ""
+        self._dns_name: str = ""
+        self._last_error: Optional[str] = None
+        self._managed_prev_url: Optional[str] = None
+        self._managed_set_url: Optional[str] = None
+        self._custom_bin: str = ""
+        self._cached_status: Dict[str, Any] = {
+            "installed": False,
+            "logged_in": False,
+            "running": False,
+            "public_url": "",
+            "dns_name": "",
+            "error": None,
+            "install_hint": TAILSCALE_INSTALL_HINT,
+        }
+
+    def _detect(self, custom_bin: str = "") -> Optional[str]:
+        try:
+            params = inspect.signature(self._detect_fn).parameters
+            accepts_arg = any(
+                p.kind
+                in (
+                    inspect.Parameter.POSITIONAL_ONLY,
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                    inspect.Parameter.VAR_POSITIONAL,
+                )
+                for p in params.values()
+            )
+        except (TypeError, ValueError):
+            accepts_arg = True
+        if accepts_arg:
+            return self._detect_fn(custom_bin)
+        return self._detect_fn()  # type: ignore[call-arg]
+
+    async def _run_cmd(
+        self, argv: List[str], timeout: float = 5.0
+    ) -> Tuple[int, str, str]:
+        if self._subprocess_runner is not None:
+            try:
+                sig = inspect.signature(self._subprocess_runner)
+                has_timeout = "timeout" in sig.parameters or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD
+                    for p in sig.parameters.values()
+                )
+            except (TypeError, ValueError):
+                has_timeout = True
+            res = (
+                self._subprocess_runner(argv, timeout=timeout)
+                if has_timeout
+                else self._subprocess_runner(argv)
+            )
+            if inspect.isawaitable(res):
+                res = await res
+            rc, out, err = res
+            return int(rc), str(out or ""), str(err or "")
+
+        exec_kwargs: Dict[str, Any] = {
+            "stdout": asyncio.subprocess.PIPE,
+            "stderr": asyncio.subprocess.PIPE,
+        }
+        if sys.platform == "win32":
+            exec_kwargs["creationflags"] = getattr(
+                subprocess, "CREATE_NO_WINDOW", 0
+            )
+        proc = await asyncio.create_subprocess_exec(*argv, **exec_kwargs)
+        try:
+            stdout_b, stderr_b = await asyncio.wait_for(
+                proc.communicate(), timeout=max(0.5, float(timeout))
+            )
+        except asyncio.TimeoutError:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=2.0)
+            except Exception:
+                pass
+            raise TimeoutError(f"执行 Tailscale 命令超时 ({timeout:.1f}s)")
+        rc = proc.returncode if proc.returncode is not None else -1
+        out_str = (
+            stdout_b.decode("utf-8", errors="replace").strip()
+            if isinstance(stdout_b, (bytes, bytearray))
+            else str(stdout_b or "").strip()
+        )
+        err_str = (
+            stderr_b.decode("utf-8", errors="replace").strip()
+            if isinstance(stderr_b, (bytes, bytearray))
+            else str(stderr_b or "").strip()
+        )
+        return int(rc), out_str, err_str
+
+    def get_cached_status(self) -> Dict[str, Any]:
+        """Return synchronous cached Tailscale status snapshot."""
+        return dict(self._cached_status)
+
+    async def get_status(self, custom_bin: str = "") -> Dict[str, Any]:
+        """Probe local Tailscale CLI state via `tailscale status --json` and cache result."""
+        effective_custom = str(custom_bin or self._custom_bin or "").strip()
+        bin_path = self._detect(effective_custom)
+        if not bin_path:
+            st: Dict[str, Any] = {
+                "installed": False,
+                "logged_in": False,
+                "running": False,
+                "public_url": "",
+                "dns_name": "",
+                "error": None,
+                "install_hint": TAILSCALE_INSTALL_HINT,
+            }
+            self._cached_status = dict(st)
+            return st
+
+        logged_in = False
+        dns_name = ""
+        err_msg: Optional[str] = None
+        try:
+            rc, stdout_str, stderr_str = await self._run_cmd(
+                [bin_path, "status", "--json"], timeout=5.0
+            )
+            parsed: Optional[Dict[str, Any]] = None
+            if stdout_str:
+                try:
+                    loaded = json.loads(stdout_str)
+                    if isinstance(loaded, dict):
+                        parsed = loaded
+                except json.JSONDecodeError as exc:
+                    err_msg = stderr_str or f"解析 Tailscale 状态失败：{exc}"
+
+            if parsed is not None:
+                backend_state = str(parsed.get("BackendState") or "").strip()
+                logged_in = backend_state == "Running"
+                self_node = (
+                    parsed.get("Self")
+                    if isinstance(parsed.get("Self"), dict)
+                    else {}
+                )
+                dns_name = str(self_node.get("DNSName") or "").strip().rstrip(".")
+                if rc != 0 and not logged_in and stderr_str:
+                    err_msg = stderr_str
+            elif rc != 0 and not err_msg:
+                err_msg = (
+                    stderr_str
+                    or stdout_str
+                    or f"Tailscale 状态检查失败 (code={rc})"
+                )
+        except Exception as exc:
+            err_msg = f"检查 Tailscale 状态失败：{exc}"
+
+        if dns_name:
+            self._dns_name = dns_name
+        elif self._dns_name and self._running:
+            dns_name = self._dns_name
+
+        stored_pub_raw = self.storage.get_setting("public_base_url", "")
+        stored_pub = (
+            "" if stored_pub_raw is None else str(stored_pub_raw).strip().rstrip("/")
+        )
+        expected_url = f"https://{dns_name}" if dns_name else ""
+        is_running = bool(
+            self._running
+            or (expected_url and stored_pub.lower() == expected_url.lower())
+        )
+        public_url = expected_url if (is_running and dns_name) else ""
+        if is_running and public_url:
+            self._public_url = public_url
+        self._last_error = err_msg
+
+        st = {
+            "installed": True,
+            "logged_in": logged_in,
+            "running": is_running,
+            "public_url": public_url,
+            "dns_name": dns_name,
+            "error": err_msg,
+            "install_hint": TAILSCALE_INSTALL_HINT,
+        }
+        self._cached_status = dict(st)
+        return st
+
+    async def start(
+        self, port: int = 8765, custom_bin: str = ""
+    ) -> Dict[str, Any]:
+        """Enable Tailscale Funnel for `port` and persist `https://<dns_name>` into `public_base_url`."""
+        if custom_bin:
+            self._custom_bin = str(custom_bin).strip()
+        effective_custom = str(custom_bin or self._custom_bin or "").strip()
+
+        st = await self.get_status(custom_bin=effective_custom)
+        if not st.get("installed"):
+            err = "尚未检测到 Tailscale，请先安装并登录 Tailscale 后再点击开启。"
+            self._last_error = err
+            raise RuntimeError(err)
+
+        dns_name = str(st.get("dns_name") or "").strip().rstrip(".")
+        if not st.get("logged_in") or not dns_name:
+            err = "Tailscale 尚未登录或未分配设备域名，请先在 Tailscale 客户端完成登录。"
+            self._last_error = err
+            raise RuntimeError(err)
+
+        bin_path = self._detect(effective_custom)
+        if not bin_path:
+            err = "尚未检测到 Tailscale，请先安装并登录 Tailscale 后再点击开启。"
+            self._last_error = err
+            raise RuntimeError(err)
+
+        try:
+            rc, stdout_str, stderr_str = await self._run_cmd(
+                [bin_path, "funnel", "--bg", "--yes", str(int(port))],
+                timeout=15.0,
+            )
+        except Exception as exc:
+            err = f"开启 Tailscale 外网访问失败：{exc}"
+            self._last_error = err
+            raise RuntimeError(err) from exc
+
+        if rc != 0:
+            detail = stderr_str or stdout_str or f"退出码 {rc}"
+            err = f"开启 Tailscale 外网访问失败：{detail}"
+            self._last_error = err
+            raise RuntimeError(err)
+
+        permanent_url = f"https://{dns_name}"
+        current_pub_raw = self.storage.get_setting("public_base_url", "")
+        current_pub = (
+            "" if current_pub_raw is None else str(current_pub_raw).strip()
+        )
+        persisted_managed = str(
+            self.storage.get_setting(TAILSCALE_MANAGED_URL_SETTING_KEY, "") or ""
+        ).strip()
+        already_managed = (
+            (
+                self._managed_set_url is not None
+                and current_pub.rstrip("/").lower()
+                == self._managed_set_url.rstrip("/").lower()
+            )
+            or (
+                bool(persisted_managed)
+                and current_pub.rstrip("/").lower()
+                == persisted_managed.rstrip("/").lower()
+            )
+            or (current_pub.rstrip("/").lower() == permanent_url.lower())
+        )
+        if not already_managed:
+            self._managed_prev_url = current_pub
+            self.storage.set_setting(TAILSCALE_PREV_URL_SETTING_KEY, current_pub)
+        elif self._managed_prev_url is None:
+            saved_prev = self.storage.get_setting(
+                TAILSCALE_PREV_URL_SETTING_KEY, None
+            )
+            if saved_prev is not None:
+                self._managed_prev_url = str(saved_prev)
+            else:
+                self._managed_prev_url = ""
+                self.storage.set_setting(TAILSCALE_PREV_URL_SETTING_KEY, "")
+
+        self.storage.set_setting("public_base_url", permanent_url)
+        self.storage.set_setting(TAILSCALE_MANAGED_URL_SETTING_KEY, permanent_url)
+        self._managed_set_url = permanent_url
+        self._running = True
+        self._public_url = permanent_url
+        self._dns_name = dns_name
+        self._last_error = None
+
+        updated = await self.get_status(custom_bin=effective_custom)
+        updated["installed"] = True
+        updated["logged_in"] = True
+        updated["running"] = True
+        updated["public_url"] = permanent_url
+        updated["dns_name"] = dns_name
+        updated["error"] = None
+        self._cached_status = dict(updated)
+        return updated
+
+    async def stop(self, custom_bin: str = "") -> Dict[str, Any]:
+        """Disable Tailscale Funnel and restore `public_base_url` if still managed by us."""
+        effective_custom = str(custom_bin or self._custom_bin or "").strip()
+        bin_path = self._detect(effective_custom)
+        if bin_path:
+            try:
+                await self._run_cmd(
+                    [bin_path, "funnel", "--https=443", "off"], timeout=10.0
+                )
+            except Exception as exc:
+                logger.debug(f"Tailscale funnel stop ignored error: {exc}")
+
+        managed_url = (
+            self._managed_set_url
+            or self._public_url
+            or str(
+                self.storage.get_setting(TAILSCALE_MANAGED_URL_SETTING_KEY, "")
+                or ""
+            ).strip()
+        )
+        if self._managed_prev_url is not None:
+            prev_url = self._managed_prev_url
+        else:
+            raw_prev = self.storage.get_setting(TAILSCALE_PREV_URL_SETTING_KEY, "")
+            prev_url = "" if raw_prev is None else str(raw_prev)
+
+        current_pub_raw = self.storage.get_setting("public_base_url", "")
+        current_pub = (
+            "" if current_pub_raw is None else str(current_pub_raw).strip()
+        )
+        if (
+            managed_url
+            and current_pub.rstrip("/").lower()
+            == managed_url.rstrip("/").lower()
+        ):
+            self.storage.set_setting("public_base_url", prev_url)
+
+        self.storage.delete_setting(TAILSCALE_MANAGED_URL_SETTING_KEY)
+        self.storage.delete_setting(TAILSCALE_PREV_URL_SETTING_KEY)
+
+        self._running = False
+        self._public_url = ""
+        self._managed_set_url = None
+        self._managed_prev_url = None
+        self._last_error = None
+
+        updated = await self.get_status(custom_bin=effective_custom)
+        updated["running"] = False
+        updated["public_url"] = ""
+        self._cached_status = dict(updated)
+        return updated
+
+
 class RemoteAccessBridge:
     """
-    Unified facade managing both NAT-free remote approval solutions:
+    Unified facade managing all NAT-free remote approval & bidirectional interactive bridges:
     1. `TelegramApprovalPoller` (outbound Telegram Bot inline buttons + long-polling)
     2. `CloudflaredTunnelManager` (one-click temporary `https://*.trycloudflare.com` tunnel)
+    3. `ChatOpsRouter` + 5 domestic/community NAT-free interactive bridges:
+       - `wechat_clawbot` (`WeChatClawBotBridge`)
+       - `wecom_aibot` (`WeComAiBotWSBridge`)
+       - `dingtalk_stream` (`DingTalkStreamBridge`)
+       - `feishu_ws` (`FeishuWSBridge`)
+       - `onebot_ws` (`OneBotWSBridge`)
     """
+
+    _BRIDGE_ALIASES: Dict[str, str] = {
+        "wechat": "wechat_clawbot",
+        "wechat_clawbot": "wechat_clawbot",
+        "clawbot": "wechat_clawbot",
+        "wecom": "wecom_aibot",
+        "wecom_aibot": "wecom_aibot",
+        "dingtalk": "dingtalk_stream",
+        "dingtalk_stream": "dingtalk_stream",
+        "feishu": "feishu_ws",
+        "feishu_ws": "feishu_ws",
+        "lark": "feishu_ws",
+        "onebot": "onebot_ws",
+        "onebot_ws": "onebot_ws",
+        "qq": "onebot_ws",
+    }
 
     def __init__(
         self,
@@ -1167,6 +1695,9 @@ class RemoteAccessBridge:
         approval_manager: ApprovalManager,
         http_client: Optional[httpx.AsyncClient] = None,
         process_factory: Optional[Callable[[List[str]], Any]] = None,
+        runbook_executor: Optional[Any] = None,
+        watchdog_manager: Optional[Any] = None,
+        watcher_manager: Optional[Any] = None,
     ) -> None:
         self.storage = storage
         self.engine = engine
@@ -1186,13 +1717,126 @@ class RemoteAccessBridge:
         )
         self.tunnel = self.tunnel_manager
 
+        self.tailscale_manager = TailscaleFunnelManager(storage=storage)
+
+        self.chatops_router = ChatOpsRouter(
+            storage=storage,
+            engine=engine,
+            approval_manager=approval_manager,
+            runbook_executor=runbook_executor,
+            watchdog_manager=watchdog_manager,
+            watcher_manager=watcher_manager,
+        )
+        self.telegram_poller.chatops_router = self.chatops_router
+
+        self.wechat_clawbot = WeChatClawBotBridge(
+            storage=storage,
+            engine=engine,
+            approval_manager=approval_manager,
+            chatops_router=self.chatops_router,
+            http_client=http_client,
+        )
+        self.wecom_aibot = WeComAiBotWSBridge(
+            storage=storage,
+            engine=engine,
+            approval_manager=approval_manager,
+            chatops_router=self.chatops_router,
+            http_client=http_client,
+        )
+        self.dingtalk_stream = DingTalkStreamBridge(
+            storage=storage,
+            engine=engine,
+            approval_manager=approval_manager,
+            chatops_router=self.chatops_router,
+            http_client=http_client,
+        )
+        self.feishu_ws = FeishuWSBridge(
+            storage=storage,
+            engine=engine,
+            approval_manager=approval_manager,
+            chatops_router=self.chatops_router,
+            http_client=http_client,
+        )
+        self.onebot_ws = OneBotWSBridge(
+            storage=storage,
+            engine=engine,
+            approval_manager=approval_manager,
+            chatops_router=self.chatops_router,
+            http_client=http_client,
+        )
+
+        self._interactive_bridges: Dict[str, BaseInteractiveBridge] = {
+            "wechat_clawbot": self.wechat_clawbot,
+            "wecom_aibot": self.wecom_aibot,
+            "dingtalk_stream": self.dingtalk_stream,
+            "feishu_ws": self.feishu_ws,
+            "onebot_ws": self.onebot_ws,
+        }
+
+    def attach_managers(
+        self,
+        *,
+        runbook_executor: Optional[Any] = None,
+        watchdog_manager: Optional[Any] = None,
+        watcher_manager: Optional[Any] = None,
+    ) -> None:
+        """Wire optional runtime managers into `chatops_router` after construction."""
+        if runbook_executor is not None:
+            self.chatops_router.runbook_executor = runbook_executor
+        if watchdog_manager is not None:
+            self.chatops_router.watchdog_manager = watchdog_manager
+        if watcher_manager is not None:
+            self.chatops_router.watcher_manager = watcher_manager
+
+    def get_bridge(self, bridge_name: str) -> BaseInteractiveBridge:
+        canonical = self._BRIDGE_ALIASES.get(str(bridge_name or "").strip().lower())
+        if not canonical or canonical not in self._interactive_bridges:
+            raise KeyError(f"Unknown interactive bridge: '{bridge_name}'.")
+        return self._interactive_bridges[canonical]
+
+    def get_all_bridges_status(self) -> Dict[str, Any]:
+        """Return masked config & runtime status for all 5 Stage 8 interactive bridges."""
+        return {
+            name: bridge.get_status()
+            for name, bridge in self._interactive_bridges.items()
+        }
+
+    def update_bridge_config(
+        self, bridge_name: str, payload: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Update config for a named interactive bridge (or `'telegram'`), returning its status."""
+        key = str(bridge_name or "").strip().lower()
+        if key == "telegram":
+            return self.telegram_poller.update_config(payload)
+        bridge = self.get_bridge(key)
+        return bridge.update_config(payload)
+
+    def trust_last_sender(self, bridge_name: str) -> Dict[str, Any]:
+        """Promote the last unverified sender for `bridge_name` into its whitelist."""
+        normalized = str(bridge_name or "").strip().lower().replace("-", "_")
+        if normalized in ("telegram", "tg"):
+            return self.telegram_poller.trust_last_unverified_sender()
+        bridge = self.get_bridge(normalized)
+        return bridge.trust_last_unverified_sender()
+
     def get_status(self) -> Dict[str, Any]:
-        """Return masked Telegram bridge config + poller state + Cloudflared tunnel status."""
+        """Return masked Telegram bridge, Cloudflared tunnel, Tailscale, and all interactive bridge statuses."""
         pub = self.storage.get_setting("public_base_url", "")
         return {
             "telegram": self.telegram_poller.get_status(),
             "tunnel": self.tunnel_manager.get_status(),
+            "tailscale": self.tailscale_manager.get_cached_status(),
             "public_base_url": "" if pub is None else str(pub),
+            "chatops_enabled": self.chatops_router.is_chatops_enabled(),
+            "bridges": self.get_all_bridges_status(),
+        }
+
+    async def get_status_async(self) -> Dict[str, Any]:
+        """Return full bridge status with a live async Tailscale Funnel status probe."""
+        ts_st = await self.tailscale_manager.get_status()
+        return {
+            **self.get_status(),
+            "tailscale": ts_st,
         }
 
     def update_telegram_config(self, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -1217,12 +1861,18 @@ class RemoteAccessBridge:
         return await self.tunnel_manager.stop_tunnel()
 
     def start(self) -> bool:
-        """Auto-start Telegram outbound poller if `enabled=True` and `bot_token` is configured."""
-        return self.telegram_poller.start()
+        """Auto-start Telegram poller and any enabled interactive bridges (all opt-in)."""
+        started = self.telegram_poller.start()
+        for bridge in self._interactive_bridges.values():
+            if bridge.start():
+                started = True
+        return started
 
     async def shutdown(self) -> None:
-        """Cleanly stop both Telegram poller and any running Cloudflared tunnel."""
+        """Cleanly stop Telegram poller, all interactive bridges, and any running Cloudflared tunnel."""
         await self.telegram_poller.shutdown()
+        for bridge in self._interactive_bridges.values():
+            await bridge.shutdown()
         await self.tunnel_manager.shutdown()
 
 
@@ -1230,8 +1880,11 @@ __all__ = [
     "TELEGRAM_BRIDGE_SETTING_KEY",
     "CALLBACK_PREFIX",
     "CLOUDFLARED_INSTALL_HINT",
+    "TAILSCALE_INSTALL_HINT",
     "detect_cloudflared",
+    "detect_tailscale",
     "TelegramApprovalPoller",
     "CloudflaredTunnelManager",
+    "TailscaleFunnelManager",
     "RemoteAccessBridge",
 ]

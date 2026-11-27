@@ -4,9 +4,10 @@ import asyncio
 import html
 import json
 import logging
+import urllib.parse
 from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 from pydantic import BaseModel
 
@@ -18,6 +19,7 @@ except ImportError:  # pragma: no cover
 from omnipush.engine import OmniPushEngine
 from omnipush.formatter import render_markdown_fragment
 from omnipush.models import (
+    ApprovalInputField,
     ApprovalRecord,
     MessageFormat,
     MessageLevel,
@@ -25,6 +27,7 @@ from omnipush.models import (
     PushMessage,
     utc_now_iso,
 )
+from omnipush.net_utils import resolve_external_base_url
 from omnipush.storage import OmniPushStorage
 
 REJECT_DECISIONS: frozenset[str] = frozenset({"reject", "deny", "no", "拒绝"})
@@ -162,10 +165,10 @@ class ApprovalManager:
         return record
 
     def resolve_base_url(self, fallback_base_url: str = "http://127.0.0.1:8000") -> str:
-        configured = self.storage.get_setting("public_base_url", default=None)
-        if isinstance(configured, str) and configured.strip():
-            return configured.strip().rstrip("/")
-        return fallback_base_url.strip().rstrip("/")
+        ext = resolve_external_base_url(self.storage, fallback_base_url)
+        if ext:
+            return ext
+        return str(fallback_base_url or "").strip().rstrip("/")
 
     def build_approval_url(
         self, token: str, fallback_base_url: str = "http://127.0.0.1:8000"
@@ -210,10 +213,27 @@ class ApprovalManager:
         base_url: str = "http://127.0.0.1:8000",
         wait: bool = False,
         wait_timeout: float = 30.0,
+        input_fields: Optional[List[Union[ApprovalInputField, Dict[str, Any]]]] = None,
+        attachment_tokens: Optional[List[str]] = None,
+        metadata: Optional[Dict[str, Any]] = None,
     ) -> Tuple[ApprovalRecord, str, PushDispatchReport]:
         clean_options = [str(o).strip() for o in (options or []) if str(o).strip()]
         if not clean_options:
             clean_options = ["approve", "reject"]
+
+        normalized_fields: List[ApprovalInputField] = []
+        for raw_field in input_fields or []:
+            if isinstance(raw_field, ApprovalInputField):
+                normalized_fields.append(raw_field)
+            elif isinstance(raw_field, dict):
+                normalized_fields.append(ApprovalInputField.model_validate(raw_field))
+
+        clean_attachment_tokens = [
+            str(tok).strip()
+            for tok in (attachment_tokens or [])
+            if str(tok).strip()
+        ]
+        clean_metadata = dict(metadata) if isinstance(metadata, dict) else {}
 
         now_dt = datetime.now(timezone.utc)
         expires_at = (
@@ -227,6 +247,9 @@ class ApprovalManager:
             description=description,
             options=clean_options,
             requester=requester or "system",
+            input_fields=normalized_fields,
+            attachment_tokens=clean_attachment_tokens,
+            metadata=clean_metadata,
             created_at=now_dt.isoformat(),
             expires_at=expires_at,
         )
@@ -249,6 +272,16 @@ class ApprovalManager:
             f"- **发起方**: `{record.requester}`",
             f"- **可选操作**: {', '.join(f'`{opt}`' for opt in record.options)}",
         ]
+        if record.input_fields:
+            field_hints = [
+                f"`{f.label}` ({f.key}{'*' if f.required else ''})"
+                for f in record.input_fields
+            ]
+            md_lines.append(f"- **需填写字段**: {', '.join(field_hints)}")
+        if record.attachment_tokens:
+            md_lines.append(
+                f"- **附带图片**: {len(record.attachment_tokens)} 张（点击审批页查看高清大图）"
+            )
         if record.expires_at:
             md_lines.append(f"- **过期时间**: `{record.expires_at}`")
         if record.description:
@@ -297,6 +330,7 @@ class ApprovalManager:
         decision: str,
         comment: Optional[str] = None,
         by_token: bool = False,
+        input_values: Optional[Dict[str, Any]] = None,
     ) -> ApprovalRecord:
         record = (
             self.get_approval_by_token(identifier)
@@ -325,12 +359,24 @@ class ApprovalManager:
             else "approved"
         )
 
+        cleaned_inputs: Optional[Dict[str, Any]] = (
+            dict(input_values) if isinstance(input_values, dict) else None
+        )
+        if new_status != "rejected" and record.input_fields:
+            supplied = cleaned_inputs or {}
+            for field in record.input_fields:
+                if field.required:
+                    raw_val = supplied.get(field.key)
+                    if raw_val is None or str(raw_val).strip() == "":
+                        raise ValueError(f"Missing required input field: {field.key}")
+
         updated = self.storage.update_approval_status(
             identifier=identifier,
             status=new_status,
             decision=decision_clean,
             comment=comment_clean,
             by_token=by_token,
+            input_values=cleaned_inputs,
         )
         if updated is None:  # pragma: no cover
             raise ApprovalNotFoundError(f"Approval '{identifier}' not found.")
@@ -388,23 +434,128 @@ def _format_option_button(opt: str) -> Tuple[str, str]:
     if lower in ("approve", "yes", "ok", "批准", "同意", "通过"):
         label = f"批准执行 ({escaped})" if lower == "approve" else escaped
         return "btn btn-approve", label
+    if lower in ("submit", "提交", "确认提交"):
+        label = f"提交确认 ({escaped})" if lower == "submit" else escaped
+        return "btn btn-approve", label
     if lower in REJECT_DECISIONS or lower in ("驳回", "取消"):
         label = f"拒绝 ({escaped})" if lower == "reject" else escaped
         return "btn btn-reject", label
     return "btn btn-custom", escaped
 
 
+def _render_media_gallery_html(attachment_tokens: List[str]) -> str:
+    """Render centered responsive image gallery for attached media tokens."""
+    if not attachment_tokens:
+        return ""
+    items: List[str] = []
+    for raw_tok in attachment_tokens:
+        tok_clean = str(raw_tok or "").strip()
+        if not tok_clean:
+            continue
+        encoded_tok = urllib.parse.quote(tok_clean, safe="-_.")
+        safe_url = html.escape(f"/media/{encoded_tok}", quote=True)
+        items.append(
+            f'<a class="media-item" href="{safe_url}" target="_blank" rel="noopener">'
+            f'<img src="{safe_url}" alt="审批附件图片" loading="eager"/>'
+            f"</a>"
+        )
+    if not items:
+        return ""
+    return (
+        '<div class="media-gallery" id="media-gallery">\n        '
+        + "\n        ".join(items)
+        + "\n      </div>"
+    )
+
+
+def _render_input_fields_html(input_fields: List[ApprovalInputField]) -> str:
+    """Render mobile-friendly large-font form inputs for pending human-input approvals."""
+    if not input_fields:
+        return ""
+    parts: List[str] = ['<div class="dynamic-inputs-box" id="dynamic-inputs">']
+    for idx, field in enumerate(input_fields):
+        safe_key = html.escape(field.key, quote=True)
+        safe_label = html.escape(field.label, quote=True)
+        safe_placeholder = html.escape(
+            field.placeholder or f"请输入{field.label}", quote=True
+        )
+        input_id = f"dyn-input-{idx}"
+        req_badge = (
+            '<span class="req-star">*</span>'
+            if field.required
+            else '<span class="opt-tag">（选填）</span>'
+        )
+        req_attr = " required" if field.required else ""
+
+        if field.field_type == "select":
+            opt_tags = ['<option value="">-- 请选择 --</option>']
+            for opt_val in field.options:
+                safe_opt = html.escape(str(opt_val), quote=True)
+                opt_tags.append(f'<option value="{safe_opt}">{safe_opt}</option>')
+            control_html = (
+                f'<select id="{input_id}" class="dynamic-input" '
+                f'data-input-key="{safe_key}"{req_attr}>'
+                + "".join(opt_tags)
+                + "</select>"
+            )
+        else:
+            html_type = (
+                field.field_type
+                if field.field_type in ("text", "password", "number")
+                else "text"
+            )
+            inputmode = ' inputmode="decimal"' if html_type == "number" else ""
+            control_html = (
+                f'<input type="{html_type}" id="{input_id}" class="dynamic-input" '
+                f'data-input-key="{safe_key}" placeholder="{safe_placeholder}" '
+                f'autocomplete="off"{inputmode}{req_attr}/>'
+            )
+
+        parts.append(
+            f'  <div class="field-group dynamic-field">\n'
+            f'    <label for="{input_id}">{safe_label}{req_badge}</label>\n'
+            f"    {control_html}\n"
+            f"  </div>"
+        )
+    parts.append("</div>")
+    return "\n        ".join(parts)
+
+
+def _render_submitted_inputs_html(record: ApprovalRecord) -> str:
+    """Render submitted `input_values` on read-only decided pages, masking password fields."""
+    if not record.input_values:
+        return ""
+    field_map = {f.key: f for f in record.input_fields}
+    rows: List[str] = []
+    for k, v in record.input_values.items():
+        spec = field_map.get(k)
+        label = html.escape(spec.label if spec else str(k), quote=True)
+        is_secret = spec is not None and spec.field_type == "password"
+        if is_secret:
+            display_val = "********" if v not in (None, "") else "-"
+        else:
+            display_val = html.escape(
+                "-" if v is None or str(v) == "" else str(v), quote=True
+            )
+        rows.append(
+            f'<div class="result-row"><span>{label}：</span><code>{display_val}</code></div>'
+        )
+    return "\n        ".join(rows)
+
+
 def render_approval_html(record: ApprovalRecord) -> str:
     """
     Render a responsive, Mobile-First standalone HTML5 approval card page
-    with inline CSS + JS, XSS-safe Markdown description, remark input,
-    dynamic action buttons, and read-only badge protection once decided/expired.
+    with inline CSS + JS, optional high-res image gallery, dynamic form inputs,
+    XSS-safe Markdown description, remark input, dynamic action buttons,
+    and read-only badge protection once decided/expired.
     """
     safe_title = html.escape(record.title, quote=True)
     safe_requester = html.escape(record.requester, quote=True)
     safe_created = html.escape(record.created_at, quote=True)
     safe_expires = html.escape(record.expires_at or "长期有效", quote=True)
     safe_id = html.escape(record.id, quote=True)
+    media_gallery_html = _render_media_gallery_html(record.attachment_tokens)
     desc_html = (
         render_markdown_fragment(record.description)
         if record.description
@@ -422,6 +573,7 @@ def render_approval_html(record: ApprovalRecord) -> str:
     )
 
     if record.status == "pending":
+        dynamic_inputs_html = _render_input_fields_html(record.input_fields)
         buttons_html_parts: List[str] = []
         for opt in record.options:
             btn_cls, btn_label = _format_option_button(opt)
@@ -434,6 +586,7 @@ def render_approval_html(record: ApprovalRecord) -> str:
 
         action_section = f"""
       <form id="approval-form" method="post" action="/approve/{html.escape(record.token, quote=True)}/decide" onsubmit="return handleFormSubmit(event)">
+        {dynamic_inputs_html}
         <div class="field-group">
           <label for="comment-input">补充备注（选填）</label>
           <textarea id="comment-input" name="comment" rows="3" placeholder="可输入批复意见、备份要求或附加指令..."></textarea>
@@ -446,6 +599,7 @@ def render_approval_html(record: ApprovalRecord) -> str:
     else:
         safe_decision = html.escape(record.decision or record.status, quote=True)
         safe_decided_at = html.escape(record.decided_at or "-", quote=True)
+        submitted_inputs_block = _render_submitted_inputs_html(record)
         comment_block = ""
         if record.comment:
             comment_block = (
@@ -456,6 +610,7 @@ def render_approval_html(record: ApprovalRecord) -> str:
       <div class="readonly-result" style="background:{bg_color};border-color:{fg_color}30;">
         <div class="readonly-badge" style="color:{fg_color};">{status_text}</div>
         <div class="result-row"><span>最终决策：</span><code>{safe_decision}</code></div>
+        {submitted_inputs_block}
         {comment_block}
         <div class="result-row"><span>处理时间：</span><span>{safe_decided_at}</span></div>
         <div class="readonly-hint">该审批单已锁定生效，不可重复提交。</div>
@@ -468,7 +623,7 @@ def render_approval_html(record: ApprovalRecord) -> str:
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0"/>
-  <title>{safe_title} - OmniPush 远程审批</title>
+  <title>{safe_title} - OmniPush 手机确认</title>
   <style>
     *{{box-sizing:border-box;}}
     body{{margin:0;padding:20px 14px 40px;background:#f7f7f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#09090b;-webkit-font-smoothing:antialiased;}}
@@ -482,13 +637,21 @@ def render_approval_html(record: ApprovalRecord) -> str:
     .meta-row{{display:flex;justify-content:space-between;gap:10px;word-break:break-all;}}
     .meta-label{{color:#71717a;flex-shrink:0;}}
     code{{font-family:Consolas,Menlo,monospace;font-size:12px;background:#f0f0f3;padding:1px 5px;border-radius:4px;color:#09090b;}}
+    .media-gallery{{display:flex;flex-direction:column;align-items:center;gap:10px;margin-bottom:16px;padding:10px;background:#fafafa;border:1px solid rgba(9,9,11,0.08);border-radius:10px;}}
+    .media-item{{display:block;width:100%;text-align:center;}}
+    .media-item img{{max-width:100%;max-height:360px;height:auto;border-radius:8px;border:1px solid rgba(9,9,11,0.08);object-fit:contain;background:#fff;display:inline-block;}}
     .desc-box{{border:1px solid rgba(9,9,11,0.08);border-radius:9px;padding:14px 16px;background:#ffffff;margin-bottom:18px;font-size:13.5px;line-height:1.6;overflow-x:auto;}}
+    .dynamic-inputs-box{{background:#fafafa;border:1px solid rgba(9,9,11,0.08);border-radius:10px;padding:14px 14px 2px;margin-bottom:16px;}}
     .field-group{{margin-bottom:16px;}}
-    .field-group label{{display:block;font-size:12.5px;font-weight:560;color:#52525b;margin-bottom:6px;}}
-    textarea{{width:100%;border:1px solid rgba(9,9,11,0.14);border-radius:8px;padding:9px 11px;font-size:13.5px;font-family:inherit;resize:vertical;outline:none;transition:border-color 0.14s;}}
+    .field-group label{{display:block;font-size:13px;font-weight:600;color:#27272a;margin-bottom:6px;}}
+    .req-star{{color:#dc2626;margin-left:3px;}}
+    .opt-tag{{color:#71717a;font-weight:400;font-size:12px;margin-left:4px;}}
+    .dynamic-input{{width:100%;border:1.5px solid rgba(9,9,11,0.18);border-radius:9px;padding:12px 13px;font-size:16px;font-family:inherit;background:#ffffff;color:#09090b;outline:none;transition:border-color 0.14s,box-shadow 0.14s;}}
+    .dynamic-input:focus{{border-color:#09090b;box-shadow:0 0 0 3px rgba(9,9,11,0.08);}}
+    textarea{{width:100%;border:1px solid rgba(9,9,11,0.14);border-radius:8px;padding:9px 11px;font-size:14px;font-family:inherit;resize:vertical;outline:none;transition:border-color 0.14s;}}
     textarea:focus{{border-color:#09090b;}}
     .btn-group{{display:flex;flex-direction:column;gap:8px;}}
-    .btn{{width:100%;padding:11.5px 16px;border-radius:8px;border:1px solid transparent;font-size:14px;font-weight:580;cursor:pointer;transition:opacity 0.14s,background 0.14s;}}
+    .btn{{width:100%;padding:12px 16px;border-radius:8px;border:1px solid transparent;font-size:14.5px;font-weight:580;cursor:pointer;transition:opacity 0.14s,background 0.14s;}}
     .btn:disabled{{opacity:0.5;cursor:not-allowed;}}
     .btn-approve{{background:#09090b;color:#fafafa;}}
     .btn-approve:hover:not(:disabled){{background:#27272a;}}
@@ -506,7 +669,7 @@ def render_approval_html(record: ApprovalRecord) -> str:
 <body>
   <div class="container">
     <div class="banner">
-      <div class="brand">OmniPush &bull; Human Approval</div>
+      <div class="brand">OmniPush &bull; 手机确认</div>
       <div class="status-pill" id="status-pill">{status_text}</div>
     </div>
     <div class="content">
@@ -517,11 +680,12 @@ def render_approval_html(record: ApprovalRecord) -> str:
         <div class="meta-row"><span class="meta-label">发起时间</span><span>{safe_created}</span></div>
         <div class="meta-row"><span class="meta-label">有效期限</span><span>{safe_expires}</span></div>
       </div>
+      {media_gallery_html}
       <div class="desc-box">{desc_html}</div>
       <div id="decision-area">{action_section}
       </div>
     </div>
-    <div class="footer">OmniPush 通用推送与智能人工审批网关</div>
+    <div class="footer">OmniPush 手机远程确认</div>
   </div>
   <script>
     const APPROVAL_TOKEN = {token_js_literal};
@@ -534,13 +698,20 @@ def render_approval_html(record: ApprovalRecord) -> str:
       const errBox = document.getElementById('error-banner');
       const commentEl = document.getElementById('comment-input');
       const comment = commentEl ? commentEl.value.trim() : '';
+      const inputValues = {{}};
+      document.querySelectorAll('[data-input-key]').forEach(el => {{
+        const key = el.getAttribute('data-input-key');
+        if (key) {{
+          inputValues[key] = typeof el.value === 'string' ? el.value.trim() : el.value;
+        }}
+      }});
       errBox.style.display = 'none';
       buttons.forEach(b => b.disabled = true);
       try {{
         const resp = await fetch('/approve/' + encodeURIComponent(APPROVAL_TOKEN) + '/decide', {{
           method: 'POST',
           headers: {{ 'Content-Type': 'application/json' }},
-          body: JSON.stringify({{ decision: decision, comment: comment }})
+          body: JSON.stringify({{ decision: decision, comment: comment, input_values: inputValues }})
         }});
         if (resp.ok) {{
           window.location.reload();
