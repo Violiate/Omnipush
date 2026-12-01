@@ -310,8 +310,8 @@ python -m omnipush mcp-proxy --upstream my-postgres-mcp
 </div>
 
 <div align="center">
-  <img src="docs/assets/mobile-approvals.png" alt="OmniPush Mobile Approval Pages: MCP Guard Interception & 2FA Form Relay" width="88%" />
-  <p><sub>▲ Live mobile confirmation cards: left blocks an unfiltered <code>DELETE FROM orders;</code> (rejection notes route straight back to the AI to self-correct); right relays 2FA OTP codes &amp; target env to Claude Code</sub></p>
+  <img src="docs/assets/mobile-approvals.png" alt="OmniPush Mobile Approval Pages: MCP Guard Interception & 2FA Form Relay (Light & Auto Dark Mode)" width="88%" />
+  <p><sub>▲ Live mobile confirmation cards (auto Light / Dark mode): left blocks an unfiltered <code>DELETE FROM orders;</code> (rejection notes route straight back to the AI to self-correct); right relays 2FA OTP codes &amp; target env to Claude Code</sub></p>
 </div>
 
 ---

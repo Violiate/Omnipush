@@ -304,8 +304,8 @@ npm run dist
 </div>
 
 <div align="center">
-  <img src="docs/assets/mobile-approvals.png" alt="OmniPush 手机端真实确认页：MCP 防删库拦截与 2FA 验证码回填" width="88%" />
-  <p><sub>▲ 手机端真实确认卡片：左侧拦截 AI 全表删除 <code>DELETE FROM orders;</code>（拒绝时批注会原路喂给 AI 纠偏）；右侧远程替 Claude Code 回填 2FA 验证码与环境选项</sub></p>
+  <img src="docs/assets/mobile-approvals.png" alt="OmniPush 手机端真实确认页：MCP 防删库拦截与 2FA 验证码回填（支持浅色与自动深色模式）" width="88%" />
+  <p><sub>▲ 手机端真实确认卡片（自动跟随系统浅色 / 深色模式）：左侧拦截 AI 全表删除 <code>DELETE FROM orders;</code>（拒绝时批注会原路喂给 AI 纠偏）；右侧远程替 Claude Code 回填 2FA 验证码与环境选项</sub></p>
 </div>
 
 ---

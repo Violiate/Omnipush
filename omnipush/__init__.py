@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-DEFAULT_VERSION = "2.0.1"
+DEFAULT_VERSION = "2.0.2"
 
 
 def _normalize_version(raw: str) -> str:

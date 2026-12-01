@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 
-ARG APP_VERSION=2.0.1
+ARG APP_VERSION=2.0.2
 ARG GIT_SHA=dev
 
 LABEL org.opencontainers.image.title="OmniPush" \

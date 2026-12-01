@@ -204,17 +204,17 @@ def _apply_inline_markdown(escaped_text: str) -> str:
     """Apply bold, italic, and strikethrough formatting to already HTML-escaped text."""
     text = re.sub(
         r"\*\*(.+?)\*\*",
-        r'<strong style="font-weight:600;color:#0f172a;">\1</strong>',
+        r'<strong style="font-weight:600;color:var(--text-primary, #09090b);">\1</strong>',
         escaped_text,
     )
     text = re.sub(
         r"__(.+?)__",
-        r'<strong style="font-weight:600;color:#0f172a;">\1</strong>',
+        r'<strong style="font-weight:600;color:var(--text-primary, #09090b);">\1</strong>',
         text,
     )
     text = re.sub(
         r"~~(.+?)~~",
-        r'<del style="color:#64748b;">\1</del>',
+        r'<del style="color:var(--text-tertiary, #71717a);">\1</del>',
         text,
     )
     text = re.sub(
@@ -246,16 +246,21 @@ def render_markdown_fragment(md_text: str) -> str:
             code_raw = code_raw[:-1]
         escaped_code = html.escape(code_raw, quote=True)
         lang_badge = (
-            f'<div style="font-size:11px;color:#94a3b8;margin-bottom:6px;font-family:monospace;">{lang}</div>'
+            '<div style="font-size:10.5px;letter-spacing:0.06em;text-transform:uppercase;'
+            'color:#a1a1aa;margin-bottom:6px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;">'
+            f"{lang}</div>"
             if lang
             else ""
         )
         block_html = (
-            '<div style="background:#0f172a;color:#e2e8f0;padding:12px 14px;'
-            'border-radius:8px;margin:12px 0;overflow-x:auto;">'
+            '<div style="background:#0c0c0f;color:#e4e4e7;padding:12px 14px;'
+            'border-radius:9px;margin:10px 0;overflow-x:auto;border:1px solid rgba(255,255,255,0.08);">'
             f"{lang_badge}"
-            '<pre style="margin:0;font-family:Consolas,Monaco,monospace;font-size:13px;'
-            f'line-height:1.5;white-space:pre-wrap;word-break:break-word;"><code>{escaped_code}</code></pre>'
+            '<pre style="margin:0;background:transparent;color:inherit;'
+            'font-family:ui-monospace,SFMono-Regular,Consolas,Monaco,monospace;font-size:12.5px;'
+            'line-height:1.55;white-space:pre-wrap;word-break:break-word;">'
+            '<code style="background:transparent;color:inherit;padding:0;border:none;'
+            f'font-family:inherit;font-size:inherit;">{escaped_code}</code></pre>'
             "</div>"
         )
         return _store(block_html)
@@ -270,9 +275,12 @@ def render_markdown_fragment(md_text: str) -> str:
     text = re.sub(
         r"```(.*?)```",
         lambda m: _store(
-            '<pre style="background:#0f172a;color:#e2e8f0;padding:10px 12px;border-radius:8px;'
-            'font-family:Consolas,Monaco,monospace;font-size:13px;overflow-x:auto;">'
-            f"<code>{html.escape(m.group(1), quote=True)}</code></pre>"
+            '<pre style="background:#0c0c0f;color:#e4e4e7;padding:12px 14px;border-radius:9px;'
+            'margin:10px 0;border:1px solid rgba(255,255,255,0.08);'
+            'font-family:ui-monospace,SFMono-Regular,Consolas,Monaco,monospace;font-size:12.5px;'
+            'line-height:1.55;overflow-x:auto;">'
+            '<code style="background:transparent;color:inherit;padding:0;border:none;'
+            f'font-family:inherit;font-size:inherit;">{html.escape(m.group(1), quote=True)}</code></pre>'
         ),
         text,
         flags=re.DOTALL,
@@ -282,8 +290,10 @@ def render_markdown_fragment(md_text: str) -> str:
     def _replace_inline_code(match: re.Match[str]) -> str:
         escaped_code = html.escape(match.group(1), quote=True)
         return _store(
-            '<code style="background:#f1f5f9;color:#be123c;padding:2px 6px;'
-            'border-radius:4px;font-family:Consolas,Monaco,monospace;font-size:0.9em;">'
+            '<code class="md-inline-code" style="background:var(--code-bg, #f1f5f9);'
+            'color:var(--code-fg, #0f172a);border:1px solid var(--code-border, rgba(9,9,11,0.08));'
+            'padding:1.5px 5.5px;border-radius:5px;'
+            'font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:0.88em;">'
             f"{escaped_code}</code>"
         )
 
@@ -298,7 +308,8 @@ def render_markdown_fragment(md_text: str) -> str:
             escaped_url = html.escape(raw_url, quote=True)
             return _store(
                 f'<a href="{escaped_url}" target="_blank" rel="noopener noreferrer" '
-                f'style="color:#2563eb;text-decoration:underline;">{escaped_label}</a>'
+                'style="color:var(--link-fg, #2563eb);text-decoration:underline;text-underline-offset:2px;">'
+                f"{escaped_label}</a>"
             )
         return escaped_label
 
@@ -319,7 +330,7 @@ def render_markdown_fragment(md_text: str) -> str:
         if para_buffer:
             joined = "<br/>".join(_apply_inline_markdown(line) for line in para_buffer)
             out_blocks.append(
-                f'<p style="margin:8px 0;line-height:1.65;color:#334155;">{joined}</p>'
+                f'<p style="margin:8px 0;line-height:1.65;color:var(--text-secondary, #334155);">{joined}</p>'
             )
             para_buffer.clear()
 
@@ -336,8 +347,8 @@ def render_markdown_fragment(md_text: str) -> str:
         if quote_buffer:
             joined = "<br/>".join(_apply_inline_markdown(line) for line in quote_buffer)
             out_blocks.append(
-                '<blockquote style="margin:10px 0;padding:8px 14px;border-left:4px solid #cbd5e1;'
-                f'background:#f8fafc;color:#475569;border-radius:0 6px 6px 0;">{joined}</blockquote>'
+                '<blockquote style="margin:10px 0;padding:8px 14px;border-left:3px solid var(--border-strong, #cbd5e1);'
+                f'background:var(--surface-2, #f8fafc);color:var(--text-secondary, #475569);border-radius:0 6px 6px 0;">{joined}</blockquote>'
             )
             quote_buffer.clear()
 
@@ -364,7 +375,7 @@ def render_markdown_fragment(md_text: str) -> str:
             _flush_lists()
             _flush_quote()
             out_blocks.append(
-                '<hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0;"/>'
+                '<hr style="border:none;border-top:1px solid var(--border, #e2e8f0);margin:14px 0;"/>'
             )
             continue
 
@@ -379,7 +390,7 @@ def render_markdown_fragment(md_text: str) -> str:
             h_content = _apply_inline_markdown(heading_match.group(2))
             out_blocks.append(
                 f'<h{h_level} style="margin:14px 0 8px 0;font-size:{font_sizes[h_level]};'
-                f'font-weight:700;color:#0f172a;line-height:1.35;">{h_content}</h{h_level}>'
+                f'font-weight:650;color:var(--text-primary, #09090b);line-height:1.35;">{h_content}</h{h_level}>'
             )
             continue
 
@@ -402,7 +413,7 @@ def render_markdown_fragment(md_text: str) -> str:
                 in_ol = False
             if not in_ul:
                 out_blocks.append(
-                    '<ul style="margin:8px 0;padding-left:22px;color:#334155;line-height:1.6;">'
+                    '<ul style="margin:8px 0;padding-left:20px;color:var(--text-secondary, #334155);line-height:1.6;">'
                 )
                 in_ul = True
             out_blocks.append(
@@ -419,7 +430,7 @@ def render_markdown_fragment(md_text: str) -> str:
                 in_ul = False
             if not in_ol:
                 out_blocks.append(
-                    '<ol style="margin:8px 0;padding-left:22px;color:#334155;line-height:1.6;">'
+                    '<ol style="margin:8px 0;padding-left:20px;color:var(--text-secondary, #334155);line-height:1.6;">'
                 )
                 in_ol = True
             out_blocks.append(

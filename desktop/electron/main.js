@@ -8,11 +8,13 @@ const {
   Tray,
   ipcMain,
   nativeImage,
+  nativeTheme,
   shell,
 } = require("electron");
-const { spawn } = require("child_process");
+const { execFileSync, spawn } = require("child_process");
 const fs = require("fs");
 const http = require("http");
+const os = require("os");
 const path = require("path");
 
 const HOST = process.env.OMNIPUSH_HOST || "127.0.0.1";
@@ -173,6 +175,27 @@ async function restartPythonBackend() {
   );
 }
 
+function ensureWindowsAumidRegistered(appId, displayName) {
+  if (process.platform !== "win32" || !appId) return;
+  try {
+    const baseDir = path.join(process.env.LOCALAPPDATA || os.homedir(), "OmniPush");
+    fs.mkdirSync(baseDir, { recursive: true });
+    const iconPath = path.join(baseDir, "omnipush.png");
+    if (!fs.existsSync(iconPath) || fs.statSync(iconPath).size === 0) {
+      const b64 = EMBEDDED_TRAY_PNG_DATA_URL.replace(/^data:image\/png;base64,/, "");
+      fs.writeFileSync(iconPath, Buffer.from(b64, "base64"));
+    }
+    const regKey = `HKCU\\Software\\Classes\\AppUserModelId\\${appId}`;
+    const opts = { windowsHide: true, stdio: "ignore", timeout: 3000 };
+    execFileSync("reg.exe", ["add", regKey, "/v", "DisplayName", "/t", "REG_SZ", "/d", displayName || "OmniPush", "/f"], opts);
+    execFileSync("reg.exe", ["add", regKey, "/v", "IconUri", "/t", "REG_SZ", "/d", iconPath, "/f"], opts);
+    execFileSync("reg.exe", ["add", regKey, "/v", "IconBackgroundColor", "/t", "REG_SZ", "/d", "FF18181B", "/f"], opts);
+    execFileSync("reg.exe", ["add", regKey, "/v", "ShowInSettings", "/t", "REG_DWORD", "/d", "1", "/f"], opts);
+  } catch (_) {
+    // Non-fatal: fallback gracefully if registry write is restricted
+  }
+}
+
 function showNativeNotification(title, body) {
   if (Notification.isSupported()) {
     const n = new Notification({
@@ -196,6 +219,10 @@ function isExternalLink(targetUrl) {
   );
 }
 
+function resolveWindowBackgroundColor() {
+  return nativeTheme.shouldUseDarkColors ? "#09090b" : "#f7f7f8";
+}
+
 function createMainWindow() {
   const appIcon = nativeImage.createFromDataURL(EMBEDDED_TRAY_PNG_DATA_URL);
 
@@ -206,7 +233,7 @@ function createMainWindow() {
     minHeight: 640,
     show: false,
     title: "OmniPush — 通用推送与智能排障中枢",
-    backgroundColor: "#f7f7f8",
+    backgroundColor: resolveWindowBackgroundColor(),
     autoHideMenuBar: true,
     icon: appIcon,
     webPreferences: {
@@ -357,8 +384,15 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     if (process.platform === "win32") {
+      ensureWindowsAumidRegistered("io.omnipush.desktop", "OmniPush");
+      ensureWindowsAumidRegistered("OmniPush", "OmniPush");
       app.setAppUserModelId("io.omnipush.desktop");
     }
+    nativeTheme.on("updated", () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.setBackgroundColor(resolveWindowBackgroundColor());
+      }
+    });
     registerIpcHandlers();
     createSystemTray();
     await ensureBackendRunning();

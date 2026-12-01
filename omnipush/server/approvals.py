@@ -4,6 +4,7 @@ import asyncio
 import html
 import json
 import logging
+import re
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 from enum import Enum
@@ -399,26 +400,143 @@ class ApprovalManager:
         self._waiters.clear()
 
 
+_LEADING_EMOJI_RE = re.compile(
+    r"^(?:[\U0001F1E6-\U0001FAFF\U00002600-\U000027BF\U00002300-\U000023FF\U00002B00-\U00002BFF]"
+    r"[\uFE0E\uFE0F\u200D\u20E3\U0001F3FB-\U0001F3FF]*\s*)+"
+)
+
+_BRAND_MARK_SVG = (
+    '<svg class="brand-mark" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">'
+    '<rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="rgba(255,255,255,0.08)" '
+    'stroke="rgba(255,255,255,0.16)" stroke-width="1.2"/>'
+    '<circle cx="10.2" cy="13.8" r="2.1" fill="#f4f4f6"/>'
+    '<path d="M10.2 9.2A4.6 4.6 0 0 1 14.8 13.8" stroke="#f4f4f6" stroke-width="1.6" stroke-linecap="round"/>'
+    '<path d="M10.2 6A7.8 7.8 0 0 1 18 13.8" stroke="rgba(244,244,246,0.48)" stroke-width="1.4" stroke-linecap="round"/>'
+    '<circle cx="17" cy="7" r="1.7" fill="#10b981"/>'
+    "</svg>"
+)
+
+_MOBILE_THEME_CSS = """    :root {
+      color-scheme: light dark;
+      --bg: #f5f5f7;
+      --surface: #ffffff;
+      --surface-2: #fafafa;
+      --surface-3: #f0f0f3;
+      --border: rgba(9, 9, 11, 0.09);
+      --border-strong: rgba(9, 9, 11, 0.18);
+      --text-primary: #09090b;
+      --text-secondary: #52525b;
+      --text-tertiary: #71717a;
+      --cta-bg: #18181b;
+      --cta-hover: #27272a;
+      --cta-text: #fafafa;
+      --code-bg: #f0f0f3;
+      --code-fg: #09090b;
+      --code-border: rgba(9, 9, 11, 0.07);
+      --header-bg: #111114;
+      --header-fg: #f4f4f6;
+      --link-fg: #4f46e5;
+      --focus-ring: rgba(139, 124, 250, 0.18);
+      --focus-border: #6366f1;
+      --shadow: 0 1px 2px rgba(9, 9, 11, 0.04), 0 8px 28px rgba(9, 9, 11, 0.06);
+      --ok-bg: #ecfdf5;
+      --ok-fg: #047857;
+      --ok-bd: #a7f3d0;
+      --warn-bg: #fffbeb;
+      --warn-fg: #b45309;
+      --warn-bd: #fde68a;
+      --err-bg: #fef2f2;
+      --err-fg: #b91c1c;
+      --err-bd: #fecaca;
+      --muted-bg: #f4f4f5;
+      --muted-fg: #52525b;
+      --muted-bd: rgba(9, 9, 11, 0.1);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #09090b;
+        --surface: #111114;
+        --surface-2: #16161a;
+        --surface-3: #1e1e24;
+        --border: rgba(255, 255, 255, 0.09);
+        --border-strong: rgba(255, 255, 255, 0.18);
+        --text-primary: #f4f4f6;
+        --text-secondary: #a1a1aa;
+        --text-tertiary: #71717a;
+        --cta-bg: #f4f4f6;
+        --cta-hover: #ffffff;
+        --cta-text: #09090b;
+        --code-bg: #1e1e24;
+        --code-fg: #e4e4e7;
+        --code-border: rgba(255, 255, 255, 0.08);
+        --header-bg: #16161a;
+        --header-fg: #f4f4f6;
+        --link-fg: #a5b4fc;
+        --focus-ring: rgba(139, 124, 250, 0.26);
+        --focus-border: #8b7cfa;
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.5);
+        --ok-bg: rgba(16, 185, 129, 0.14);
+        --ok-fg: #34d399;
+        --ok-bd: rgba(16, 185, 129, 0.3);
+        --warn-bg: rgba(245, 158, 11, 0.14);
+        --warn-fg: #fbbf24;
+        --warn-bd: rgba(245, 158, 11, 0.3);
+        --err-bg: rgba(239, 68, 68, 0.14);
+        --err-fg: #f87171;
+        --err-bd: rgba(239, 68, 68, 0.32);
+        --muted-bg: rgba(255, 255, 255, 0.07);
+        --muted-fg: #a1a1aa;
+        --muted-bd: rgba(255, 255, 255, 0.12);
+      }
+    }"""
+
+
+def _strip_leading_emoji(text: str) -> str:
+    """Strip leading decorative emoji characters from a display heading without mutating models."""
+    raw = str(text or "")
+    stripped = _LEADING_EMOJI_RE.sub("", raw).strip()
+    return stripped or raw
+
+
+def _render_timestamp_span(iso_str: Optional[str], fallback: str = "-") -> str:
+    """Render a timestamp span with clean server-side fallback and `data-iso` for local TZ formatting."""
+    if not iso_str or not str(iso_str).strip():
+        return f"<span>{html.escape(fallback, quote=True)}</span>"
+    raw = str(iso_str).strip()
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        display = dt.strftime("%Y-%m-%d %H:%M")
+        return (
+            f'<span class="ts" data-iso="{html.escape(raw, quote=True)}">'
+            f"{html.escape(display, quote=True)}</span>"
+        )
+    except ValueError:
+        return f"<span>{html.escape(raw, quote=True)}</span>"
+
+
 def render_approval_not_found_html() -> str:
     """Render a clean mobile-friendly 404 page when an invalid approval token is visited."""
-    return """<!DOCTYPE html>
+    return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0"/>
+  <meta name="color-scheme" content="light dark"/>
   <title>审批单不存在 - OmniPush</title>
-    <style>
-      body{margin:0;padding:24px 16px;background:#f7f7f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#09090b;display:flex;justify-content:center;align-items:center;min-height:85vh;-webkit-font-smoothing:antialiased;}
-      .card{max-width:420px;width:100%;background:#fff;border-radius:14px;padding:32px 24px;text-align:center;box-shadow:0 2px 10px rgba(9,9,11,0.04);border:1px solid rgba(9,9,11,0.08);}
-      .icon-ring{width:44px;height:44px;margin:0 auto 14px;border-radius:10px;background:#f4f4f5;border:1px solid rgba(9,9,11,0.08);display:flex;align-items:center;justify-content:center;color:#52525b;}
-      h1{font-size:16px;font-weight:620;margin:0 0 8px;}
-      p{font-size:13.5px;color:#71717a;margin:0;line-height:1.6;}
-    </style>
+  <style>
+{_MOBILE_THEME_CSS}
+    *{{box-sizing:border-box;}}
+    body{{margin:0;padding:24px 16px;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:var(--text-primary);display:flex;justify-content:center;align-items:center;min-height:85vh;-webkit-font-smoothing:antialiased;}}
+    .card{{max-width:420px;width:100%;background:var(--surface);border-radius:16px;padding:32px 24px;text-align:center;box-shadow:var(--shadow);border:1px solid var(--border);}}
+    .icon-ring{{width:46px;height:46px;margin:0 auto 14px;border-radius:12px;background:var(--surface-3);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--text-secondary);}}
+    h1{{font-size:17px;font-weight:640;letter-spacing:-0.015em;margin:0 0 8px;color:var(--text-primary);}}
+    p{{font-size:13.5px;color:var(--text-secondary);margin:0;line-height:1.6;}}
+  </style>
 </head>
 <body>
   <div class="card">
     <div class="icon-ring">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg>
     </div>
     <h1>审批链接无效或不存在</h1>
     <p>请确认链接是否完整，或返回控制台核实审批状态。</p>
@@ -432,13 +550,13 @@ def _format_option_button(opt: str) -> Tuple[str, str]:
     lower = opt.strip().lower()
     escaped = html.escape(opt, quote=True)
     if lower in ("approve", "yes", "ok", "批准", "同意", "通过"):
-        label = f"批准执行 ({escaped})" if lower == "approve" else escaped
+        label = "批准执行" if lower == "approve" else escaped
         return "btn btn-approve", label
     if lower in ("submit", "提交", "确认提交"):
-        label = f"提交确认 ({escaped})" if lower == "submit" else escaped
+        label = "提交确认" if lower == "submit" else escaped
         return "btn btn-approve", label
     if lower in REJECT_DECISIONS or lower in ("驳回", "取消"):
-        label = f"拒绝 ({escaped})" if lower == "reject" else escaped
+        label = "拒绝" if lower == "reject" else escaped
         return "btn btn-reject", label
     return "btn btn-custom", escaped
 
@@ -469,7 +587,7 @@ def _render_media_gallery_html(attachment_tokens: List[str]) -> str:
 
 
 def _render_input_fields_html(input_fields: List[ApprovalInputField]) -> str:
-    """Render mobile-friendly large-font form inputs for pending human-input approvals."""
+    """Render mobile-friendly form inputs for pending human-input approvals."""
     if not input_fields:
         return ""
     parts: List[str] = ['<div class="dynamic-inputs-box" id="dynamic-inputs">']
@@ -551,24 +669,41 @@ def render_approval_html(record: ApprovalRecord) -> str:
     and read-only badge protection once decided/expired.
     """
     safe_title = html.escape(record.title, quote=True)
+    safe_heading_title = html.escape(_strip_leading_emoji(record.title), quote=True)
     safe_requester = html.escape(record.requester, quote=True)
-    safe_created = html.escape(record.created_at, quote=True)
-    safe_expires = html.escape(record.expires_at or "长期有效", quote=True)
+    created_ts_html = _render_timestamp_span(record.created_at)
+    expires_ts_html = _render_timestamp_span(record.expires_at, fallback="长期有效")
     safe_id = html.escape(record.id, quote=True)
     media_gallery_html = _render_media_gallery_html(record.attachment_tokens)
     desc_html = (
         render_markdown_fragment(record.description)
         if record.description
-        else '<p style="color:#71717a;margin:0;">暂无补充说明</p>'
+        else '<p style="color:var(--text-tertiary, #71717a);margin:0;">暂无补充说明</p>'
     )
 
     status_themes = {
-        "pending": ("#b45309", "#fef3c7", "待人工批复"),
-        "approved": ("#047857", "#ecfdf5", "已批准通过"),
-        "rejected": ("#b91c1c", "#fef2f2", "已拒绝驳回"),
-        "expired": ("#52525b", "#f4f4f5", "已超时过期"),
+        "pending": (
+            "status-warn",
+            "待人工批复",
+            '<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>',
+        ),
+        "approved": (
+            "status-ok",
+            "已批准通过",
+            '<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
+        ),
+        "rejected": (
+            "status-err",
+            "已拒绝驳回",
+            '<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>',
+        ),
+        "expired": (
+            "status-muted",
+            "已超时过期",
+            '<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>',
+        ),
     }
-    fg_color, bg_color, status_text = status_themes.get(
+    status_cls, status_text, status_svg = status_themes.get(
         record.status, status_themes["pending"]
     )
 
@@ -588,7 +723,7 @@ def render_approval_html(record: ApprovalRecord) -> str:
       <form id="approval-form" method="post" action="/approve/{html.escape(record.token, quote=True)}/decide" onsubmit="return handleFormSubmit(event)">
         {dynamic_inputs_html}
         <div class="field-group">
-          <label for="comment-input">补充备注（选填）</label>
+          <label for="comment-input">补充备注<span class="opt-tag">（选填）</span></label>
           <textarea id="comment-input" name="comment" rows="3" placeholder="可输入批复意见、备份要求或附加指令..."></textarea>
         </div>
         <div id="error-banner" class="error-banner" style="display:none;"></div>
@@ -598,7 +733,7 @@ def render_approval_html(record: ApprovalRecord) -> str:
       </form>"""
     else:
         safe_decision = html.escape(record.decision or record.status, quote=True)
-        safe_decided_at = html.escape(record.decided_at or "-", quote=True)
+        decided_ts_html = _render_timestamp_span(record.decided_at)
         submitted_inputs_block = _render_submitted_inputs_html(record)
         comment_block = ""
         if record.comment:
@@ -607,12 +742,12 @@ def render_approval_html(record: ApprovalRecord) -> str:
                 f'<strong>{html.escape(record.comment, quote=True)}</strong></div>'
             )
         action_section = f"""
-      <div class="readonly-result" style="background:{bg_color};border-color:{fg_color}30;">
-        <div class="readonly-badge" style="color:{fg_color};">{status_text}</div>
+      <div class="readonly-result {status_cls}">
+        <div class="readonly-badge">{status_svg}<span>{status_text}</span></div>
         <div class="result-row"><span>最终决策：</span><code>{safe_decision}</code></div>
         {submitted_inputs_block}
         {comment_block}
-        <div class="result-row"><span>处理时间：</span><span>{safe_decided_at}</span></div>
+        <div class="result-row"><span>处理时间：</span>{decided_ts_html}</div>
         <div class="readonly-hint">该审批单已锁定生效，不可重复提交。</div>
       </div>"""
 
@@ -623,62 +758,89 @@ def render_approval_html(record: ApprovalRecord) -> str:
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0"/>
+  <meta name="color-scheme" content="light dark"/>
   <title>{safe_title} - OmniPush 手机确认</title>
   <style>
+{_MOBILE_THEME_CSS}
     *{{box-sizing:border-box;}}
-    body{{margin:0;padding:20px 14px 40px;background:#f7f7f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#09090b;-webkit-font-smoothing:antialiased;}}
-    .container{{max-width:480px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;box-shadow:0 2px 12px rgba(9,9,11,0.05);border:1px solid rgba(9,9,11,0.08);}}
-    .banner{{padding:15px 20px;background:#09090b;color:#f4f4f6;display:flex;justify-content:space-between;align-items:center;gap:12px;}}
-    .brand{{font-size:12px;font-weight:600;letter-spacing:0.04em;color:#a1a1aa;}}
-    .status-pill{{padding:3px 10px;border-radius:6px;font-size:11.5px;font-weight:600;background:{bg_color};color:{fg_color};white-space:nowrap;}}
+    body{{margin:0;padding:20px 14px 44px;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:var(--text-primary);-webkit-font-smoothing:antialiased;}}
+    .container{{max-width:480px;margin:0 auto;background:var(--surface);border-radius:16px;overflow:hidden;box-shadow:var(--shadow);border:1px solid var(--border);}}
+    .banner{{padding:14px 20px;background:var(--header-bg);color:var(--header-fg);display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid rgba(255,255,255,0.06);}}
+    .brand{{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:580;letter-spacing:0.01em;color:rgba(244,244,246,0.78);}}
+    .brand-mark{{flex-shrink:0;display:block;}}
+    .status-pill{{display:inline-flex;align-items:center;gap:6px;padding:3.5px 10px;border-radius:999px;font-size:11.5px;font-weight:600;white-space:nowrap;border:1px solid transparent;}}
+    .status-dot{{width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0;}}
+    .status-pill.status-warn{{background:rgba(245,158,11,0.16);color:#fbbf24;border-color:rgba(245,158,11,0.32);}}
+    .status-pill.status-ok{{background:rgba(16,185,129,0.16);color:#34d399;border-color:rgba(16,185,129,0.32);}}
+    .status-pill.status-err{{background:rgba(239,68,68,0.16);color:#f87171;border-color:rgba(239,68,68,0.32);}}
+    .status-pill.status-muted{{background:rgba(255,255,255,0.09);color:#a1a1aa;border-color:rgba(255,255,255,0.14);}}
     .content{{padding:22px 20px;}}
-    .title{{font-size:18px;font-weight:640;letter-spacing:-0.015em;line-height:1.4;margin:0 0 16px;color:#09090b;}}
-    .meta-grid{{background:#fafafa;border:1px solid rgba(9,9,11,0.07);border-radius:9px;padding:12px 14px;font-size:12.5px;color:#52525b;margin-bottom:16px;display:grid;gap:7px;}}
-    .meta-row{{display:flex;justify-content:space-between;gap:10px;word-break:break-all;}}
-    .meta-label{{color:#71717a;flex-shrink:0;}}
-    code{{font-family:Consolas,Menlo,monospace;font-size:12px;background:#f0f0f3;padding:1px 5px;border-radius:4px;color:#09090b;}}
-    .media-gallery{{display:flex;flex-direction:column;align-items:center;gap:10px;margin-bottom:16px;padding:10px;background:#fafafa;border:1px solid rgba(9,9,11,0.08);border-radius:10px;}}
+    .title{{font-size:18.5px;font-weight:650;letter-spacing:-0.018em;line-height:1.4;margin:0 0 16px;color:var(--text-primary);}}
+    .meta-grid{{background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:12px 14px;font-size:12.5px;color:var(--text-secondary);margin-bottom:16px;display:grid;gap:8px;}}
+    .meta-row{{display:flex;justify-content:space-between;align-items:center;gap:12px;word-break:break-all;}}
+    .meta-row strong{{color:var(--text-primary);font-weight:580;}}
+    .meta-label{{color:var(--text-tertiary);flex-shrink:0;}}
+    .ts{{font-variant-numeric:tabular-nums;color:var(--text-primary);font-weight:500;}}
+    code{{font-family:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace;font-size:12px;background:var(--code-bg);color:var(--code-fg);border:1px solid var(--code-border);padding:1.5px 5.5px;border-radius:5px;}}
+    pre code{{background:transparent;color:inherit;padding:0;border:none;font-size:inherit;border-radius:0;}}
+    .media-gallery{{display:flex;flex-direction:column;align-items:center;gap:10px;margin-bottom:16px;padding:10px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;}}
     .media-item{{display:block;width:100%;text-align:center;}}
-    .media-item img{{max-width:100%;max-height:360px;height:auto;border-radius:8px;border:1px solid rgba(9,9,11,0.08);object-fit:contain;background:#fff;display:inline-block;}}
-    .desc-box{{border:1px solid rgba(9,9,11,0.08);border-radius:9px;padding:14px 16px;background:#ffffff;margin-bottom:18px;font-size:13.5px;line-height:1.6;overflow-x:auto;}}
-    .dynamic-inputs-box{{background:#fafafa;border:1px solid rgba(9,9,11,0.08);border-radius:10px;padding:14px 14px 2px;margin-bottom:16px;}}
-    .field-group{{margin-bottom:16px;}}
-    .field-group label{{display:block;font-size:13px;font-weight:600;color:#27272a;margin-bottom:6px;}}
-    .req-star{{color:#dc2626;margin-left:3px;}}
-    .opt-tag{{color:#71717a;font-weight:400;font-size:12px;margin-left:4px;}}
-    .dynamic-input{{width:100%;border:1.5px solid rgba(9,9,11,0.18);border-radius:9px;padding:12px 13px;font-size:16px;font-family:inherit;background:#ffffff;color:#09090b;outline:none;transition:border-color 0.14s,box-shadow 0.14s;}}
-    .dynamic-input:focus{{border-color:#09090b;box-shadow:0 0 0 3px rgba(9,9,11,0.08);}}
-    textarea{{width:100%;border:1px solid rgba(9,9,11,0.14);border-radius:8px;padding:9px 11px;font-size:14px;font-family:inherit;resize:vertical;outline:none;transition:border-color 0.14s;}}
-    textarea:focus{{border-color:#09090b;}}
-    .btn-group{{display:flex;flex-direction:column;gap:8px;}}
-    .btn{{width:100%;padding:12px 16px;border-radius:8px;border:1px solid transparent;font-size:14.5px;font-weight:580;cursor:pointer;transition:opacity 0.14s,background 0.14s;}}
+    .media-item img{{max-width:100%;max-height:360px;height:auto;border-radius:8px;border:1px solid var(--border);object-fit:contain;background:var(--surface);display:inline-block;}}
+    .desc-box{{border:1px solid var(--border);border-radius:10px;padding:14px 16px;background:var(--surface);margin-bottom:18px;font-size:13.5px;line-height:1.65;color:var(--text-secondary);overflow-x:auto;}}
+    .desc-box > :first-child{{margin-top:0 !important;}}
+    .desc-box > :last-child{{margin-bottom:0 !important;}}
+    .dynamic-inputs-box{{background:var(--surface-2);border:1px solid var(--border);border-radius:11px;padding:14px 14px 2px;margin-bottom:16px;}}
+    .field-group{{margin-bottom:15px;}}
+    .field-group label{{display:block;font-size:13px;font-weight:580;color:var(--text-primary);margin-bottom:6px;}}
+    .req-star{{color:var(--err-fg);margin-left:3px;}}
+    .opt-tag{{color:var(--text-tertiary);font-weight:400;font-size:12px;margin-left:4px;}}
+    .dynamic-input,textarea{{width:100%;border:1px solid var(--border-strong);border-radius:9px;padding:10.5px 12px;font-size:15px;line-height:1.45;font-family:inherit;background-color:var(--surface);color:var(--text-primary);outline:none;transition:border-color 0.15s ease,box-shadow 0.15s ease,background-color 0.15s ease;}}
+    .dynamic-input::placeholder,textarea::placeholder{{color:var(--text-tertiary);}}
+    .dynamic-input:focus,textarea:focus,.dynamic-input:focus-visible,textarea:focus-visible{{border-color:var(--focus-border);box-shadow:0 0 0 3px var(--focus-ring);}}
+    select.dynamic-input{{appearance:none;-webkit-appearance:none;padding-right:36px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center;background-size:16px 16px;cursor:pointer;}}
+    textarea{{resize:vertical;min-height:84px;}}
+    .btn-group{{display:flex;flex-direction:column;gap:9px;margin-top:4px;}}
+    .btn{{width:100%;padding:12px 16px;border-radius:9px;border:1px solid transparent;font-size:15px;font-weight:590;letter-spacing:-0.005em;cursor:pointer;transition:transform 0.08s ease,opacity 0.15s ease,background-color 0.15s ease,border-color 0.15s ease;}}
+    .btn:active:not(:disabled){{transform:scale(0.992);}}
+    .btn:focus-visible{{outline:none;box-shadow:0 0 0 3px var(--focus-ring);}}
     .btn:disabled{{opacity:0.5;cursor:not-allowed;}}
-    .btn-approve{{background:#09090b;color:#fafafa;}}
-    .btn-approve:hover:not(:disabled){{background:#27272a;}}
-    .btn-reject{{background:#ffffff;color:#dc2626;border-color:rgba(220,38,38,0.32);}}
-    .btn-reject:hover:not(:disabled){{background:#fef2f2;}}
-    .btn-custom{{background:#f4f4f5;color:#09090b;border-color:rgba(9,9,11,0.12);}}
-    .error-banner{{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:8px;padding:9px 12px;font-size:12.5px;margin-bottom:12px;}}
-    .readonly-result{{border:1px solid rgba(9,9,11,0.1);border-radius:9px;padding:15px 16px;}}
-    .readonly-badge{{font-size:15px;font-weight:620;margin-bottom:8px;}}
-    .result-row{{font-size:13px;color:#3f3f46;margin:5px 0;line-height:1.5;word-break:break-word;}}
-    .readonly-hint{{margin-top:8px;font-size:11.5px;color:#71717a;}}
-    .footer{{padding:11px 20px;background:#fafafa;border-top:1px solid rgba(9,9,11,0.06);font-size:11.5px;color:#a1a1aa;text-align:center;}}
+    .btn-approve{{background:var(--cta-bg);color:var(--cta-text);}}
+    .btn-approve:hover:not(:disabled){{background:var(--cta-hover);}}
+    .btn-reject{{background:var(--surface);color:var(--err-fg);border-color:var(--err-bd);}}
+    .btn-reject:hover:not(:disabled){{background:var(--err-bg);}}
+    .btn-custom{{background:var(--surface-3);color:var(--text-primary);border-color:var(--border);}}
+    .btn-custom:hover:not(:disabled){{border-color:var(--border-strong);}}
+    .error-banner{{background:var(--err-bg);color:var(--err-fg);border:1px solid var(--err-bd);border-radius:9px;padding:10px 12px;font-size:12.5px;margin-bottom:12px;line-height:1.5;}}
+    .readonly-result{{border:1px solid var(--border);border-radius:11px;padding:16px;}}
+    .readonly-result.status-ok{{background:var(--ok-bg);border-color:var(--ok-bd);}}
+    .readonly-result.status-ok .readonly-badge{{color:var(--ok-fg);}}
+    .readonly-result.status-err{{background:var(--err-bg);border-color:var(--err-bd);}}
+    .readonly-result.status-err .readonly-badge{{color:var(--err-fg);}}
+    .readonly-result.status-warn{{background:var(--warn-bg);border-color:var(--warn-bd);}}
+    .readonly-result.status-warn .readonly-badge{{color:var(--warn-fg);}}
+    .readonly-result.status-muted{{background:var(--muted-bg);border-color:var(--muted-bd);}}
+    .readonly-result.status-muted .readonly-badge{{color:var(--muted-fg);}}
+    .readonly-badge{{display:inline-flex;align-items:center;gap:7px;font-size:15px;font-weight:640;margin-bottom:10px;}}
+    .readonly-badge .ico{{flex-shrink:0;}}
+    .result-row{{font-size:13px;color:var(--text-secondary);margin:6px 0;line-height:1.55;word-break:break-word;}}
+    .result-row strong{{color:var(--text-primary);}}
+    .readonly-hint{{margin-top:10px;font-size:11.5px;color:var(--text-tertiary);}}
+    .footer{{padding:12px 20px;background:var(--surface-2);border-top:1px solid var(--border);font-size:11.5px;color:var(--text-tertiary);text-align:center;}}
   </style>
 </head>
 <body>
   <div class="container">
     <div class="banner">
-      <div class="brand">OmniPush &bull; 手机确认</div>
-      <div class="status-pill" id="status-pill">{status_text}</div>
+      <div class="brand">{_BRAND_MARK_SVG}<span>OmniPush &middot; 手机确认</span></div>
+      <div class="status-pill {status_cls}" id="status-pill"><span class="status-dot"></span>{status_text}</div>
     </div>
     <div class="content">
-      <h1 class="title">{safe_title}</h1>
+      <h1 class="title">{safe_heading_title}</h1>
       <div class="meta-grid">
         <div class="meta-row"><span class="meta-label">审批单号</span><code>{safe_id}</code></div>
         <div class="meta-row"><span class="meta-label">发起服务</span><strong>{safe_requester}</strong></div>
-        <div class="meta-row"><span class="meta-label">发起时间</span><span>{safe_created}</span></div>
-        <div class="meta-row"><span class="meta-label">有效期限</span><span>{safe_expires}</span></div>
+        <div class="meta-row"><span class="meta-label">发起时间</span>{created_ts_html}</div>
+        <div class="meta-row"><span class="meta-label">有效期限</span>{expires_ts_html}</div>
       </div>
       {media_gallery_html}
       <div class="desc-box">{desc_html}</div>
@@ -689,6 +851,24 @@ def render_approval_html(record: ApprovalRecord) -> str:
   </div>
   <script>
     const APPROVAL_TOKEN = {token_js_literal};
+    (function formatLocalTimestamps() {{
+      document.querySelectorAll('[data-iso]').forEach(function (el) {{
+        var iso = el.getAttribute('data-iso');
+        if (!iso) return;
+        var d = new Date(iso);
+        if (!isNaN(d.getTime())) {{
+          el.textContent = d.toLocaleString('zh-CN', {{
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false
+          }});
+        }}
+      }});
+    }})();
     function handleFormSubmit(ev) {{
       ev.preventDefault();
       return false;

@@ -185,6 +185,86 @@ class TopicManager:
         return targets
 
 
+_BRAND_MARK_SVG = (
+    '<svg class="brand-mark" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">'
+    '<rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="rgba(255,255,255,0.08)" '
+    'stroke="rgba(255,255,255,0.16)" stroke-width="1.2"/>'
+    '<circle cx="10.2" cy="13.8" r="2.1" fill="#f4f4f6"/>'
+    '<path d="M10.2 9.2A4.6 4.6 0 0 1 14.8 13.8" stroke="#f4f4f6" stroke-width="1.6" stroke-linecap="round"/>'
+    '<path d="M10.2 6A7.8 7.8 0 0 1 18 13.8" stroke="rgba(244,244,246,0.48)" stroke-width="1.4" stroke-linecap="round"/>'
+    '<circle cx="17" cy="7" r="1.7" fill="#10b981"/>'
+    "</svg>"
+)
+
+_MOBILE_THEME_CSS = """    :root {
+      color-scheme: light dark;
+      --bg: #f5f5f7;
+      --surface: #ffffff;
+      --surface-2: #fafafa;
+      --surface-3: #f0f0f3;
+      --border: rgba(9, 9, 11, 0.09);
+      --border-strong: rgba(9, 9, 11, 0.18);
+      --text-primary: #09090b;
+      --text-secondary: #52525b;
+      --text-tertiary: #71717a;
+      --cta-bg: #18181b;
+      --cta-hover: #27272a;
+      --cta-text: #fafafa;
+      --code-bg: #f0f0f3;
+      --code-fg: #09090b;
+      --code-border: rgba(9, 9, 11, 0.07);
+      --header-bg: #111114;
+      --header-fg: #f4f4f6;
+      --link-fg: #4f46e5;
+      --focus-ring: rgba(139, 124, 250, 0.18);
+      --focus-border: #6366f1;
+      --shadow: 0 1px 2px rgba(9, 9, 11, 0.04), 0 8px 28px rgba(9, 9, 11, 0.06);
+      --ok-bg: #ecfdf5;
+      --ok-fg: #047857;
+      --ok-bd: #a7f3d0;
+      --warn-bg: #fffbeb;
+      --warn-fg: #b45309;
+      --warn-bd: #fde68a;
+      --err-bg: #fef2f2;
+      --err-fg: #b91c1c;
+      --err-bd: #fecaca;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #09090b;
+        --surface: #111114;
+        --surface-2: #16161a;
+        --surface-3: #1e1e24;
+        --border: rgba(255, 255, 255, 0.09);
+        --border-strong: rgba(255, 255, 255, 0.18);
+        --text-primary: #f4f4f6;
+        --text-secondary: #a1a1aa;
+        --text-tertiary: #71717a;
+        --cta-bg: #f4f4f6;
+        --cta-hover: #ffffff;
+        --cta-text: #09090b;
+        --code-bg: #1e1e24;
+        --code-fg: #e4e4e7;
+        --code-border: rgba(255, 255, 255, 0.08);
+        --header-bg: #16161a;
+        --header-fg: #f4f4f6;
+        --link-fg: #a5b4fc;
+        --focus-ring: rgba(139, 124, 250, 0.26);
+        --focus-border: #8b7cfa;
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.5);
+        --ok-bg: rgba(16, 185, 129, 0.14);
+        --ok-fg: #34d399;
+        --ok-bd: rgba(16, 185, 129, 0.3);
+        --warn-bg: rgba(245, 158, 11, 0.14);
+        --warn-fg: #fbbf24;
+        --warn-bd: rgba(245, 158, 11, 0.3);
+        --err-bg: rgba(239, 68, 68, 0.14);
+        --err-fg: #f87171;
+        --err-bd: rgba(239, 68, 68, 0.32);
+      }
+    }"""
+
+
 def render_subscribe_html(
     topic: Optional[TopicItem],
     success_msg: str = "",
@@ -197,22 +277,28 @@ def render_subscribe_html(
     plus optional invite code verification.
     """
     if topic is None:
-        return """<!DOCTYPE html>
+        return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0"/>
+  <meta name="color-scheme" content="light dark"/>
   <title>订阅频道不存在 - OmniPush</title>
   <style>
-    *{box-sizing:border-box;}
-    body{margin:0;padding:24px 16px;background:#f7f7f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#09090b;display:flex;justify-content:center;align-items:center;min-height:85vh;}
-    .card{max-width:420px;width:100%;background:#fff;border-radius:14px;padding:32px 24px;text-align:center;box-shadow:0 2px 10px rgba(9,9,11,0.05);border:1px solid rgba(9,9,11,0.08);}
-    h1{font-size:17px;font-weight:620;margin:0 0 8px;}
-    p{font-size:13.5px;color:#71717a;margin:0;line-height:1.6;}
+{_MOBILE_THEME_CSS}
+    *{{box-sizing:border-box;}}
+    body{{margin:0;padding:24px 16px;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:var(--text-primary);display:flex;justify-content:center;align-items:center;min-height:85vh;-webkit-font-smoothing:antialiased;}}
+    .card{{max-width:420px;width:100%;background:var(--surface);border-radius:16px;padding:32px 24px;text-align:center;box-shadow:var(--shadow);border:1px solid var(--border);}}
+    .icon-ring{{width:46px;height:46px;margin:0 auto 14px;border-radius:12px;background:var(--surface-3);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--text-secondary);}}
+    h1{{font-size:17px;font-weight:640;letter-spacing:-0.015em;margin:0 0 8px;color:var(--text-primary);}}
+    p{{font-size:13.5px;color:var(--text-secondary);margin:0;line-height:1.6;}}
   </style>
 </head>
 <body>
   <div class="card">
+    <div class="icon-ring">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg>
+    </div>
     <h1>订阅频道不存在</h1>
     <p>请确认订阅链接是否正确，或联系频道创建者核实。</p>
   </div>
@@ -229,22 +315,33 @@ def render_subscribe_html(
             if not topic.enabled
             else "该频道未开启公开自助订阅，请联系管理员帮你添加。"
         )
+        icon_svg = (
+            '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="10" y1="9" x2="10" y2="15"/><line x1="14" y1="9" x2="14" y2="15"/></svg>'
+            if not topic.enabled
+            else '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>'
+        )
         return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0"/>
+  <meta name="color-scheme" content="light dark"/>
   <title>{safe_title} - OmniPush 频道订阅</title>
   <style>
+{_MOBILE_THEME_CSS}
     *{{box-sizing:border-box;}}
-    body{{margin:0;padding:24px 16px;background:#f7f7f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#09090b;display:flex;justify-content:center;align-items:center;min-height:85vh;}}
-    .card{{max-width:440px;width:100%;background:#fff;border-radius:14px;padding:28px 24px;text-align:center;box-shadow:0 2px 10px rgba(9,9,11,0.05);border:1px solid rgba(9,9,11,0.08);}}
-    h1{{font-size:18px;font-weight:640;margin:0 0 8px;}}
-    p{{font-size:13.5px;color:#71717a;margin:0;line-height:1.6;}}
+    body{{margin:0;padding:24px 16px;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:var(--text-primary);display:flex;justify-content:center;align-items:center;min-height:85vh;-webkit-font-smoothing:antialiased;}}
+    .card{{max-width:440px;width:100%;background:var(--surface);border-radius:16px;padding:30px 24px;text-align:center;box-shadow:var(--shadow);border:1px solid var(--border);}}
+    .icon-ring{{width:46px;height:46px;margin:0 auto 14px;border-radius:12px;background:var(--surface-3);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--text-secondary);}}
+    .slug-tag{{display:inline-block;margin-bottom:10px;font-family:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace;font-size:11.5px;padding:2.5px 9px;border-radius:999px;background:var(--code-bg);color:var(--text-secondary);border:1px solid var(--code-border);}}
+    h1{{font-size:18px;font-weight:640;letter-spacing:-0.015em;margin:0 0 8px;color:var(--text-primary);}}
+    p{{font-size:13.5px;color:var(--text-secondary);margin:0;line-height:1.6;}}
   </style>
 </head>
 <body>
   <div class="card">
+    <div class="icon-ring">{icon_svg}</div>
+    <div class="slug-tag">#{safe_slug}</div>
     <h1>{safe_title}</h1>
     <p>{html.escape(reason, quote=True)}</p>
   </div>
@@ -261,11 +358,19 @@ def render_subscribe_html(
                 f'<a href="{safe_unsub}">{safe_unsub}</a></div>'
             )
         banners.append(
-            f'<div class="banner-msg banner-ok"><strong>✓ {html.escape(success_msg, quote=True)}</strong>{unsub_part}</div>'
+            '<div class="banner-msg banner-ok">'
+            '<div class="banner-head">'
+            '<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>'
+            f'<strong>{html.escape(success_msg, quote=True)}</strong>'
+            f"</div>{unsub_part}</div>"
         )
     if error_msg:
         banners.append(
-            f'<div class="banner-msg banner-err"><strong>! {html.escape(error_msg, quote=True)}</strong></div>'
+            '<div class="banner-msg banner-err">'
+            '<div class="banner-head">'
+            '<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg>'
+            f'<strong>{html.escape(error_msg, quote=True)}</strong>'
+            "</div></div>"
         )
     banners_html = "\n      ".join(banners)
 
@@ -282,39 +387,49 @@ def render_subscribe_html(
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0"/>
+  <meta name="color-scheme" content="light dark"/>
   <title>订阅「{safe_title}」 - OmniPush</title>
   <style>
+{_MOBILE_THEME_CSS}
     *{{box-sizing:border-box;}}
-    body{{margin:0;padding:20px 14px 42px;background:#f7f7f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#09090b;-webkit-font-smoothing:antialiased;}}
-    .container{{max-width:490px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;box-shadow:0 2px 12px rgba(9,9,11,0.05);border:1px solid rgba(9,9,11,0.08);}}
-    .header{{padding:16px 20px;background:#09090b;color:#f4f4f6;display:flex;justify-content:space-between;align-items:center;gap:10px;}}
-    .brand{{font-size:12px;font-weight:600;letter-spacing:0.04em;color:#a1a1aa;}}
-    .slug-pill{{font-family:Consolas,Menlo,monospace;font-size:11.5px;padding:3px 9px;border-radius:6px;background:rgba(255,255,255,0.12);color:#fafafa;}}
+    body{{margin:0;padding:20px 14px 44px;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:var(--text-primary);-webkit-font-smoothing:antialiased;}}
+    .container{{max-width:480px;margin:0 auto;background:var(--surface);border-radius:16px;overflow:hidden;box-shadow:var(--shadow);border:1px solid var(--border);}}
+    .header{{padding:14px 20px;background:var(--header-bg);color:var(--header-fg);display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid rgba(255,255,255,0.06);}}
+    .brand{{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:580;letter-spacing:0.01em;color:rgba(244,244,246,0.78);}}
+    .brand-mark{{flex-shrink:0;display:block;}}
+    .slug-pill{{font-family:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace;font-size:11.5px;padding:3px 9.5px;border-radius:999px;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.14);color:#f4f4f6;white-space:nowrap;}}
     .content{{padding:22px 20px;}}
-    .title{{font-size:19px;font-weight:640;margin:0 0 8px;line-height:1.35;}}
-    .desc{{font-size:13.5px;color:#52525b;margin:0 0 18px;line-height:1.6;}}
-    .banner-msg{{border-radius:9px;padding:12px 14px;font-size:13px;line-height:1.6;margin-bottom:16px;word-break:break-all;}}
-    .banner-ok{{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;}}
-    .banner-err{{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;}}
-    .unsub-hint{{margin-top:6px;font-size:12px;}}
-    .unsub-hint a{{color:#047857;text-decoration:underline;}}
-    .field-group{{margin-bottom:14px;}}
-    .field-group label{{display:block;font-size:12.5px;font-weight:580;color:#3f3f46;margin-bottom:5px;}}
-    .req{{color:#dc2626;}}
-    input,select{{width:100%;border:1px solid rgba(9,9,11,0.15);border-radius:8px;padding:9.5px 11px;font-size:13.5px;font-family:inherit;background:#fff;color:#09090b;outline:none;transition:border-color 0.14s;}}
-    input:focus,select:focus{{border-color:#09090b;}}
-    .hint{{font-size:11.5px;color:#71717a;margin-top:4px;line-height:1.45;}}
-    .channel-panel{{display:none;background:#fafafa;border:1px solid rgba(9,9,11,0.07);border-radius:10px;padding:14px;margin-bottom:16px;}}
+    .title{{font-size:18.5px;font-weight:650;letter-spacing:-0.018em;margin:0 0 8px;line-height:1.38;color:var(--text-primary);}}
+    .desc{{font-size:13.5px;color:var(--text-secondary);margin:0 0 18px;line-height:1.65;}}
+    .banner-msg{{border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.6;margin-bottom:16px;word-break:break-all;}}
+    .banner-head{{display:flex;align-items:flex-start;gap:8px;}}
+    .banner-head .ico{{flex-shrink:0;margin-top:2px;}}
+    .banner-ok{{background:var(--ok-bg);border:1px solid var(--ok-bd);color:var(--ok-fg);}}
+    .banner-err{{background:var(--err-bg);border:1px solid var(--err-bd);color:var(--err-fg);}}
+    .unsub-hint{{margin-top:7px;padding-left:24px;font-size:12px;color:var(--text-secondary);}}
+    .unsub-hint a{{color:var(--ok-fg);text-decoration:underline;text-underline-offset:2px;}}
+    .field-group{{margin-bottom:15px;}}
+    .field-group label{{display:block;font-size:13px;font-weight:580;color:var(--text-primary);margin-bottom:6px;}}
+    .opt-tag{{color:var(--text-tertiary);font-weight:400;font-size:12px;margin-left:4px;}}
+    .req{{color:var(--err-fg);margin-left:2px;}}
+    input,select{{width:100%;border:1px solid var(--border-strong);border-radius:9px;padding:10.5px 12px;font-size:15px;line-height:1.45;font-family:inherit;background-color:var(--surface);color:var(--text-primary);outline:none;transition:border-color 0.15s ease,box-shadow 0.15s ease,background-color 0.15s ease;}}
+    input::placeholder{{color:var(--text-tertiary);}}
+    input:focus,select:focus,input:focus-visible,select:focus-visible{{border-color:var(--focus-border);box-shadow:0 0 0 3px var(--focus-ring);}}
+    select{{appearance:none;-webkit-appearance:none;padding-right:36px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center;background-size:16px 16px;cursor:pointer;}}
+    .hint{{font-size:12px;color:var(--text-tertiary);margin-top:10px;line-height:1.5;text-align:center;}}
+    .channel-panel{{display:none;background:var(--surface-2);border:1px solid var(--border);border-radius:11px;padding:14px;margin-bottom:16px;}}
     .channel-panel.active{{display:block;}}
-    .btn-submit{{width:100%;padding:12px 16px;border-radius:9px;border:none;background:#09090b;color:#fafafa;font-size:14.5px;font-weight:600;cursor:pointer;transition:background 0.14s;}}
-    .btn-submit:hover{{background:#27272a;}}
-    .footer{{padding:11px 20px;background:#fafafa;border-top:1px solid rgba(9,9,11,0.06);font-size:11.5px;color:#a1a1aa;text-align:center;}}
+    .btn-submit{{width:100%;padding:12px 16px;border-radius:9px;border:1px solid transparent;background:var(--cta-bg);color:var(--cta-text);font-size:15px;font-weight:590;letter-spacing:-0.005em;cursor:pointer;transition:transform 0.08s ease,background-color 0.15s ease,box-shadow 0.15s ease;}}
+    .btn-submit:hover{{background:var(--cta-hover);}}
+    .btn-submit:active{{transform:scale(0.992);}}
+    .btn-submit:focus-visible{{outline:none;box-shadow:0 0 0 3px var(--focus-ring);}}
+    .footer{{padding:12px 20px;background:var(--surface-2);border-top:1px solid var(--border);font-size:11.5px;color:var(--text-tertiary);text-align:center;}}
   </style>
 </head>
 <body>
   <div class="container">
     <div class="header">
-      <div class="brand">OmniPush &bull; 频道订阅</div>
+      <div class="brand">{_BRAND_MARK_SVG}<span>OmniPush &middot; 频道订阅</span></div>
       <div class="slug-pill">#{safe_slug}</div>
     </div>
     <div class="content">
@@ -323,7 +438,7 @@ def render_subscribe_html(
       {banners_html}
       <form method="post" action="/subscribe/{safe_slug}" id="subscribe-form">
         <div class="field-group">
-          <label for="subscriber_name">你的称呼 / 备注（选填）</label>
+          <label for="subscriber_name">你的称呼 / 备注<span class="opt-tag">（选填）</span></label>
           <input id="subscriber_name" name="subscriber_name" type="text" placeholder="例如：张三的手机"/>
         </div>
         {invite_field_html}
@@ -345,7 +460,7 @@ def render_subscribe_html(
             <input id="bark_key" name="key" type="text" placeholder="输入 Bark App 里的推送 Key"/>
           </div>
           <div class="field-group" style="margin-bottom:0;">
-            <label for="bark_server">Bark 服务器地址（一般不用改）</label>
+            <label for="bark_server">Bark 服务器地址<span class="opt-tag">（一般不用改）</span></label>
             <input id="bark_server" name="server" type="text" placeholder="默认 https://api.day.app"/>
           </div>
         </div>
@@ -379,7 +494,7 @@ def render_subscribe_html(
             <input id="feishu_token" name="token" type="text" placeholder="粘贴飞书群机器人地址或密钥"/>
           </div>
           <div class="field-group" style="margin-bottom:0;">
-            <label for="feishu_secret">签名密钥（选填）</label>
+            <label for="feishu_secret">签名密钥<span class="opt-tag">（选填）</span></label>
             <input id="feishu_secret" name="secret" type="password" placeholder="开启签名校验时填写"/>
           </div>
         </div>
@@ -390,7 +505,7 @@ def render_subscribe_html(
             <input id="dingtalk_token" name="token" type="text" placeholder="粘贴钉钉群机器人的 access_token"/>
           </div>
           <div class="field-group" style="margin-bottom:0;">
-            <label for="dingtalk_secret">加签密钥（选填）</label>
+            <label for="dingtalk_secret">加签密钥<span class="opt-tag">（选填）</span></label>
             <input id="dingtalk_secret" name="secret" type="password" placeholder="SEC..."/>
           </div>
         </div>
@@ -444,22 +559,28 @@ def render_unsubscribe_html(sub: Optional[TopicSubscriber]) -> str:
     for `/unsubscribe/{token}`.
     """
     if sub is None:
-        return """<!DOCTYPE html>
+        return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0"/>
+  <meta name="color-scheme" content="light dark"/>
   <title>退订链接无效 - OmniPush</title>
   <style>
-    *{box-sizing:border-box;}
-    body{margin:0;padding:24px 16px;background:#f7f7f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#09090b;display:flex;justify-content:center;align-items:center;min-height:85vh;}
-    .card{max-width:420px;width:100%;background:#fff;border-radius:14px;padding:32px 24px;text-align:center;box-shadow:0 2px 10px rgba(9,9,11,0.05);border:1px solid rgba(9,9,11,0.08);}
-    h1{font-size:17px;font-weight:620;margin:0 0 8px;}
-    p{font-size:13.5px;color:#71717a;margin:0;line-height:1.6;}
+{_MOBILE_THEME_CSS}
+    *{{box-sizing:border-box;}}
+    body{{margin:0;padding:24px 16px;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:var(--text-primary);display:flex;justify-content:center;align-items:center;min-height:85vh;-webkit-font-smoothing:antialiased;}}
+    .card{{max-width:420px;width:100%;background:var(--surface);border-radius:16px;padding:32px 24px;text-align:center;box-shadow:var(--shadow);border:1px solid var(--border);}}
+    .icon-ring{{width:46px;height:46px;margin:0 auto 14px;border-radius:12px;background:var(--surface-3);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--text-secondary);}}
+    h1{{font-size:17px;font-weight:640;letter-spacing:-0.015em;margin:0 0 8px;color:var(--text-primary);}}
+    p{{font-size:13.5px;color:var(--text-secondary);margin:0;line-height:1.6;}}
   </style>
 </head>
 <body>
   <div class="card">
+    <div class="icon-ring">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg>
+    </div>
     <h1>退订链接无效或已完成退订</h1>
     <p>该订阅记录不存在或此前已退订，您不会再收到对应推送。</p>
   </div>
@@ -474,28 +595,34 @@ def render_unsubscribe_html(sub: Optional[TopicSubscriber]) -> str:
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0"/>
+  <meta name="color-scheme" content="light dark"/>
   <title>已退订「{safe_slug}」 - OmniPush</title>
   <style>
+{_MOBILE_THEME_CSS}
     *{{box-sizing:border-box;}}
-    body{{margin:0;padding:24px 16px;background:#f7f7f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#09090b;display:flex;justify-content:center;align-items:center;min-height:85vh;}}
-    .card{{max-width:440px;width:100%;background:#fff;border-radius:14px;padding:30px 24px;text-align:center;box-shadow:0 2px 12px rgba(9,9,11,0.05);border:1px solid rgba(9,9,11,0.08);}}
-    .badge{{display:inline-flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:12px;background:#ecfdf5;color:#047857;font-size:22px;font-weight:700;margin-bottom:14px;}}
-    h1{{font-size:18px;font-weight:640;margin:0 0 10px;}}
-    p{{font-size:13.5px;color:#52525b;margin:0 0 14px;line-height:1.6;}}
-    .meta{{background:#fafafa;border:1px solid rgba(9,9,11,0.07);border-radius:9px;padding:10px 14px;font-size:12.5px;color:#71717a;text-align:left;}}
-    .meta div{{margin:4px 0;}}
-    code{{font-family:Consolas,Menlo,monospace;font-size:12px;background:#f0f0f3;padding:1px 5px;border-radius:4px;color:#09090b;}}
+    body{{margin:0;padding:24px 16px;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:var(--text-primary);display:flex;justify-content:center;align-items:center;min-height:85vh;-webkit-font-smoothing:antialiased;}}
+    .card{{max-width:440px;width:100%;background:var(--surface);border-radius:16px;padding:30px 24px;text-align:center;box-shadow:var(--shadow);border:1px solid var(--border);}}
+    .icon-ring{{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:13px;background:var(--ok-bg);color:var(--ok-fg);border:1px solid var(--ok-bd);margin-bottom:14px;}}
+    h1{{font-size:18px;font-weight:650;letter-spacing:-0.015em;margin:0 0 8px;color:var(--text-primary);}}
+    p{{font-size:13.5px;color:var(--text-secondary);margin:0 0 18px;line-height:1.6;}}
+    .meta-grid{{background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:12px 14px;font-size:12.5px;color:var(--text-secondary);text-align:left;display:grid;gap:8px;}}
+    .meta-row{{display:flex;justify-content:space-between;align-items:center;gap:12px;word-break:break-all;}}
+    .meta-row strong{{color:var(--text-primary);font-weight:580;}}
+    .meta-label{{color:var(--text-tertiary);flex-shrink:0;}}
+    code{{font-family:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace;font-size:12px;background:var(--code-bg);color:var(--code-fg);border:1px solid var(--code-border);padding:1.5px 5.5px;border-radius:5px;}}
   </style>
 </head>
 <body>
   <div class="card">
-    <div class="badge">✓</div>
+    <div class="icon-ring">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+    </div>
     <h1>已成功退订主题</h1>
     <p>你的订阅已取消，之后不会再收到频道 <code>{safe_slug}</code> 的通知。</p>
-    <div class="meta">
-      <div>订阅频道：<code>{safe_slug}</code></div>
-      <div>你的备注：<strong>{safe_name}</strong></div>
-      <div>接收方式：<code>{safe_type}</code></div>
+    <div class="meta-grid">
+      <div class="meta-row"><span class="meta-label">订阅频道</span><code>{safe_slug}</code></div>
+      <div class="meta-row"><span class="meta-label">你的备注</span><strong>{safe_name}</strong></div>
+      <div class="meta-row"><span class="meta-label">接收方式</span><code>{safe_type}</code></div>
     </div>
   </div>
 </body>

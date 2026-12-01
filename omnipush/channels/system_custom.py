@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import html
 import json
+import os
 import re
 import smtplib
+import subprocess
 import sys
 from email import encoders
 from email.header import Header
@@ -13,7 +16,8 @@ from email.mime.image import MIMEImage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr
-from typing import Any, ClassVar, Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Any, ClassVar, Dict, List, Optional, Set, Tuple
 from xml.sax.saxutils import escape as xml_escape
 
 import httpx
@@ -284,34 +288,59 @@ class SmtpChannel(BaseChannel):
 
 @register_channel
 class DesktopToastChannel(BaseChannel):
-    """Windows 原生桌面系统通知渠道（WinRT Toast XML 安全转义 + 异步超时保护 + 非 Windows 优雅降级）。"""
+    """Windows 原生桌面系统通知渠道（自动注册 HKCU AppUserModelId + WinRT Toast XML 防注入 + UTF-16LE 安全执行 + 非 Windows 优雅降级）。"""
+
+    # Self-contained 32x32 RGBA rounded OmniPush PNG icon for Windows Toast Action Center registration
+    _OMNIPUSH_ICON_PNG_B64: ClassVar[str] = (
+        "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAADiUlEQVR42u3XXQcVWwDH4T7FmFljXszMtveMeTEvpr7SEYlEIpFIJBKJRCKR"
+        "Pl+3nce5PGbvPsA5i+fqf7F+i7mZO3f+P/86+1+/fm+sLMxMjAz0dLRcOHOioaaipCAnIyWQcPPyu/d//d7ZWFmYmRgZ6OlouXDmRENNRUlB"
+        "TkZKICG+fyXi3oNfv++ys7GyMDMxMtDT0XLhzImGmoqSgpyMlEBCTPTgIOLeQwHsbKwszEyMDPR0tFw4c6KhpqKkICcjJZAQEz08CngkgJ2N"
+        "lYWZiZGBno6WC2dOXDuZLSWQEBM9Ogp4LICdjZWFmYmRgZ6Olgvnx9cv/yfAnhJIiIkeHwU8EcDOxsrCzMTIQE9Hy4Xzk+sBuS0jJZAQEz05"
+        "CngqgJ2NlYWZiZGBno6Wy9Pbr8/tGSmBhJjo6VHAMwHsbKwszEyMDPR0tFyeXQ8obDkZKYGEmOjZUcBzAexsrCzMTIwM9HS0XJ7fCLDlZKQE"
+        "EmKi50cBLwSws7GyMDMxMtDT0b64fnlpK8jJSAkkxEQvjgJeCmBnY2VhZmJkoKejfXkjwFaQk5ESSIiJXh4FvBLAzsbKwszEyEBP9+r2x1fa"
+        "C3IyUgIJMdGro4DXAtjZWFmYmRgZ6OleXw+obCUFORkpgYSY6PVRwBsB7GysLMxMjAz0b26/vrKXFORkpAQSYqI3RwFvBbCzsbIwMzEy0L+9"
+        "HlDbKkoKcjJSAgkx0dujgHcC2NlYWZiZGBne3X59ba8oKcjJSAkkxETvjgLeC2BnY2VhZmJkeH89oLHVVJQU5GSkBBJiovdHAR8EsLOxsjAz"
+        "MTJ8uBFgq6koKcjJSAkkxEQfjgI+CmBnY2VhZmL8eP3yk62hpqKkICcjJZAQE308CvgkgJ2NlYWZifHTjQBbQ01FSUFORkogISb6dBTwWQA7"
+        "GysLM9Pn2x/fyd5QU1FSkJOREkiIiT4fBXwRwM7GysLM9OV6wNl2oqGmoqQgJyMlkBATfTkK+CqAnY2Vhfnr7def7ScaaipKCnIyUgIJMdHX"
+        "o4BvAtjZWFmYmRgZ6OlouXDmRENNRUlBTkZKICEm+nYU8F0AOxsrCzMTIwM9HS0XzpxoqKkoKcjJSAkkxETfr/wb3P0hgI2VhZmJkYGejpYL"
+        "Z0401FSUFORkpAQS4h9/+DvafwpgZWFmYmSgp6PlwpkTDTUVJQU5GSmB5OcfLv9Pnr8BxLGpCMufW5UAAAAASUVORK5CYII="
+    )
+    _REGISTERED_AUMIDS: ClassVar[Set[str]] = set()
+    _XML_ILLEGAL_CTRL_RE: ClassVar[re.Pattern[str]] = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
     spec: ClassVar[ChannelSpec] = ChannelSpec(
         channel_type="desktop_toast",
         display_name="桌面原生通知 (Desktop Toast)",
         aliases=["toast", "windows_toast"],
         category="system",
-        description="Windows WinRT 系统通知中心原生弹窗，内置 XML 防注入、超时保护及跨平台降级。",
+        description="Windows WinRT 系统通知中心原生弹窗，自动注册应用通知标识，内置 XML 防注入、超时保护及跨平台降级。",
         supports_markdown=False,
         supports_rich_card=False,
         config_fields=[
             ConfigFieldSpec(key="app_id", label="应用标识 (AppId)", field_type="text", default="OmniPush"),
             ConfigFieldSpec(key="sound", label="播放提示音", field_type="boolean", default=True),
-            ConfigFieldSpec(key="timeout_seconds", label="执行超时秒数", field_type="number", default=5),
+            ConfigFieldSpec(key="timeout_seconds", label="执行超时秒数", field_type="number", default=12),
             ConfigFieldSpec(key="dry_run", label="演练模式 (Dry Run)", field_type="boolean", default=False),
         ],
     )
 
-    @staticmethod
-    def escape_xml_strict(val: str) -> str:
-        """Escape &, <, >, ", ' for strict WinRT Toast XML safety."""
+    @classmethod
+    def escape_xml_strict(cls, val: str) -> str:
+        """Strip XML-illegal control chars and escape &, <, >, ", ' for strict WinRT Toast XML safety."""
+        cleaned = cls._XML_ILLEGAL_CTRL_RE.sub("", str(val or ""))
         return xml_escape(
-            str(val or ""),
+            cleaned,
             entities={'"': "&quot;", "'": "&apos;"},
         )
 
     @classmethod
-    def build_toast_xml(cls, title: str, body: str, sound: bool = True) -> str:
+    def build_toast_xml(
+        cls,
+        title: str,
+        body: str,
+        sound: bool = True,
+        url: Optional[str] = None,
+    ) -> str:
         safe_title = cls.escape_xml_strict(title or "OmniPush")[:128]
         safe_body = cls.escape_xml_strict(body)[:512]
         audio_node = (
@@ -319,14 +348,105 @@ class DesktopToastChannel(BaseChannel):
             if sound
             else '<audio silent="true"/>'
         )
+        toast_open = "<toast>"
+        raw_url = str(url or "").strip()
+        if raw_url.lower().startswith(("http://", "https://")):
+            safe_url = cls.escape_xml_strict(raw_url)
+            toast_open = f'<toast activationType="protocol" launch="{safe_url}">'
         return (
-            "<toast>"
+            f"{toast_open}"
             "<visual><binding template=\"ToastGeneric\">"
             f"<text>{safe_title}</text>"
             f"<text>{safe_body}</text>"
             "</binding></visual>"
             f"{audio_node}"
             "</toast>"
+        )
+
+    @classmethod
+    def ensure_windows_aumid_registered(cls, app_id: str) -> Optional[str]:
+        """Register HKCU\\Software\\Classes\\AppUserModelId\\<app_id> on Windows 10/11.
+
+        Windows 10 (1903+) and Windows 11 silently drop WinRT toast banners from
+        unpackaged Win32 processes whose AUMID is neither registered in HKCU
+        AppUserModelId nor backed by a Start Menu shortcut. Registering under HKCU
+        requires no admin privileges and enables banners + Action Center immediately.
+        """
+        cleaned_id = str(app_id or "OmniPush").strip() or "OmniPush"
+        if cleaned_id in cls._REGISTERED_AUMIDS:
+            return None
+        # Skip registry creation for path-like/built-in AUMIDs (e.g. {GUID}\...\powershell.exe)
+        if any(ch in cleaned_id for ch in ("\\", "/", "\x00")):
+            return None
+        try:
+            import winreg  # type: ignore[import-not-found]
+        except ImportError:
+            return None
+
+        icon_path_str = ""
+        try:
+            base_dir = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "OmniPush"
+            base_dir.mkdir(parents=True, exist_ok=True)
+            icon_file = base_dir / "omnipush.png"
+            if not icon_file.is_file() or icon_file.stat().st_size == 0:
+                icon_file.write_bytes(base64.b64decode(cls._OMNIPUSH_ICON_PNG_B64))
+            icon_path_str = str(icon_file)
+        except OSError:
+            icon_path_str = ""
+
+        display_name = "OmniPush" if cleaned_id in ("OmniPush", "io.omnipush.desktop") else cleaned_id
+        reg_subkey = rf"Software\Classes\AppUserModelId\{cleaned_id}"
+        try:
+            with winreg.CreateKeyEx(
+                winreg.HKEY_CURRENT_USER,
+                reg_subkey,
+                0,
+                winreg.KEY_SET_VALUE,
+            ) as key:
+                winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, display_name)
+                if icon_path_str:
+                    winreg.SetValueEx(key, "IconUri", 0, winreg.REG_SZ, icon_path_str)
+                winreg.SetValueEx(key, "IconBackgroundColor", 0, winreg.REG_SZ, "FF18181B")
+                winreg.SetValueEx(key, "ShowInSettings", 0, winreg.REG_DWORD, 1)
+            cls._REGISTERED_AUMIDS.add(cleaned_id)
+        except OSError:
+            return None
+        return icon_path_str or None
+
+    @staticmethod
+    def build_powershell_script(toast_xml: str, app_id: str) -> str:
+        """Build an injection-proof PowerShell WinRT toast script using UTF-8 Base64 payloads."""
+        xml_b64 = base64.b64encode(toast_xml.encode("utf-8")).decode("ascii")
+        app_b64 = base64.b64encode(app_id.encode("utf-8")).decode("ascii")
+        return (
+            "$ErrorActionPreference = 'Stop'; "
+            "$ProgressPreference = 'SilentlyContinue'; "
+            "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; "
+            "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null; "
+            f"$xmlText = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{xml_b64}')); "
+            f"$appId = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{app_b64}')); "
+            "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument; "
+            "$xml.LoadXml($xmlText); "
+            "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml); "
+            "$notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId); "
+            "$setting = [string]$notifier.Setting; "
+            "Write-Output ('OMNIPUSH_TOAST_SETTING=' + $setting); "
+            "if ($setting -and $setting -ne 'Enabled') { exit 2 }; "
+            "$notifier.Show($toast); "
+            "Start-Sleep -Milliseconds 150;"
+        )
+
+    @staticmethod
+    def _explain_windows_setting(setting: str) -> str:
+        explanations = {
+            "DisabledForUser": "Windows 系统全局通知已关闭，请打开「Windows 设置 → 系统 → 通知和操作」开启“获取来自应用和其他发送者的通知”",
+            "DisabledForApplication": "Windows 已关闭 OmniPush 的单独通知权限，请在「Windows 设置 → 系统 → 通知和操作 → OmniPush」中重新开启",
+            "DisabledByGroupPolicy": "当前 Windows 组策略禁止弹出桌面通知",
+            "DisabledByManifest": "当前应用清单禁用了桌面通知",
+        }
+        return explanations.get(
+            setting,
+            f"Windows 通知服务当前拒绝弹出桌面提醒（状态：{setting}）",
         )
 
     async def _do_send(
@@ -336,15 +456,17 @@ class DesktopToastChannel(BaseChannel):
         client: Optional[httpx.AsyncClient],
         channel_id: str,
     ) -> ChannelDeliveryResult:
-        app_id_raw = str(config.get("app_id") or "OmniPush").strip()
-        # Safe single-quote escaping for PowerShell literal
-        safe_app_id = app_id_raw.replace("'", "''")
+        app_id_raw = str(config.get("app_id") or "OmniPush").strip() or "OmniPush"
         sound = bool(config.get("sound", True))
         dry_run = bool(config.get("dry_run", False))
-        timeout_seconds = float(config.get("timeout_seconds", 5.0))
+        raw_timeout = config.get("timeout_seconds", 12.0)
+        try:
+            timeout_seconds = max(0.5, float(raw_timeout if raw_timeout not in (None, "") else 12.0))
+        except (TypeError, ValueError):
+            timeout_seconds = 12.0
 
         plain_body = markdown_to_plain_text(msg.content)
-        toast_xml = self.build_toast_xml(msg.title, plain_body, sound=sound)
+        toast_xml = self.build_toast_xml(msg.title, plain_body, sound=sound, url=msg.url)
 
         if dry_run:
             return ChannelDeliveryResult(
@@ -368,17 +490,20 @@ class DesktopToastChannel(BaseChannel):
                 },
             )
 
-        # Note: `toast_xml` already replaces all `'` with `&apos;`, so embedding inside
-        # a single-quoted PowerShell literal `'...'` prevents any variable/command expansion.
-        ps_safe_xml = toast_xml.replace("'", "''")
-        ps_script = (
-            "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; "
-            "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null; "
-            "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument; "
-            f"$xml.LoadXml('{ps_safe_xml}'); "
-            "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml); "
-            f"[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{safe_app_id}').Show($toast);"
-        )
+        # Ensure AUMID is registered in HKCU so Windows 10/11 actually shows the banner
+        self.ensure_windows_aumid_registered(app_id_raw)
+
+        ps_script = self.build_powershell_script(toast_xml, app_id_raw)
+        encoded_cmd = base64.b64encode(ps_script.encode("utf-16le")).decode("ascii")
+
+        exec_kwargs: Dict[str, Any] = {
+            "stdout": asyncio.subprocess.PIPE,
+            "stderr": asyncio.subprocess.PIPE,
+        }
+        if os.name == "nt":
+            create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            if create_no_window:
+                exec_kwargs["creationflags"] = create_no_window
 
         proc = await asyncio.create_subprocess_exec(
             "powershell.exe",
@@ -386,10 +511,9 @@ class DesktopToastChannel(BaseChannel):
             "-NonInteractive",
             "-ExecutionPolicy",
             "Bypass",
-            "-Command",
-            ps_script,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+            "-EncodedCommand",
+            encoded_cmd,
+            **exec_kwargs,
         )
         try:
             stdout, stderr = await asyncio.wait_for(
@@ -407,16 +531,45 @@ class DesktopToastChannel(BaseChannel):
                 error=f"Desktop toast timed out after {timeout_seconds}s",
             )
 
-        ok = proc.returncode == 0
         err_msg = stderr.decode("utf-8", errors="replace").strip()
         out_msg = stdout.decode("utf-8", errors="replace").strip()
+        if err_msg.startswith("#< CLIXML"):
+            err_msg = ""
+
+        toast_setting = ""
+        for line in out_msg.splitlines():
+            if line.startswith("OMNIPUSH_TOAST_SETTING="):
+                toast_setting = line.split("=", 1)[1].strip()
+                break
+
+        if toast_setting and toast_setting != "Enabled":
+            return ChannelDeliveryResult(
+                channel_id=channel_id,
+                channel_type=self.channel_type,
+                success=False,
+                status_code=403,
+                error=self._explain_windows_setting(toast_setting),
+                raw_response={
+                    "returncode": proc.returncode,
+                    "stdout": out_msg,
+                    "toast_setting": toast_setting,
+                    "toast_xml": toast_xml,
+                },
+            )
+
+        ok = proc.returncode == 0
         return ChannelDeliveryResult(
             channel_id=channel_id,
             channel_type=self.channel_type,
             success=ok,
             status_code=200 if ok else 500,
-            error=None if ok else f"PowerShell toast failed ({proc.returncode}): {err_msg}",
-            raw_response={"returncode": proc.returncode, "stdout": out_msg, "toast_xml": toast_xml},
+            error=None if ok else f"PowerShell toast failed ({proc.returncode}): {err_msg or out_msg}",
+            raw_response={
+                "returncode": proc.returncode,
+                "stdout": out_msg,
+                "toast_setting": toast_setting or "Enabled",
+                "toast_xml": toast_xml,
+            },
         )
 
 

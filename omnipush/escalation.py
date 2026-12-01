@@ -4,6 +4,7 @@ import asyncio
 import html
 import inspect
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
@@ -418,6 +419,119 @@ class EscalationManager:
         await self.stop()
 
 
+_LEADING_EMOJI_RE = re.compile(
+    r"^(?:[\U0001F1E6-\U0001FAFF\U00002600-\U000027BF\U00002300-\U000023FF\U00002B00-\U00002BFF]"
+    r"[\uFE0E\uFE0F\u200D\u20E3\U0001F3FB-\U0001F3FF]*\s*)+"
+)
+
+_BRAND_MARK_SVG = (
+    '<svg class="brand-mark" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">'
+    '<rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="rgba(255,255,255,0.08)" '
+    'stroke="rgba(255,255,255,0.16)" stroke-width="1.2"/>'
+    '<circle cx="10.2" cy="13.8" r="2.1" fill="#f4f4f6"/>'
+    '<path d="M10.2 9.2A4.6 4.6 0 0 1 14.8 13.8" stroke="#f4f4f6" stroke-width="1.6" stroke-linecap="round"/>'
+    '<path d="M10.2 6A7.8 7.8 0 0 1 18 13.8" stroke="rgba(244,244,246,0.48)" stroke-width="1.4" stroke-linecap="round"/>'
+    '<circle cx="17" cy="7" r="1.7" fill="#10b981"/>'
+    "</svg>"
+)
+
+_MOBILE_THEME_CSS = """    :root {
+      color-scheme: light dark;
+      --bg: #f5f5f7;
+      --surface: #ffffff;
+      --surface-2: #fafafa;
+      --surface-3: #f0f0f3;
+      --border: rgba(9, 9, 11, 0.09);
+      --border-strong: rgba(9, 9, 11, 0.18);
+      --text-primary: #09090b;
+      --text-secondary: #52525b;
+      --text-tertiary: #71717a;
+      --cta-bg: #18181b;
+      --cta-hover: #27272a;
+      --cta-text: #fafafa;
+      --code-bg: #f0f0f3;
+      --code-fg: #09090b;
+      --code-border: rgba(9, 9, 11, 0.07);
+      --header-bg: #111114;
+      --header-fg: #f4f4f6;
+      --focus-ring: rgba(139, 124, 250, 0.18);
+      --shadow: 0 1px 2px rgba(9, 9, 11, 0.04), 0 8px 28px rgba(9, 9, 11, 0.06);
+      --ok-bg: #ecfdf5;
+      --ok-fg: #047857;
+      --ok-bd: #a7f3d0;
+      --warn-bg: #fffbeb;
+      --warn-fg: #b45309;
+      --warn-bd: #fde68a;
+      --err-bg: #fef2f2;
+      --err-fg: #b91c1c;
+      --err-bd: #fecaca;
+      --muted-bg: #f4f4f5;
+      --muted-fg: #52525b;
+      --muted-bd: rgba(9, 9, 11, 0.1);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #09090b;
+        --surface: #111114;
+        --surface-2: #16161a;
+        --surface-3: #1e1e24;
+        --border: rgba(255, 255, 255, 0.09);
+        --border-strong: rgba(255, 255, 255, 0.18);
+        --text-primary: #f4f4f6;
+        --text-secondary: #a1a1aa;
+        --text-tertiary: #71717a;
+        --cta-bg: #f4f4f6;
+        --cta-hover: #ffffff;
+        --cta-text: #09090b;
+        --code-bg: #1e1e24;
+        --code-fg: #e4e4e7;
+        --code-border: rgba(255, 255, 255, 0.08);
+        --header-bg: #16161a;
+        --header-fg: #f4f4f6;
+        --focus-ring: rgba(139, 124, 250, 0.26);
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.5);
+        --ok-bg: rgba(16, 185, 129, 0.14);
+        --ok-fg: #34d399;
+        --ok-bd: rgba(16, 185, 129, 0.3);
+        --warn-bg: rgba(245, 158, 11, 0.14);
+        --warn-fg: #fbbf24;
+        --warn-bd: rgba(245, 158, 11, 0.3);
+        --err-bg: rgba(239, 68, 68, 0.14);
+        --err-fg: #f87171;
+        --err-bd: rgba(239, 68, 68, 0.32);
+        --muted-bg: rgba(255, 255, 255, 0.07);
+        --muted-fg: #a1a1aa;
+        --muted-bd: rgba(255, 255, 255, 0.12);
+      }
+    }"""
+
+
+def _strip_leading_emoji(text: str) -> str:
+    """Strip leading decorative emoji characters from a display heading without mutating models."""
+    raw = str(text or "")
+    stripped = _LEADING_EMOJI_RE.sub("", raw).strip()
+    return stripped or raw
+
+
+def _render_timestamp_span(
+    iso_str: Optional[str], fallback: str = "-", extra_class: str = ""
+) -> str:
+    """Render a timestamp span with clean server-side fallback and `data-iso` for local TZ formatting."""
+    cls_attr = f"ts {extra_class}".strip()
+    if not iso_str or not str(iso_str).strip():
+        return f"<span>{html.escape(fallback, quote=True)}</span>"
+    raw = str(iso_str).strip()
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        display = dt.strftime("%Y-%m-%d %H:%M")
+        return (
+            f'<span class="{cls_attr}" data-iso="{html.escape(raw, quote=True)}">'
+            f"{html.escape(display, quote=True)}</span>"
+        )
+    except ValueError:
+        return f"<span>{html.escape(raw, quote=True)}</span>"
+
+
 def render_ack_html(
     record: Optional[EscalationRecord], just_acked: bool = False
 ) -> str:
@@ -426,24 +540,28 @@ def render_ack_html(
     for `/ack/{token}` (zero external CDN dependencies).
     """
     if record is None:
-        return """<!DOCTYPE html>
+        return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0"/>
+  <meta name="color-scheme" content="light dark"/>
   <title>确认链接无效 - OmniPush</title>
   <style>
-    *{box-sizing:border-box;}
-    body{margin:0;padding:24px 16px;background:#f7f7f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#09090b;display:flex;justify-content:center;align-items:center;min-height:85vh;}
-    .card{max-width:420px;width:100%;background:#fff;border-radius:14px;padding:32px 24px;text-align:center;box-shadow:0 2px 10px rgba(9,9,11,0.05);border:1px solid rgba(9,9,11,0.08);}
-    .icon-ring{width:44px;height:44px;margin:0 auto 14px;border-radius:10px;background:#f4f4f5;border:1px solid rgba(9,9,11,0.08);display:flex;align-items:center;justify-content:center;font-size:20px;}
-    h1{font-size:17px;font-weight:620;margin:0 0 8px;}
-    p{font-size:13.5px;color:#71717a;margin:0;line-height:1.6;}
+{_MOBILE_THEME_CSS}
+    *{{box-sizing:border-box;}}
+    body{{margin:0;padding:24px 16px;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:var(--text-primary);display:flex;justify-content:center;align-items:center;min-height:85vh;-webkit-font-smoothing:antialiased;}}
+    .card{{max-width:420px;width:100%;background:var(--surface);border-radius:16px;padding:32px 24px;text-align:center;box-shadow:var(--shadow);border:1px solid var(--border);}}
+    .icon-ring{{width:46px;height:46px;margin:0 auto 14px;border-radius:12px;background:var(--surface-3);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--text-secondary);}}
+    h1{{font-size:17px;font-weight:640;letter-spacing:-0.015em;margin:0 0 8px;color:var(--text-primary);}}
+    p{{font-size:13.5px;color:var(--text-secondary);margin:0;line-height:1.6;}}
   </style>
 </head>
 <body>
   <div class="card">
-    <div class="icon-ring">!</div>
+    <div class="icon-ring">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg>
+    </div>
     <h1>通知回执链接无效或不存在</h1>
     <p>请确认链接是否完整，或返回 OmniPush 查看该通知状态。</p>
   </div>
@@ -451,59 +569,76 @@ def render_ack_html(
 </html>"""
 
     safe_title = html.escape(record.title, quote=True)
+    safe_heading_title = html.escape(_strip_leading_emoji(record.title), quote=True)
     safe_id = html.escape(record.id, quote=True)
     safe_msg_id = html.escape(record.message_id, quote=True)
     safe_token = html.escape(record.token, quote=True)
-    safe_deadline = html.escape(record.ack_deadline_at or "-", quote=True)
-    safe_created = html.escape(record.created_at or "-", quote=True)
+    created_ts_html = _render_timestamp_span(record.created_at)
+    deadline_ts_html = _render_timestamp_span(record.ack_deadline_at)
+    deadline_inline_html = _render_timestamp_span(
+        record.ack_deadline_at, extra_class="ts-inline"
+    )
 
     status_themes = {
-        "pending": ("#b45309", "#fef3c7", "等待点“收到”"),
-        "acked": ("#047857", "#ecfdf5", "已点“收到”"),
-        "escalated": ("#b91c1c", "#fef2f2", "超时已用备用方式催办"),
-        "cancelled": ("#52525b", "#f4f4f5", "已取消"),
+        "pending": ("status-warn", "等待点“收到”"),
+        "acked": ("status-ok", "已点“收到”"),
+        "escalated": ("status-err", "超时已用备用方式催办"),
+        "cancelled": ("status-muted", "已取消"),
     }
-    fg_color, bg_color, status_text = status_themes.get(
+    status_cls, status_text = status_themes.get(
         record.status, status_themes["pending"]
     )
 
     if record.status == "pending":
         body_section = f"""
       <div class="notice notice-warn">
-        请尽快点击下方按钮确认已收到这条重要通知，否则在 <code>{safe_deadline}</code> 之后会自动用备用方式再催你。
+        <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+        <div>请尽快点击下方按钮确认已收到这条重要通知，否则在 {deadline_inline_html} 之后会自动用备用方式再催你。</div>
       </div>
       <form method="post" action="/ack/{safe_token}">
-        <button type="submit" class="btn btn-ack">我已收到，不用再催</button>
+        <button type="submit" class="btn btn-ack">
+          <svg class="ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+          <span>我已收到，不用再催</span>
+        </button>
       </form>"""
     elif record.status == "acked":
-        safe_acked_at = html.escape(record.acked_at or "-", quote=True)
+        acked_ts_html = _render_timestamp_span(record.acked_at)
         extra_note = (
             "确认成功！后续不会再用备用方式重复催你。"
             if just_acked
             else "这条重要通知你已点过“收到”，不会再用备用方式再催。"
         )
         body_section = f"""
-      <div class="status-box" style="background:#ecfdf5;border-color:#a7f3d0;color:#065f46;">
-        <div class="status-box-title">✓ 已点“收到”</div>
+      <div class="status-box status-ok">
+        <div class="status-box-title">
+          <svg class="ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <span>已点“收到”</span>
+        </div>
         <div class="status-box-desc">{html.escape(extra_note, quote=True)}</div>
-        <div class="status-box-meta">确认时间：<code>{safe_acked_at}</code></div>
+        <div class="status-box-meta">确认时间：{acked_ts_html}</div>
       </div>"""
     elif record.status == "escalated":
-        safe_escalated_at = html.escape(record.escalated_at or "-", quote=True)
+        escalated_ts_html = _render_timestamp_span(record.escalated_at)
         safe_channels = html.escape(
             ", ".join(record.escalation_channels) or "-", quote=True
         )
         body_section = f"""
-      <div class="status-box" style="background:#fef2f2;border-color:#fecaca;color:#991b1b;">
-        <div class="status-box-title">! 超时未点“收到”，已用备用方式催办</div>
+      <div class="status-box status-err">
+        <div class="status-box-title">
+          <svg class="ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <span>超时未点“收到”，已用备用方式催办</span>
+        </div>
         <div class="status-box-desc">因为超过截止时间仍未确认，系统已自动通过备用方式再提醒了你一次。</div>
-        <div class="status-box-meta">催办时间：<code>{safe_escalated_at}</code></div>
+        <div class="status-box-meta">催办时间：{escalated_ts_html}</div>
         <div class="status-box-meta">备用方式：<code>{safe_channels}</code></div>
       </div>"""
     else:
         body_section = """
-      <div class="status-box" style="background:#f4f4f5;border-color:#e4e4e7;color:#3f3f46;">
-        <div class="status-box-title">已取消</div>
+      <div class="status-box status-muted">
+        <div class="status-box-title">
+          <svg class="ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>
+          <span>已取消</span>
+        </div>
         <div class="status-box-desc">这条重要通知的催办任务已被取消。</div>
       </div>"""
 
@@ -512,50 +647,90 @@ def render_ack_html(
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0"/>
+  <meta name="color-scheme" content="light dark"/>
   <title>{safe_title} - OmniPush 重要通知回执</title>
   <style>
+{_MOBILE_THEME_CSS}
     *{{box-sizing:border-box;}}
-    body{{margin:0;padding:20px 14px 40px;background:#f7f7f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#09090b;-webkit-font-smoothing:antialiased;}}
-    .container{{max-width:460px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;box-shadow:0 2px 12px rgba(9,9,11,0.05);border:1px solid rgba(9,9,11,0.08);}}
-    .banner{{padding:15px 20px;background:#09090b;color:#f4f4f6;display:flex;justify-content:space-between;align-items:center;gap:12px;}}
-    .brand{{font-size:12px;font-weight:600;letter-spacing:0.04em;color:#a1a1aa;}}
-    .status-pill{{padding:3px 10px;border-radius:6px;font-size:11.5px;font-weight:600;background:{bg_color};color:{fg_color};white-space:nowrap;}}
+    body{{margin:0;padding:20px 14px 44px;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:var(--text-primary);-webkit-font-smoothing:antialiased;}}
+    .container{{max-width:480px;margin:0 auto;background:var(--surface);border-radius:16px;overflow:hidden;box-shadow:var(--shadow);border:1px solid var(--border);}}
+    .banner{{padding:14px 20px;background:var(--header-bg);color:var(--header-fg);display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid rgba(255,255,255,0.06);}}
+    .brand{{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:580;letter-spacing:0.01em;color:rgba(244,244,246,0.78);}}
+    .brand-mark{{flex-shrink:0;display:block;}}
+    .status-pill{{display:inline-flex;align-items:center;gap:6px;padding:3.5px 10px;border-radius:999px;font-size:11.5px;font-weight:600;white-space:nowrap;border:1px solid transparent;}}
+    .status-dot{{width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0;}}
+    .status-pill.status-warn{{background:rgba(245,158,11,0.16);color:#fbbf24;border-color:rgba(245,158,11,0.32);}}
+    .status-pill.status-ok{{background:rgba(16,185,129,0.16);color:#34d399;border-color:rgba(16,185,129,0.32);}}
+    .status-pill.status-err{{background:rgba(239,68,68,0.16);color:#f87171;border-color:rgba(239,68,68,0.32);}}
+    .status-pill.status-muted{{background:rgba(255,255,255,0.09);color:#a1a1aa;border-color:rgba(255,255,255,0.14);}}
     .content{{padding:22px 20px;}}
-    .title{{font-size:18px;font-weight:640;line-height:1.4;margin:0 0 16px;color:#09090b;}}
-    .meta-grid{{background:#fafafa;border:1px solid rgba(9,9,11,0.07);border-radius:9px;padding:12px 14px;font-size:12.5px;color:#52525b;margin-bottom:16px;display:grid;gap:7px;}}
-    .meta-row{{display:flex;justify-content:space-between;gap:10px;word-break:break-all;}}
-    .meta-label{{color:#71717a;flex-shrink:0;}}
-    code{{font-family:Consolas,Menlo,monospace;font-size:12px;background:#f0f0f3;padding:1px 5px;border-radius:4px;color:#09090b;}}
-    .notice{{border-radius:9px;padding:12px 14px;font-size:13px;line-height:1.6;margin-bottom:16px;}}
-    .notice-warn{{background:#fffbeb;border:1px solid #fde68a;color:#92400e;}}
-    .btn{{width:100%;padding:13px 16px;border-radius:9px;border:none;font-size:15px;font-weight:600;cursor:pointer;transition:opacity 0.14s,background 0.14s;}}
+    .title{{font-size:18.5px;font-weight:650;letter-spacing:-0.018em;line-height:1.4;margin:0 0 16px;color:var(--text-primary);}}
+    .meta-grid{{background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:12px 14px;font-size:12.5px;color:var(--text-secondary);margin-bottom:16px;display:grid;gap:8px;}}
+    .meta-row{{display:flex;justify-content:space-between;align-items:center;gap:12px;word-break:break-all;}}
+    .meta-label{{color:var(--text-tertiary);flex-shrink:0;}}
+    .ts{{font-variant-numeric:tabular-nums;color:var(--text-primary);font-weight:500;}}
+    .ts-inline{{font-family:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace;font-size:12px;background:var(--code-bg);color:var(--code-fg);border:1px solid var(--code-border);padding:1px 5.5px;border-radius:5px;}}
+    code{{font-family:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace;font-size:12px;background:var(--code-bg);color:var(--code-fg);border:1px solid var(--code-border);padding:1.5px 5.5px;border-radius:5px;}}
+    .notice{{display:flex;align-items:flex-start;gap:10px;border-radius:10px;padding:13px 14px;font-size:13px;line-height:1.65;margin-bottom:16px;}}
+    .notice .ico{{flex-shrink:0;margin-top:2px;}}
+    .notice-warn{{background:var(--warn-bg);border:1px solid var(--warn-bd);color:var(--warn-fg);}}
+    .btn{{width:100%;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:13px 16px;border-radius:9px;border:1px solid transparent;font-size:15px;font-weight:590;letter-spacing:-0.005em;cursor:pointer;transition:transform 0.08s ease,background-color 0.15s ease,box-shadow 0.15s ease;}}
+    .btn:active{{transform:scale(0.992);}}
+    .btn:focus-visible{{outline:none;box-shadow:0 0 0 3px var(--focus-ring);}}
     .btn-ack{{background:#059669;color:#ffffff;}}
     .btn-ack:hover{{background:#047857;}}
-    .status-box{{border:1px solid transparent;border-radius:10px;padding:16px;}}
-    .status-box-title{{font-size:15px;font-weight:640;margin-bottom:6px;}}
-    .status-box-desc{{font-size:13px;line-height:1.6;margin-bottom:8px;}}
-    .status-box-meta{{font-size:12px;margin-top:4px;opacity:0.9;word-break:break-all;}}
-    .footer{{padding:11px 20px;background:#fafafa;border-top:1px solid rgba(9,9,11,0.06);font-size:11.5px;color:#a1a1aa;text-align:center;}}
+    .status-box{{border:1px solid var(--border);border-radius:11px;padding:16px;}}
+    .status-box.status-ok{{background:var(--ok-bg);border-color:var(--ok-bd);}}
+    .status-box.status-ok .status-box-title{{color:var(--ok-fg);}}
+    .status-box.status-err{{background:var(--err-bg);border-color:var(--err-bd);}}
+    .status-box.status-err .status-box-title{{color:var(--err-fg);}}
+    .status-box.status-muted{{background:var(--muted-bg);border-color:var(--muted-bd);}}
+    .status-box.status-muted .status-box-title{{color:var(--muted-fg);}}
+    .status-box-title{{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:640;margin-bottom:8px;}}
+    .status-box-title .ico{{flex-shrink:0;}}
+    .status-box-desc{{font-size:13px;line-height:1.65;color:var(--text-secondary);margin-bottom:10px;}}
+    .status-box-meta{{font-size:12.5px;margin-top:5px;color:var(--text-secondary);word-break:break-all;}}
+    .footer{{padding:12px 20px;background:var(--surface-2);border-top:1px solid var(--border);font-size:11.5px;color:var(--text-tertiary);text-align:center;}}
   </style>
 </head>
 <body>
   <div class="container">
     <div class="banner">
-      <div class="brand">OmniPush &bull; 重要通知回执</div>
-      <div class="status-pill">{status_text}</div>
+      <div class="brand">{_BRAND_MARK_SVG}<span>OmniPush &middot; 重要通知回执</span></div>
+      <div class="status-pill {status_cls}"><span class="status-dot"></span>{status_text}</div>
     </div>
     <div class="content">
-      <h1 class="title">{safe_title}</h1>
+      <h1 class="title">{safe_heading_title}</h1>
       <div class="meta-grid">
         <div class="meta-row"><span class="meta-label">回执编号</span><code>{safe_id}</code></div>
         <div class="meta-row"><span class="meta-label">通知编号</span><code>{safe_msg_id}</code></div>
-        <div class="meta-row"><span class="meta-label">发出时间</span><span>{safe_created}</span></div>
-        <div class="meta-row"><span class="meta-label">催办截止</span><span>{safe_deadline}</span></div>
+        <div class="meta-row"><span class="meta-label">发出时间</span>{created_ts_html}</div>
+        <div class="meta-row"><span class="meta-label">催办截止</span>{deadline_ts_html}</div>
       </div>
       {body_section}
     </div>
     <div class="footer">OmniPush 重要通知回执</div>
   </div>
+  <script>
+    (function formatLocalTimestamps() {{
+      document.querySelectorAll('[data-iso]').forEach(function (el) {{
+        var iso = el.getAttribute('data-iso');
+        if (!iso) return;
+        var d = new Date(iso);
+        if (!isNaN(d.getTime())) {{
+          el.textContent = d.toLocaleString('zh-CN', {{
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false
+          }});
+        }}
+      }});
+    }})();
+  </script>
 </body>
 </html>"""
 

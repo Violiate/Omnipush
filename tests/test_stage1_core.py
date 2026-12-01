@@ -542,7 +542,7 @@ class TestChannelProtocolsAndSignatures(unittest.IsolatedAsyncioTestCase):
                 res = await plugin.send(msg, cfg, client=client)
                 self.assertTrue(res.success, f"{ch_name} failed: {res.error}")
 
-        # Desktop toast: verify dry_run + XML escaping + mocked PowerShell subprocess
+        # Desktop toast: verify dry_run + XML escaping + URL protocol + mocked PowerShell subprocess
         toast_plugin = get_channel_plugin("desktop_toast")
         assert toast_plugin is not None
         dry_res = await toast_plugin.send(msg, {"dry_run": True})
@@ -550,16 +550,46 @@ class TestChannelProtocolsAndSignatures(unittest.IsolatedAsyncioTestCase):
         toast_xml = dry_res.raw_response["toast_xml"]
         self.assertIn("&lt;tag&gt;&amp;&apos;&quot;", toast_xml)
 
+        # Control chars stripped & only http(s) launch URLs accepted
+        url_xml = toast_plugin.build_toast_xml("T\x00\x07itle", "B\x1fody", url="https://example.com/a?x=1&y=2")
+        self.assertIn('activationType="protocol" launch="https://example.com/a?x=1&amp;y=2"', url_xml)
+        self.assertNotIn("\x00", url_xml)
+        self.assertNotIn("\x07", url_xml)
+        unsafe_url_xml = toast_plugin.build_toast_xml("Title", "Body", url="javascript:alert(1)")
+        self.assertNotIn("javascript:", unsafe_url_xml)
+        self.assertTrue(unsafe_url_xml.startswith("<toast>"))
+
         mock_proc = AsyncMock()
         mock_proc.returncode = 0
-        mock_proc.communicate = AsyncMock(return_value=(b"", b""))
-        with patch("omnipush.channels.system_custom.sys.platform", "win32"), patch(
+        mock_proc.communicate = AsyncMock(return_value=(b"OMNIPUSH_TOAST_SETTING=Enabled\r\n", b""))
+        with patch("omnipush.channels.system_custom.sys.platform", "win32"), patch.object(
+            toast_plugin, "ensure_windows_aumid_registered", return_value="C:\\icon.png"
+        ) as mock_reg, patch(
             "omnipush.channels.system_custom.asyncio.create_subprocess_exec",
             return_value=mock_proc,
         ) as mock_exec:
             win_res = await toast_plugin.send(msg, {"dry_run": False})
             self.assertTrue(win_res.success)
+            mock_reg.assert_called_once_with("OmniPush")
             mock_exec.assert_called_once()
+            self.assertIn("-EncodedCommand", mock_exec.call_args.args)
+
+        # Honest diagnostic error when Windows notifications are disabled by user
+        disabled_proc = AsyncMock()
+        disabled_proc.returncode = 2
+        disabled_proc.communicate = AsyncMock(
+            return_value=(b"OMNIPUSH_TOAST_SETTING=DisabledForUser\r\n", b"")
+        )
+        with patch("omnipush.channels.system_custom.sys.platform", "win32"), patch.object(
+            toast_plugin, "ensure_windows_aumid_registered", return_value=None
+        ), patch(
+            "omnipush.channels.system_custom.asyncio.create_subprocess_exec",
+            return_value=disabled_proc,
+        ):
+            dis_res = await toast_plugin.send(msg, {"dry_run": False})
+            self.assertFalse(dis_res.success)
+            self.assertEqual(dis_res.status_code, 403)
+            self.assertIn("通知", dis_res.error or "")
 
         with patch("omnipush.channels.system_custom.sys.platform", "linux"):
             linux_res = await toast_plugin.send(msg, {"dry_run": False})

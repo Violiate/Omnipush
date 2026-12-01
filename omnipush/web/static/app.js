@@ -7,16 +7,57 @@
   const STORAGE_KEY_HIDE_GUIDE = "omnipush_hide_onboarding";
   const SECRET_MASK = "********";
 
+  const ICONS = window.OmniIcons || null;
   const SVGS = {
-    moon: '<svg class="ico" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>',
-    sun: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>',
-    close: '<svg class="ico" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
-    plus: '<svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
-    trash: '<svg class="ico" viewBox="0 0 24 24"><path d="M3 6h18m-2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
-    external: '<svg class="ico" style="width:12px;height:12px;" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></svg>',
-    arrowRight: '<svg class="ico" style="width:13px;height:13px;" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>',
-    chevronDown: '<svg class="ico fold-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+    moon: ICONS ? ICONS.renderUi("moon") : '<svg class="ico" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>',
+    sun: ICONS ? ICONS.renderUi("sun") : '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/></svg>',
+    close: ICONS ? ICONS.renderUi("close") : '<svg class="ico" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+    plus: ICONS ? ICONS.renderUi("plus") : '<svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+    trash: ICONS ? ICONS.renderUi("trash") : '<svg class="ico" viewBox="0 0 24 24"><path d="M3 6h18"/></svg>',
+    external: ICONS ? ICONS.renderUi("external") : '<svg class="ico" style="width:12px;height:12px;" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></svg>',
+    arrowRight: ICONS ? ICONS.renderUi("arrowRight") : '<svg class="ico" style="width:13px;height:13px;" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>',
+    chevronDown: ICONS ? ICONS.renderUi("chevronDown", "fold-chevron") : '<svg class="ico fold-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+    eye: ICONS ? ICONS.renderUi("eye") : '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/></svg>',
+    eyeOff: ICONS ? ICONS.renderUi("eyeOff") : '<svg class="ico" viewBox="0 0 24 24"><line x1="2" y1="2" x2="22" y2="22"/></svg>',
+    alertTriangle: ICONS ? ICONS.renderUi("alertTriangle") : '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>',
+    bellRing: ICONS ? ICONS.renderUi("bellRing") : '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>',
   };
+
+  function cleanTitle(raw) {
+    if (ICONS && typeof ICONS.cleanDisplayTitle === "function") {
+      return ICONS.cleanDisplayTitle(raw);
+    }
+    return String(raw || "").trim();
+  }
+
+  function renderChannelBadge(channelType, size) {
+    if (ICONS && typeof ICONS.renderChannelBadge === "function") {
+      return ICONS.renderChannelBadge(channelType, size);
+    }
+    return "";
+  }
+
+  function renderWatcherBadge(watcherType, size) {
+    if (ICONS && typeof ICONS.renderWatcherBadge === "function") {
+      return ICONS.renderWatcherBadge(watcherType, size);
+    }
+    return "";
+  }
+
+  function renderTemplateBadge(iconKey, tone) {
+    if (ICONS && typeof ICONS.renderTemplateBadge === "function") {
+      return ICONS.renderTemplateBadge(iconKey, tone);
+    }
+    return "";
+  }
+
+  function renderEmptyStateHtml(opts) {
+    if (ICONS && typeof ICONS.renderEmptyState === "function") {
+      return ICONS.renderEmptyState(opts);
+    }
+    const o = opts || {};
+    return '<div class="empty-state' + (o.compact ? " compact" : "") + '">' + escapeHtml(o.desc || o.title || "暂无数据") + "</div>";
+  }
 
   // Recommended channels shown first to beginners so they don't face 20 overwhelming cards
   const RECOMMENDED_TYPES = [
@@ -169,44 +210,44 @@
 
   const VIEW_META = {
     dashboard: {
-      title: "首页与快速上手",
-      subtitle: "3 步配好你的手机或电脑通知，随时查看最新收发动态",
+      title: "首页概览",
+      subtitle: "快速配置通知渠道，实时查看收发动态",
     },
     channels: {
-      title: "接收方式（发到哪）",
-      subtitle: "支持 22 种通知接收方式（含语音电话/短信与个人微信），先试发再保存零踩坑",
+      title: "接收方式",
+      subtitle: "支持 22 种通知渠道，先试发验证再保存",
     },
     routing: {
-      title: "免打扰·分组·多人订阅",
-      subtitle: "管理睡觉免打扰、防重复刷屏、重要通知防漏接、群发分组、关键词屏蔽与多人订阅频道",
+      title: "免打扰与分组",
+      subtitle: "管理免打扰时段、去重防漏接、群发分组、过滤规则与订阅频道",
     },
     "smtp-relay": {
       title: "邮箱发信中继",
-      subtitle: "一个邮箱分成多套独立密码给不同软件用，单个泄露一键停用，不影响其他软件",
+      subtitle: "真实授权码集中托管，给各软件分配独立密码，单点泄露随时停用",
     },
     watchdog: {
-      title: "自动盯网页 / 显卡 / 任务",
-      subtitle: "定时任务没按时报到自动报警，还能免写代码自动盯网页、显卡空闲、文件夹新图和软件报错",
+      title: "自动盯梢",
+      subtitle: "定时任务防失联监控，以及免写代码自动盯网页、显卡、文件夹与日志",
     },
     bridges: {
-      title: "在微信 / 飞书回消息控机",
-      subtitle: "不用公网 IP，直接在个人微信、飞书、钉钉、企业微信、QQ 或 Telegram 里回复消息审批和查电脑状态",
+      title: "聊天控机",
+      subtitle: "免公网 IP 在微信、飞书、钉钉、企微、QQ 或 Telegram 远程批复与查状态",
     },
     playground: {
-      title: "发消息与接入教程",
-      subtitle: "支持附带图片或文件直发、12 种常用软件一键接入，以及老项目换个网址直接用",
+      title: "发消息与接入",
+      subtitle: "手动发消息与附图、脚本代码片段、老项目兼容与免公网收发",
     },
     agent: {
-      title: "AI 看报错与自动修复",
-      subtitle: "收到程序报错自动用 AI 分析原因，还可提前录入允许执行的修复命令，经你手机点头后自动修复",
+      title: "AI 排障修复",
+      subtitle: "收到报错自动调用 AI 归因分析，按需推荐预设修复命令供手机批准",
     },
     mcp: {
-      title: "连接编程 AI 与安全锁",
-      subtitle: "把编程 AI 接入手机审批和验证码回填，还能给 AI 插件加道安全锁，危险操作前先发手机问你",
+      title: "编程 AI 安全",
+      subtitle: "将编程 AI 接入手机远程审批与验证码回填，并给 AI 插件加上高危安全锁",
     },
     history: {
-      title: "发送记录·密码·换机备份",
-      subtitle: "查看历史发送记录、设置访问密码、给不同程序单独发通行密码，以及一键导出换机备份",
+      title: "记录与安全",
+      subtitle: "查看历史发送记录、管理远程密码与独立通行密码、导出换机备份",
     },
   };
 
@@ -651,12 +692,22 @@
     const kind = type || "info";
     const container = $("toast-container");
     if (!container) return;
+    while (container.children.length >= 4) {
+      container.removeChild(container.firstChild);
+    }
+    const iconHtml =
+      ICONS && typeof ICONS.renderToastIcon === "function"
+        ? ICONS.renderToastIcon(kind)
+        : "";
     const el = document.createElement("div");
     el.className = "toast " + kind;
     el.innerHTML =
-      '<div style="line-height:1.45;">' +
+      '<div class="toast-body">' +
+      iconHtml +
+      "<span>" +
       escapeHtml(message) +
-      '</div><button type="button" class="btn btn-sm btn-icon btn-ghost" style="width:22px;height:22px;">' +
+      "</span></div>" +
+      '<button type="button" class="btn btn-sm btn-icon btn-ghost" aria-label="关闭提示" style="width:22px;height:22px;">' +
       SVGS.close +
       "</button>";
     el.querySelector("button").addEventListener("click", function () {
@@ -670,28 +721,59 @@
 
   async function copyText(text, label) {
     try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
+      if (navigator.clipboard && window.isSecureContext) {
         await navigator.clipboard.writeText(text);
       } else {
         const ta = document.createElement("textarea");
         ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
         document.body.appendChild(ta);
         ta.select();
         document.execCommand("copy");
-        ta.remove();
+        document.body.removeChild(ta);
       }
-      showToast((label || "内容") + "已复制", "success");
-    } catch (err) {
-      showToast("复制失败: " + err.message, "error");
+      showToast((label || "内容") + " 已复制", "success");
+    } catch (_) {
+      showToast("复制失败，请手动选中复制", "error");
     }
+  }
+
+  function syncPasswordEyeButton(btn, inp) {
+    if (!btn || !inp) return;
+    const isHidden = inp.type === "password";
+    btn.innerHTML = isHidden ? SVGS.eye : SVGS.eyeOff;
+    btn.setAttribute("aria-label", isHidden ? "显示密钥" : "隐藏密钥");
+    btn.title = isHidden ? "显示密钥" : "隐藏密钥";
+  }
+
+  function initPasswordEyeToggles(root) {
+    const scope = root || document;
+    scope.querySelectorAll(".pwd-eye-btn").forEach(function (btn) {
+      if (btn.getAttribute("data-eye-bound") === "1") return;
+      const targetId = btn.getAttribute("data-toggle-pwd");
+      const inp =
+        (targetId && $(targetId)) ||
+        (btn.parentElement && btn.parentElement.querySelector("input"));
+      if (!inp) return;
+      btn.setAttribute("data-eye-bound", "1");
+      syncPasswordEyeButton(btn, inp);
+      btn.addEventListener("click", function () {
+        inp.type = inp.type === "password" ? "text" : "password";
+        syncPasswordEyeButton(btn, inp);
+      });
+    });
   }
 
   // -------------------------------------------------------------------------
   // Theme, Desktop Shell & Session Key
   // -------------------------------------------------------------------------
   function initTheme() {
-    const saved = localStorage.getItem(STORAGE_KEY_THEME) || "light";
-    applyTheme(saved);
+    let saved = localStorage.getItem(STORAGE_KEY_THEME);
+    if (!saved && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+      saved = "dark";
+    }
+    applyTheme(saved || "light");
     $("btn-theme-toggle").addEventListener("click", function () {
       const curr = document.documentElement.getAttribute("data-theme") || "light";
       applyTheme(curr === "dark" ? "light" : "dark");
@@ -704,6 +786,10 @@
     localStorage.setItem(STORAGE_KEY_THEME, normalized);
     const btn = $("btn-theme-toggle");
     if (btn) btn.innerHTML = normalized === "dark" ? SVGS.sun : SVGS.moon;
+    const metaTheme = $("meta-theme-color");
+    if (metaTheme) {
+      metaTheme.setAttribute("content", normalized === "dark" ? "#09090b" : "#f7f7f8");
+    }
   }
 
   function initDesktopBridge() {
@@ -754,17 +840,17 @@
     openModal(
       "输入访问密码",
       (reasonText
-        ? '<div class="switch-row" style="margin-bottom:14px;border-color:var(--warning-border);color:var(--warning-text);font-size:12.5px;">' +
+        ? '<div class="inline-banner warning" style="margin-bottom:14px;">' +
           escapeHtml(reasonText) +
           "</div>"
         : "") +
         '<div class="form-group">' +
         '<label class="form-label" for="modal-session-key">远程访问密码</label>' +
-        '<div class="input-with-btn">' +
+        '<div class="password-wrap">' +
         '<input type="password" class="input mono" id="modal-session-key" value="' +
         escapeHtml(currentKey) +
         '" placeholder="输入你在密码设置里设定的访问密码..." />' +
-        '<button type="button" class="btn btn-sm" id="modal-toggle-session-key">显示</button>' +
+        '<button type="button" class="pwd-eye-btn" data-toggle-pwd="modal-session-key" aria-label="显示或隐藏密码"></button>' +
         "</div>" +
         '<span class="form-hint">如果你只是在自己电脑上用，一般不需要设密码；只有从外网访问设置了密码的服务时才需要填。</span>' +
         "</div>",
@@ -776,12 +862,6 @@
     );
 
     $("btn-cancel-session-key").addEventListener("click", closeModal);
-    $("modal-toggle-session-key").addEventListener("click", function () {
-      const inp = $("modal-session-key");
-      const next = inp.type === "password" ? "text" : "password";
-      inp.type = next;
-      $("modal-toggle-session-key").textContent = next === "password" ? "显示" : "隐藏";
-    });
     $("btn-clear-session-key").addEventListener("click", function () {
       setSessionApiKey("");
       closeModal();
@@ -937,7 +1017,9 @@
         '" value="' +
         escapeHtml(v !== undefined && v !== null ? String(v) : "") +
         '" />' +
-        '<button type="button" class="btn btn-sm btn-ghost kv-del" title="删除这一行">×</button>';
+        '<button type="button" class="btn btn-sm btn-icon btn-ghost kv-del" title="删除这一行" aria-label="删除这一行">' +
+        SVGS.close +
+        "</button>";
       row.querySelector(".kv-del").addEventListener("click", function () {
         row.remove();
       });
@@ -1340,11 +1422,75 @@
     $("modal-body").innerHTML = bodyHtml;
     $("modal-footer").innerHTML = footerHtml || "";
     $("modal-backdrop").classList.add("open");
+    initPasswordEyeToggles($("modal-body"));
   }
 
   function closeModal() {
     stopWeChatQrPolling();
     $("modal-backdrop").classList.remove("open");
+  }
+
+  let _confirmResolver = null;
+
+  function confirmAction(opts) {
+    const o = typeof opts === "string" ? { message: opts } : opts || {};
+    const bd = $("confirm-backdrop");
+    if (!bd) return Promise.resolve(false);
+    if (_confirmResolver) {
+      const prev = _confirmResolver;
+      _confirmResolver = null;
+      prev(false);
+    }
+    const isDanger = o.danger !== false;
+    const titleEl = $("confirm-title");
+    const msgEl = $("confirm-message");
+    const iconEl = $("confirm-icon");
+    const okBtn = $("btn-confirm-ok");
+    const cancelBtn = $("btn-confirm-cancel");
+    if (titleEl) titleEl.textContent = o.title || (isDanger ? "确认删除" : "确认操作");
+    if (msgEl) msgEl.textContent = o.message || "确定要执行此操作吗？";
+    if (iconEl) {
+      iconEl.className = "confirm-icon " + (isDanger ? "tone-danger" : "tone-warning");
+      iconEl.innerHTML = SVGS.alertTriangle;
+    }
+    if (okBtn) {
+      okBtn.textContent = o.confirmText || (isDanger ? "确认删除" : "确定");
+      okBtn.className = isDanger ? "btn btn-danger-solid" : "btn btn-primary";
+    }
+    if (cancelBtn) {
+      cancelBtn.textContent = o.cancelText || "取消";
+    }
+    bd.classList.add("open");
+    setTimeout(function () {
+      if (okBtn) okBtn.focus();
+    }, 20);
+    return new Promise(function (resolve) {
+      _confirmResolver = resolve;
+    });
+  }
+
+  function closeConfirmModal(accepted) {
+    const bd = $("confirm-backdrop");
+    if (bd) bd.classList.remove("open");
+    if (_confirmResolver) {
+      const fn = _confirmResolver;
+      _confirmResolver = null;
+      fn(Boolean(accepted));
+    }
+  }
+
+  function openMobileSidebar() {
+    const sidebar = document.querySelector(".sidebar");
+    const bd = $("sidebar-backdrop");
+    if (sidebar) sidebar.classList.add("mobile-open");
+    if (bd) bd.classList.add("open");
+  }
+
+  function closeMobileSidebar() {
+    const sidebar = document.querySelector(".sidebar");
+    const bd = $("sidebar-backdrop");
+    if (sidebar) sidebar.classList.remove("mobile-open");
+    if (bd) bd.classList.remove("open");
   }
 
   function openDrawer(title, bodyHtml) {
@@ -1471,6 +1617,7 @@
     $("topbar-title").textContent = VIEW_META[viewName].title;
     $("topbar-subtitle").textContent = VIEW_META[viewName].subtitle;
 
+    closeMobileSidebar();
     refreshActiveViewData(viewName);
   }
 
@@ -1789,7 +1936,7 @@
       '<div class="event-title-row">' +
       badgeHtml +
       '<span class="event-title">' +
-      escapeHtml(title) +
+      escapeHtml(cleanTitle(title)) +
       "</span></div>" +
       '<div class="event-summary">' +
       summaryHtml +
@@ -2084,7 +2231,13 @@
     $("configured-channels-count").textContent = state.channels.length;
     if (!state.channels.length) {
       grid.innerHTML =
-        '<div class="empty-state" style="grid-column:1/-1;">你还没有添加任何接收方式。直接从下方「新手推荐」里选一个点「去配置」吧！</div>';
+        '<div style="grid-column:1/-1;">' +
+        renderEmptyStateHtml({
+          icon: "radio",
+          title: "还没有添加接收方式",
+          desc: "从下方「新手推荐」里选一个平台点「去配置」，几秒钟就能发通第一条通知。",
+        }) +
+        "</div>";
       return;
     }
 
@@ -2105,7 +2258,9 @@
           escapeHtml(ch.id) +
           '">' +
           '<div><div class="channel-card-top">' +
-          "<div>" +
+          '<div class="entity-title-row">' +
+          renderChannelBadge(ch.channel_type) +
+          '<div style="min-width:0;">' +
           '<h3 class="channel-name">' +
           '<span class="status-dot ' +
           (ch.enabled ? "online" : "") +
@@ -2122,7 +2277,7 @@
               escapeHtml(fbChannel ? fbChannel.name : ch.fallback_channel_id) +
               "</span>"
             : "") +
-          "</div></div>" +
+          "</div></div></div>" +
           '<label class="switch" title="开启或暂停接收">' +
           '<input type="checkbox" class="ch-toggle-enable" data-id="' +
           escapeHtml(ch.id) +
@@ -2132,14 +2287,14 @@
           '<span class="switch-slider"></span></label>' +
           "</div></div>" +
           '<div class="channel-actions">' +
-          '<button type="button" class="btn btn-sm btn-primary ch-btn-test" data-id="' +
+          '<button type="button" class="btn btn-sm btn-subtle ch-btn-test" data-id="' +
           escapeHtml(ch.id) +
           '">发条测试</button>' +
           '<div style="display:flex;gap:6px;">' +
           '<button type="button" class="btn btn-sm ch-btn-edit" data-id="' +
           escapeHtml(ch.id) +
-          '">修改</button>' +
-          '<button type="button" class="btn btn-sm btn-icon btn-danger ch-btn-del" title="删除" data-id="' +
+          '">编辑</button>' +
+          '<button type="button" class="btn btn-sm btn-icon btn-danger ch-btn-del" title="删除" aria-label="删除" data-id="' +
           escapeHtml(ch.id) +
           '">' +
           SVGS.trash +
@@ -2204,7 +2359,11 @@
       btn.addEventListener("click", async function () {
         const id = btn.getAttribute("data-id");
         const ch = state.channels.find(function (c) { return c.id === id; });
-        if (!window.confirm("确定要删除「" + (ch ? ch.name : id) + "」吗？")) return;
+        const ok = await confirmAction({
+          title: "删除接收方式",
+          message: "确定要删除「" + (ch ? ch.name : id) + "」吗？删除后无法恢复。",
+        });
+        if (!ok) return;
         try {
           await apiFetch("/api/v1/channels/" + encodeURIComponent(id), { method: "DELETE" });
           showToast("已删除", "success");
@@ -2266,9 +2425,13 @@
 
     if (!filtered.length) {
       grid.innerHTML =
-        '<div class="empty-state" style="grid-column:1/-1;">没找到匹配的接收方式，可以切换到「全部 (' +
-        state.channelSpecs.length +
-        ')」查看所有平台</div>';
+        '<div style="grid-column:1/-1;">' +
+        renderEmptyStateHtml({
+          icon: "search",
+          title: "没找到匹配的接收方式",
+          desc: "可以切换到「全部 (" + state.channelSpecs.length + ")」查看支持的全部平台。",
+        }) +
+        "</div>";
       return;
     }
 
@@ -2286,9 +2449,11 @@
           '<div class="channel-card">' +
           "<div>" +
           '<div class="channel-card-top">' +
+          '<div class="entity-title-row" style="align-items:center;">' +
+          renderChannelBadge(sp.channel_type) +
           '<h3 class="channel-name">' +
           escapeHtml(sp.display_name) +
-          "</h3>" +
+          "</h3></div>" +
           (isRec ? '<span class="tag-recommend">推荐</span>' : "") +
           "</div>" +
           '<div style="font-size:12.5px;color:var(--text-secondary);line-height:1.55;margin-top:8px;">' +
@@ -2298,7 +2463,7 @@
           '<span style="font-size:11.5px;color:var(--text-tertiary);">' +
           escapeHtml(reqHint) +
           "</span>" +
-          '<button type="button" class="btn btn-sm btn-primary spec-btn-add" data-type="' +
+          '<button type="button" class="btn btn-sm btn-subtle spec-btn-add" data-type="' +
           escapeHtml(sp.channel_type) +
           '">去配置</button>' +
           "</div></div>"
@@ -2404,7 +2569,7 @@
         escapeHtml(field.label) +
         badgeHtml +
         "</span></label>" +
-        '<div class="input-with-btn">' +
+        '<div class="password-wrap">' +
         '<input type="password" class="input mono" data-cfg-key="' +
         escapeHtml(key) +
         '" data-cfg-type="password" value="' +
@@ -2412,7 +2577,7 @@
         '" placeholder="' +
         escapeHtml(field.placeholder || "") +
         '" autocomplete="off" />' +
-        '<button type="button" class="btn btn-sm pwd-reveal-btn">显示</button>' +
+        '<button type="button" class="pwd-eye-btn" aria-label="显示或隐藏密钥"></button>' +
         "</div>" +
         (String(val) === SECRET_MASK
           ? '<span class="form-hint" style="color:var(--success-text);">已安全保存过密钥；如果不修改直接点保存或点测试，会自动沿用原来的密钥。</span>'
@@ -2631,14 +2796,7 @@
 
     const dynBox = $("modal-ch-dynamic-fields");
     function bindPasswordToggles() {
-      dynBox.querySelectorAll(".pwd-reveal-btn").forEach(function (b) {
-        b.addEventListener("click", function () {
-          const inp = b.parentElement.querySelector("input");
-          const next = inp.type === "password" ? "text" : "password";
-          inp.type = next;
-          b.textContent = next === "password" ? "显示" : "隐藏";
-        });
-      });
+      initPasswordEyeToggles(dynBox);
     }
     bindPasswordToggles();
 
@@ -2779,8 +2937,12 @@
     if (cntEl) cntEl.textContent = String(pendingCount);
 
     if (!items.length) {
-      box.innerHTML =
-        '<div class="empty-state" style="padding:18px;">目前没有等你点“收到”的重要通知。打开左侧「重要通知没点“收到”时，自动换备用方式再催我」后，紧急消息会在这里倒计时等你确认。</div>';
+      box.innerHTML = renderEmptyStateHtml({
+        icon: "bellRing",
+        compact: true,
+        title: "暂无待确认的重要通知",
+        desc: "开启左侧「超时换备用方式再催」后，紧急消息会在这里倒计时等待你点击“收到”。",
+      });
       return;
     }
 
@@ -2801,7 +2963,7 @@
           '<div class="event-title-row">' +
           (stMap[esc.status] || '<span class="badge">' + escapeHtml(esc.status) + "</span>") +
           '<span class="event-title">' +
-          escapeHtml(esc.title || esc.message_id) +
+          escapeHtml(cleanTitle(esc.title || esc.message_id)) +
           "</span></div>" +
           '<div class="event-summary">' +
           (isPending
@@ -2878,7 +3040,13 @@
     if (!box) return;
     if (!state.topics.length) {
       box.innerHTML =
-        '<div class="empty-state" style="grid-column:1/-1;">还没有创建多人订阅频道。点右上角「新建订阅频道」，把链接发给同事或朋友就能让他们自己订阅通知！</div>';
+        '<div style="grid-column:1/-1;">' +
+        renderEmptyStateHtml({
+          icon: "users",
+          title: "还没有多人订阅频道",
+          desc: "点右上角「新建订阅频道」，把链接发给同事或朋友就能自助订阅通知。",
+        }) +
+        "</div>";
       return;
     }
 
@@ -2897,7 +3065,11 @@
           '">' +
           "<div>" +
           '<div class="channel-card-top">' +
-          "<div>" +
+          '<div class="entity-title-row">' +
+          '<span class="entity-icon tone-info">' +
+          (ICONS ? ICONS.renderUi("users") : "") +
+          "</span>" +
+          '<div style="min-width:0;">' +
           '<h3 class="channel-name"><span>' +
           escapeHtml(t.title) +
           "</span> <code>" +
@@ -2909,10 +3081,10 @@
             : '<span class="badge">仅管理员添加</span>') +
           (t.invite_code ? '<span class="badge level-warning">需邀请码</span>' : "") +
           (subCount !== null ? '<span class="badge">订阅者 ' + subCount + " 人</span>" : "") +
-          "</div></div>" +
+          "</div></div></div>" +
           '<button type="button" class="btn btn-sm btn-icon btn-danger topic-btn-del" data-slug="' +
           escapeHtml(t.slug) +
-          '" title="删除频道">' +
+          '" title="删除频道" aria-label="删除频道">' +
           SVGS.trash +
           "</button></div>" +
           (t.description
@@ -2928,12 +3100,12 @@
           escapeHtml(subUrl) +
           '">复制订阅链接</button></div></div>' +
           '<div class="channel-actions">' +
-          '<button type="button" class="btn btn-sm btn-primary topic-btn-subs" data-slug="' +
+          '<button type="button" class="btn btn-sm btn-subtle topic-btn-subs" data-slug="' +
           escapeHtml(t.slug) +
           '">管理订阅者</button>' +
           '<button type="button" class="btn btn-sm topic-btn-edit" data-slug="' +
           escapeHtml(t.slug) +
-          '">修改</button></div></div>'
+          '">编辑</button></div></div>'
         );
       })
       .join("");
@@ -2960,7 +3132,11 @@
     box.querySelectorAll(".topic-btn-del").forEach(function (b) {
       b.addEventListener("click", async function () {
         const slug = b.getAttribute("data-slug");
-        if (!window.confirm("确定删除订阅频道「" + slug + "」及其所有订阅者吗？")) return;
+        const ok = await confirmAction({
+          title: "删除订阅频道",
+          message: "确定删除订阅频道「" + slug + "」及其所有订阅者吗？删除后无法恢复。",
+        });
+        if (!ok) return;
         try {
           await apiFetch("/api/v1/topics/" + encodeURIComponent(slug), { method: "DELETE" });
           showToast("订阅频道已删除", "success");
@@ -3246,8 +3422,12 @@
   function renderProfilesList() {
     const box = $("profiles-list-container");
     if (!state.profiles.length) {
-      box.innerHTML =
-        '<div class="empty-state">目前还没有建分组（不建分组也完全不影响正常使用，默认会发给你开启的所有方式）。</div>';
+      box.innerHTML = renderEmptyStateHtml({
+        icon: "layers",
+        compact: true,
+        title: "还没有群发分组",
+        desc: "不建分组也完全不影响正常使用，默认会发给你开启的所有接收方式。",
+      });
       return;
     }
 
@@ -3263,7 +3443,7 @@
           .map(function (id) { return '<span class="badge level-warning">' + escapeHtml(chMap[id] || id) + "</span>"; })
           .join(" ");
         const escBadge = prof.escalation_enabled
-          ? '<span class="badge level-critical">超时换备用方式再催 ' +
+          ? '<span class="badge level-critical">超时再催 ' +
             Number(prof.escalation_ack_timeout_seconds || 180) +
             "秒</span>"
           : "";
@@ -3273,36 +3453,41 @@
             : '<span class="badge">相似内容自动去重</span>';
 
         return (
-          '<div class="channel-card">' +
-          '<div class="channel-card-top">' +
-          "<div>" +
-          '<h3 class="channel-name"><code>' +
+          '<div class="list-row-card">' +
+          '<div class="list-row-main">' +
+          '<span class="entity-icon tone-brand">' +
+          (ICONS ? ICONS.renderUi("layers") : "") +
+          "</span>" +
+          '<div class="list-row-body">' +
+          '<div class="list-row-title"><code>' +
           escapeHtml(prof.name) +
           "</code> " +
           dedupBadge +
           " " +
           escBadge +
-          "</h3>" +
-          '<div style="font-size:12px;color:var(--text-tertiary);margin-top:3px;">' +
+          "</div>" +
+          '<div class="list-row-meta">' +
+          "<span>" +
           escapeHtml(prof.description || "无备注") +
-          "</div></div>" +
-          '<div style="display:flex;gap:6px;">' +
+          "</span>" +
+          "</div>" +
+          '<div style="display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;margin-top:6px;align-items:center;">' +
+          "<span><span style='color:var(--text-tertiary);'>同时发给：</span> " +
+          (primaries || '<span style="color:var(--text-tertiary)">未选择</span>') +
+          "</span>" +
+          (failovers
+            ? "<span><span style='color:var(--text-tertiary);'>失败改发：</span> " + failovers + "</span>"
+            : "") +
+          "</div></div></div>" +
+          '<div class="list-row-actions">' +
           '<button type="button" class="btn btn-sm prof-btn-edit" data-name="' +
           escapeHtml(prof.name) +
-          '">修改</button>' +
-          '<button type="button" class="btn btn-sm btn-icon btn-danger prof-btn-del" title="删除分组" data-name="' +
+          '">编辑</button>' +
+          '<button type="button" class="btn btn-sm btn-icon btn-danger prof-btn-del" title="删除分组" aria-label="删除分组" data-name="' +
           escapeHtml(prof.name) +
           '">' +
           SVGS.trash +
-          "</button></div></div>" +
-          '<div style="display:grid;gap:6px;font-size:12px;margin-top:4px;">' +
-          "<div><span style='color:var(--text-tertiary);'>同时发给：</span> " +
-          (primaries || '<span style="color:var(--text-tertiary)">未选择</span>') +
-          "</div>" +
-          (failovers
-            ? "<div><span style='color:var(--text-tertiary);'>万一失败自动改发：</span> " + failovers + "</div>"
-            : "") +
-          "</div></div>"
+          "</button></div></div>"
         );
       })
       .join("");
@@ -3317,7 +3502,11 @@
     box.querySelectorAll(".prof-btn-del").forEach(function (b) {
       b.addEventListener("click", async function () {
         const name = b.getAttribute("data-name");
-        if (!window.confirm("确定要删除分组「" + name + "」吗？")) return;
+        const ok = await confirmAction({
+          title: "删除群发分组",
+          message: "确定要删除分组「" + name + "」吗？",
+        });
+        if (!ok) return;
         try {
           await apiFetch("/api/v1/profiles/" + encodeURIComponent(name), { method: "DELETE" });
           showToast("已删除分组 " + name, "success");
@@ -3500,14 +3689,18 @@
     const box = $("rules-list-container");
     if (!box) return;
     if (!state.rules.length) {
-      box.innerHTML =
-        '<div class="empty-state">还没有添加过滤或升级规则。你可以直接点右上角两个「快捷模板」一键生成常用规则！</div>';
+      box.innerHTML = renderEmptyStateHtml({
+        icon: "filter",
+        compact: true,
+        title: "还没有过滤或升级规则",
+        desc: "点右上角两个「快捷模板」可一键生成常用规则，屏蔽噪音或把紧急词升级为强提醒。",
+      });
       return;
     }
 
     const actionLabels = {
-      drop: '<span class="badge">静默屏蔽（直接拦下不发）</span>',
-      upgrade_critical: '<span class="badge level-critical">升级为紧急呼叫（穿透夜间免打扰）</span>',
+      drop: '<span class="badge">静默屏蔽</span>',
+      upgrade_critical: '<span class="badge level-critical">升级为紧急呼叫（穿透免打扰）</span>',
       set_level: '<span class="badge level-warning">调整重要程度</span>',
       route: '<span class="badge level-info">转发到指定地方</span>',
     };
@@ -3517,25 +3710,31 @@
         const kwPills = (r.keywords || [])
           .map(function (k) { return "<code>" + escapeHtml(k) + "</code>"; })
           .join(" ");
+        const tone = r.action === "upgrade_critical" ? "danger" : r.action === "route" ? "info" : "neutral";
         return (
-          '<div class="channel-card ' +
+          '<div class="list-row-card ' +
           (r.enabled ? "" : "disabled") +
           '">' +
-          '<div class="channel-card-top">' +
-          "<div>" +
-          '<h3 class="channel-name">' +
+          '<div class="list-row-main">' +
+          '<span class="entity-icon tone-' +
+          tone +
+          '">' +
+          (ICONS ? ICONS.renderUi("filter") : "") +
+          "</span>" +
+          '<div class="list-row-body">' +
+          '<div class="list-row-title">' +
           '<span class="status-dot ' +
           (r.enabled ? "online" : "") +
           '"></span><span>' +
           escapeHtml(r.name) +
-          "</span></h3>" +
-          '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px;">' +
-          '<span style="color:var(--text-tertiary);">包含关键词：</span>' +
+          "</span></div>" +
+          '<div class="list-row-meta">' +
+          "<span>包含关键词：</span>" +
           kwPills +
-          '<span style="color:var(--text-tertiary);margin-left:4px;">→</span>' +
+          "<span>→</span>" +
           (actionLabels[r.action] || escapeHtml(r.action)) +
-          "</div></div>" +
-          '<div style="display:flex;gap:6px;align-items:center;">' +
+          "</div></div></div>" +
+          '<div class="list-row-actions">' +
           '<label class="switch" title="启用或暂停"><input type="checkbox" class="rule-toggle-chk" data-id="' +
           escapeHtml(r.id) +
           '" ' +
@@ -3543,12 +3742,12 @@
           ' /><span class="switch-slider"></span></label>' +
           '<button type="button" class="btn btn-sm rule-btn-edit" data-id="' +
           escapeHtml(r.id) +
-          '">修改</button>' +
-          '<button type="button" class="btn btn-sm btn-icon btn-danger rule-btn-del" data-id="' +
+          '">编辑</button>' +
+          '<button type="button" class="btn btn-sm btn-icon btn-danger rule-btn-del" title="删除规则" aria-label="删除规则" data-id="' +
           escapeHtml(r.id) +
           '">' +
           SVGS.trash +
-          "</button></div></div></div>"
+          "</button></div></div>"
         );
       })
       .join("");
@@ -3578,7 +3777,11 @@
     box.querySelectorAll(".rule-btn-del").forEach(function (btn) {
       btn.addEventListener("click", async function () {
         const id = btn.getAttribute("data-id");
-        if (!window.confirm("确定删除这条规则吗？")) return;
+        const ok = await confirmAction({
+          title: "删除过滤规则",
+          message: "确定删除这条关键词过滤或升级规则吗？",
+        });
+        if (!ok) return;
         try {
           await apiFetch("/api/v1/rules/" + encodeURIComponent(id), { method: "DELETE" });
           showToast("规则已删除", "success");
@@ -3717,27 +3920,40 @@
     if (!box) return;
     if (!state.watchdogs.length) {
       box.innerHTML =
-        '<div class="empty-state" style="grid-column:1/-1;">还没有添加看门狗任务。你可以点右上角「+ 快捷创建：每日备份检查」立刻体验！</div>';
+        '<div style="grid-column:1/-1;">' +
+        renderEmptyStateHtml({
+          icon: "clock",
+          title: "还没有防失联看门狗任务",
+          desc: "点右上角「快捷创建：每日备份检查」立刻体验，定时脚本超时未报到时自动报警。",
+        }) +
+        "</div>";
       return;
     }
 
     const statusMap = {
       waiting_first_ping: '<span class="badge level-info">等待首次报到</span>',
       healthy: '<span class="badge level-success">按时报到正常</span>',
-      overdue: '<span class="badge level-critical">已超时失联！</span>',
+      overdue: '<span class="badge level-critical">已超时失联</span>',
       paused: '<span class="badge">已暂停</span>',
     };
 
     box.innerHTML = state.watchdogs
       .map(function (wd) {
         const pingUrl = wd.ping_url || window.location.origin + "/ping/" + wd.slug;
+        const tone = wd.status === "overdue" ? "danger" : wd.status === "healthy" ? "success" : "info";
         return (
           '<div class="channel-card ' +
           (wd.enabled ? "" : "disabled") +
           '">' +
           "<div>" +
           '<div class="channel-card-top">' +
-          "<div>" +
+          '<div class="entity-title-row">' +
+          '<span class="entity-icon tone-' +
+          tone +
+          '">' +
+          (ICONS ? ICONS.renderUi("clock") : "") +
+          "</span>" +
+          '<div style="min-width:0;">' +
           '<h3 class="channel-name">' +
           escapeHtml(wd.name) +
           "</h3>" +
@@ -3745,10 +3961,10 @@
           (statusMap[wd.status] || escapeHtml(wd.status)) +
           '<span class="badge">' +
           escapeHtml(formatIntervalFriendly(wd.interval_seconds)) +
-          "检查一次</span></div></div>" +
+          "检查一次</span></div></div></div>" +
           '<button type="button" class="btn btn-sm btn-icon btn-danger wd-btn-del" data-id="' +
           escapeHtml(wd.id) +
-          '" title="删除">' +
+          '" title="删除" aria-label="删除">' +
           SVGS.trash +
           "</button></div>" +
           '<div style="margin-top:10px;font-size:12px;color:var(--text-tertiary);">' +
@@ -3763,12 +3979,12 @@
           escapeHtml(pingUrl) +
           '">复制网址</button></div></div>' +
           '<div class="channel-actions">' +
-          '<button type="button" class="btn btn-sm btn-primary wd-btn-ping" data-id="' +
+          '<button type="button" class="btn btn-sm btn-subtle wd-btn-ping" data-id="' +
           escapeHtml(wd.id) +
           '">模拟报到一次</button>' +
           '<button type="button" class="btn btn-sm wd-btn-edit" data-id="' +
           escapeHtml(wd.id) +
-          '">修改周期</button></div></div>'
+          '">编辑</button></div></div>'
         );
       })
       .join("");
@@ -3803,7 +4019,11 @@
 
     box.querySelectorAll(".wd-btn-del").forEach(function (b) {
       b.addEventListener("click", async function () {
-        if (!window.confirm("确定删除这个看门狗任务吗？")) return;
+        const ok = await confirmAction({
+          title: "删除看门狗任务",
+          message: "确定删除这个防失联看门狗任务吗？",
+        });
+        if (!ok) return;
         try {
           await apiFetch("/api/v1/watchdogs/" + encodeURIComponent(b.getAttribute("data-id")), {
             method: "DELETE",
@@ -3904,7 +4124,8 @@
   const WATCHER_SCENARIO_TEMPLATES = [
     {
       id: "price",
-      icon: "🛒",
+      iconKey: "shoppingBag",
+      tone: "warning",
       title: "盯商品降价 / 补货",
       sub: "降价或有货时自动发手机",
       watcher_type: "webpage",
@@ -3917,7 +4138,8 @@
     },
     {
       id: "notice",
-      icon: "📢",
+      iconKey: "megaphone",
+      tone: "info",
       title: "盯学校 / 官网新通知",
       sub: "出了新公告或录取名单就报",
       watcher_type: "webpage",
@@ -3930,7 +4152,8 @@
     },
     {
       id: "gpu",
-      icon: "🎮",
+      iconKey: "cpu",
+      tone: "success",
       title: "实验室显卡空了叫我",
       sub: "显存空出后第一时间抢卡",
       watcher_type: "gpu_idle",
@@ -3945,7 +4168,8 @@
     },
     {
       id: "images",
-      icon: "🖼️",
+      iconKey: "image",
+      tone: "brand",
       title: "文件夹有新图自动发手机",
       sub: "新截图或渲染图带原图推送",
       watcher_type: "file_dir",
@@ -3959,7 +4183,8 @@
     },
     {
       id: "logs",
-      icon: "📄",
+      iconKey: "fileText",
+      tone: "danger",
       title: "软件出报错了通知我",
       sub: "盯日志文件，崩溃立刻告警",
       watcher_type: "log_stream",
@@ -3974,7 +4199,8 @@
     },
     {
       id: "api",
-      icon: "📊",
+      iconKey: "barChart",
+      tone: "info",
       title: "盯数据接口里的数字",
       sub: "一键读取字段，点一下就能盯",
       watcher_type: "json_api",
@@ -4026,7 +4252,13 @@
     if (!box) return;
     if (!state.watchers.length) {
       box.innerHTML =
-        '<div class="empty-state" style="grid-column:1/-1;">还没有添加自动盯梢任务。点右上角「新建盯梢任务」，套用模板就能盯网页降价、官网通知、显卡空闲、文件夹新图或软件报错！</div>';
+        '<div style="grid-column:1/-1;">' +
+        renderEmptyStateHtml({
+          icon: "activity",
+          title: "还没有自动盯梢任务",
+          desc: "点右上角「新建盯梢任务」，套用模板即可盯网页降价、官网通知、显卡空闲、文件夹新图或软件报错。",
+        }) +
+        "</div>";
       return;
     }
 
@@ -4058,7 +4290,9 @@
           '">' +
           "<div>" +
           '<div class="channel-card-top">' +
-          "<div>" +
+          '<div class="entity-title-row">' +
+          renderWatcherBadge(w.watcher_type) +
+          '<div style="min-width:0;">' +
           '<h3 class="channel-name">' +
           '<span class="status-dot ' +
           (w.enabled ? "online" : "") +
@@ -4072,7 +4306,7 @@
           (stMap[w.status] || '<span class="badge">' + escapeHtml(w.status) + "</span>") +
           '<span class="badge">' +
           escapeHtml(formatIntervalFriendly(w.interval_seconds)) +
-          "</span></div></div>" +
+          "</span></div></div></div>" +
           '<label class="switch" title="启用或暂停自动盯梢任务">' +
           '<input type="checkbox" class="wat-toggle-chk" data-id="' +
           escapeHtml(w.id) +
@@ -4105,16 +4339,16 @@
           '" style="display:none;"></div>' +
           "</div>" +
           '<div class="channel-actions">' +
-          '<button type="button" class="btn btn-sm btn-primary wat-btn-check" data-id="' +
+          '<button type="button" class="btn btn-sm btn-subtle wat-btn-check" data-id="' +
           escapeHtml(w.id) +
           '">立即试跑</button>' +
           '<div style="display:flex;gap:6px;">' +
           '<button type="button" class="btn btn-sm wat-btn-edit" data-id="' +
           escapeHtml(w.id) +
-          '">修改</button>' +
+          '">编辑</button>' +
           '<button type="button" class="btn btn-sm btn-icon btn-danger wat-btn-del" data-id="' +
           escapeHtml(w.id) +
-          '" title="删除">' +
+          '" title="删除" aria-label="删除">' +
           SVGS.trash +
           "</button></div></div></div>"
         );
@@ -4192,7 +4426,11 @@
 
     box.querySelectorAll(".wat-btn-del").forEach(function (btn) {
       btn.addEventListener("click", async function () {
-        if (!window.confirm("确定删除这个自动盯梢任务吗？")) return;
+        const ok = await confirmAction({
+          title: "删除自动盯梢任务",
+          message: "确定删除这个自动盯梢任务吗？",
+        });
+        if (!ok) return;
         try {
           await apiFetch("/api/v1/watchers/" + encodeURIComponent(btn.getAttribute("data-id")), {
             method: "DELETE",
@@ -4564,7 +4802,7 @@
         WATCHER_SCENARIO_TEMPLATES.map(function (tpl) {
           return (
             '<button type="button" class="scenario-tpl-btn" data-wattpl="' + escapeHtml(tpl.id) + '">' +
-            '<span class="scenario-tpl-icon">' + tpl.icon + "</span>" +
+            renderTemplateBadge(tpl.iconKey, tpl.tone) +
             '<span class="scenario-tpl-title">' + escapeHtml(tpl.title) + "</span>" +
             '<span class="scenario-tpl-sub">' + escapeHtml(tpl.sub) + "</span>" +
             "</button>"
@@ -4777,12 +5015,15 @@
     slot.style.display = "";
     slot.innerHTML =
       '<div class="unverified-sender-banner">' +
-      '<div class="unverified-sender-text">' +
-      "👋 刚刚收到来自「" +
+      '<div class="unverified-sender-text" style="display:flex;align-items:center;gap:8px;">' +
+      '<span class="entity-icon sm tone-warning">' +
+      SVGS.bellRing +
+      "</span>" +
+      "<span>刚刚收到来自「" +
       escapeHtml(displayName) +
       "」的消息：“" +
       escapeHtml(sampleText) +
-      "” —— 这是你本人吗？" +
+      "” —— 这是你本人吗？</span>" +
       "</div>" +
       '<button type="button" class="btn btn-primary btn-sm" data-trust-bridge="' +
       escapeHtml(bridgeKey) +
@@ -4979,7 +5220,7 @@
       "个人微信官方 ClawBot 扫码绑定",
       '<div class="qr-modal-box">' +
         '<div style="font-size:12.5px;color:var(--text-secondary);max-width:420px;">请用手机打开 <strong>微信 → 扫一扫</strong> 扫描下方本地生成的二维码并点确认授权（需先在微信「设置 → 插件」中开启微信 ClawBot）。</div>' +
-        '<div class="qr-svg-frame" id="wechat-qr-frame"><span style="color:#52525b;font-size:12px;">正在向微信服务器申请登录码...</span></div>' +
+        '<div class="qr-svg-frame" id="wechat-qr-frame"><span class="qr-frame-msg">正在向微信服务器申请登录码...</span></div>' +
         '<div class="qr-status-pill" id="wechat-qr-status-pill">准备中...</div>' +
         '<div id="wechat-qr-fallback-url" style="display:none;width:100%;max-width:440px;">' +
         '<div class="input-with-btn"><input type="text" class="input mono" id="wechat-qr-raw-input" readonly style="font-size:11px;height:30px;" />' +
@@ -5003,7 +5244,7 @@
     const fbRow = $("wechat-qr-fallback-url");
     if (!frame || !pill) return;
 
-    frame.innerHTML = '<span style="color:#52525b;font-size:12px;">正在获取微信登录二维码...</span>';
+    frame.innerHTML = '<span class="qr-frame-msg">正在获取微信登录二维码...</span>';
     pill.className = "qr-status-pill";
     pill.textContent = "申请登录码中...";
 
@@ -5031,7 +5272,7 @@
         if (svgStr) {
           frame.innerHTML = svgStr;
         } else {
-          frame.innerHTML = '<span style="color:#b91c1c;font-size:12px;">二维码内容过长，请复制下方链接在微信打开</span>';
+          frame.innerHTML = '<span class="qr-frame-err">二维码内容过长，请复制下方链接在微信打开</span>';
         }
       }
 
@@ -5095,7 +5336,7 @@
       state.wechatQrPollTimer = setTimeout(pollOnce, 2000);
     } catch (err) {
       frame.innerHTML =
-        '<span style="color:#b91c1c;font-size:12px;padding:12px;">' +
+        '<span class="qr-frame-err">' +
         escapeHtml(err.message) +
         "</span>";
       pill.className = "qr-status-pill error";
@@ -6004,7 +6245,8 @@
   const RUNBOOK_SCENARIO_TEMPLATES = [
     {
       id: "docker",
-      icon: "🐳",
+      iconKey: "box",
+      tone: "info",
       title: "重启某个 Docker 容器",
       sub: "服务卡死时一键重启容器",
       action_type: "exec_argv",
@@ -6015,7 +6257,8 @@
     },
     {
       id: "http",
-      icon: "🌐",
+      iconKey: "globe",
+      tone: "brand",
       title: "访问某个重启网址",
       sub: "调用内部 HTTP 接口重启服务",
       action_type: "http_request",
@@ -6027,7 +6270,8 @@
     },
     {
       id: "cache",
-      icon: "🧹",
+      iconKey: "broom",
+      tone: "warning",
       title: "清理临时缓存文件夹",
       sub: "磁盘爆满时清理临时目录",
       action_type: "exec_argv",
@@ -6038,7 +6282,8 @@
     },
     {
       id: "script",
-      icon: "⚙️",
+      iconKey: "wrench",
+      tone: "neutral",
       title: "运行指定重启脚本",
       sub: "执行你提前写好的恢复脚本",
       action_type: "exec_argv",
@@ -6063,7 +6308,13 @@
     if (!box) return;
     if (!state.runbooks.length) {
       box.innerHTML =
-        '<div class="empty-state" style="grid-column:1/-1;">还没有添加允许执行的修复命令。点右上角「添加修复命令」，提前录入如“重启某个 Docker 容器”或“访问某个重启网址”后，就能配合 AI 或在聊天框发「修复 动作名」使用。</div>';
+        '<div style="grid-column:1/-1;">' +
+        renderEmptyStateHtml({
+          icon: "wrench",
+          title: "还没有预设修复命令",
+          desc: "点右上角「添加修复命令」，提前录入如重启 Docker 容器或调用内部重启接口后，即可配合 AI 推荐执行。",
+        }) +
+        "</div>";
       return;
     }
 
@@ -6081,7 +6332,13 @@
           '">' +
           "<div>" +
           '<div class="channel-card-top">' +
-          "<div>" +
+          '<div class="entity-title-row">' +
+          '<span class="entity-icon tone-' +
+          (isHttp ? "brand" : "neutral") +
+          '">' +
+          (ICONS ? ICONS.renderUi(isHttp ? "globe" : "terminal") : "") +
+          "</span>" +
+          '<div style="min-width:0;">' +
           '<h3 class="channel-name">' +
           '<span class="status-dot ' +
           (rb.enabled ? "online" : "") +
@@ -6093,7 +6350,7 @@
           '<span class="badge level-info">' + (isHttp ? "访问网页接口 (HTTP)" : "本机固定命令") + "</span>" +
           (rb.require_approval ? '<span class="badge level-warning">需手机批准</span>' : '<span class="badge">免审批</span>') +
           (rb.verify_url ? '<span class="badge level-success">执行后自动检查恢复</span>' : "") +
-          "</div></div>" +
+          "</div></div></div>" +
           '<label class="switch" title="启用或暂停这条修复命令">' +
           '<input type="checkbox" class="rb-toggle-chk" data-id="' +
           escapeHtml(rb.id) +
@@ -6111,16 +6368,16 @@
           '<div class="rb-exec-out" data-id="' + escapeHtml(rb.id) + '" style="display:none;"></div>' +
           "</div>" +
           '<div class="channel-actions">' +
-          '<button type="button" class="btn btn-sm btn-primary rb-btn-exec" data-id="' +
+          '<button type="button" class="btn btn-sm btn-subtle rb-btn-exec" data-id="' +
           escapeHtml(rb.id) +
           '">手动试运行</button>' +
           '<div style="display:flex;gap:6px;">' +
           '<button type="button" class="btn btn-sm rb-btn-edit" data-id="' +
           escapeHtml(rb.id) +
-          '">修改</button>' +
+          '">编辑</button>' +
           '<button type="button" class="btn btn-sm btn-icon btn-danger rb-btn-del" data-id="' +
           escapeHtml(rb.id) +
-          '" title="删除">' +
+          '" title="删除" aria-label="删除">' +
           SVGS.trash +
           "</button></div></div></div>"
         );
@@ -6149,7 +6406,13 @@
       btn.addEventListener("click", async function () {
         const id = btn.getAttribute("data-id");
         const rb = state.runbooks.find(function (x) { return x.id === id; });
-        if (!window.confirm("确定要手动运行修复命令「" + (rb ? rb.name : id) + "」吗？")) return;
+        const ok = await confirmAction({
+          title: "确认运行修复命令",
+          message: "确定要立即手动运行修复命令「" + (rb ? rb.name : id) + "」吗？",
+          confirmText: "立即运行",
+          danger: false,
+        });
+        if (!ok) return;
         const outEl = box.querySelector('.rb-exec-out[data-id="' + id + '"]');
         btn.disabled = true;
         btn.textContent = "运行中...";
@@ -6165,7 +6428,7 @@
             if (res.exit_code !== null && res.exit_code !== undefined) metaBits.push("退出码 " + res.exit_code);
             if (res.http_status !== null && res.http_status !== undefined) metaBits.push("HTTP " + res.http_status);
             if (res.verify_status_code !== null && res.verify_status_code !== undefined) {
-              metaBits.push("恢复检查 " + res.verify_status_code + (res.verify_ok ? "✓" : "✗"));
+              metaBits.push("恢复检查 " + res.verify_status_code + (res.verify_ok ? " 通过" : " 异常"));
             }
             if (res.duration_ms !== undefined) metaBits.push(Math.round(res.duration_ms) + "ms");
             const logText = [res.stdout_tail, res.stderr_tail, res.error].filter(Boolean).join("\n");
@@ -6198,7 +6461,11 @@
 
     box.querySelectorAll(".rb-btn-del").forEach(function (btn) {
       btn.addEventListener("click", async function () {
-        if (!window.confirm("确定删除这条修复命令吗？")) return;
+        const ok = await confirmAction({
+          title: "删除修复命令",
+          message: "确定删除这条预设修复命令吗？",
+        });
+        if (!ok) return;
         try {
           await apiFetch("/api/v1/runbooks/" + encodeURIComponent(btn.getAttribute("data-id")), {
             method: "DELETE",
@@ -6234,7 +6501,7 @@
         RUNBOOK_SCENARIO_TEMPLATES.map(function (tpl) {
           return (
             '<button type="button" class="scenario-tpl-btn" data-rbtpl="' + escapeHtml(tpl.id) + '">' +
-            '<span class="scenario-tpl-icon">' + tpl.icon + "</span>" +
+            renderTemplateBadge(tpl.iconKey, tpl.tone) +
             '<span class="scenario-tpl-title">' + escapeHtml(tpl.title) + "</span>" +
             '<span class="scenario-tpl-sub">' + escapeHtml(tpl.sub) + "</span>" +
             "</button>"
@@ -6436,15 +6703,16 @@
       '<option value="">使用下方文本框里的内容</option>' +
       items
         .map(function (it) {
+          const displayTitle = cleanTitle(it.title);
           return (
             '<option value="' +
             escapeHtml(it.message_id) +
             '" data-title="' +
-            escapeHtml(it.title) +
+            escapeHtml(displayTitle) +
             '" data-content="' +
             escapeHtml(it.content) +
             '">' +
-            escapeHtml(it.title) +
+            escapeHtml(displayTitle) +
             "</option>"
           );
         })
@@ -6454,7 +6722,12 @@
   function renderAgentLogsList(logs) {
     const box = $("agent-logs-list");
     if (!logs.length) {
-      box.innerHTML = '<div class="empty-state">目前还没有分析记录，点上方「立即让 AI 帮我分析」即可体验。</div>';
+      box.innerHTML = renderEmptyStateHtml({
+        icon: "sparkles",
+        compact: true,
+        title: "暂无 AI 分析记录",
+        desc: "点击上方「立即让 AI 帮我分析」即可测试报错归因效果。",
+      });
       return;
     }
     box.innerHTML = logs
@@ -6520,7 +6793,8 @@
   const MCP_GUARD_TEMPLATES = [
     {
       id: "db",
-      icon: "🗄️",
+      iconKey: "database",
+      tone: "info",
       title: "保护数据库（删表/清空前先问我）",
       sub: "查询自动放行，删改数据先发手机确认",
       name: "数据库安全锁",
@@ -6544,7 +6818,8 @@
     },
     {
       id: "files",
-      icon: "📁",
+      iconKey: "folder",
+      tone: "warning",
       title: "保护电脑文件（删改重要文件先问我）",
       sub: "读文件直接放行，删改移动前问我",
       name: "文件操作安全锁",
@@ -6568,7 +6843,8 @@
     },
     {
       id: "shell",
-      icon: "💻",
+      iconKey: "terminal",
+      tone: "danger",
       title: "保护命令行（执行危险命令先问我）",
       sub: "AI 运行终端命令前先发手机确认",
       name: "命令行安全锁",
@@ -6600,7 +6876,13 @@
     if (!box) return;
     if (!state.mcpUpstreams.length) {
       box.innerHTML =
-        '<div class="empty-state" style="grid-column:1/-1;">还没有添加要管住的 AI 插件。点右上角「添加一个要管住的 AI 插件 (MCP)」，给数据库、电脑文件、命令行插件加上安全锁，危险操作前先发手机问你！</div>';
+        '<div style="grid-column:1/-1;">' +
+        renderEmptyStateHtml({
+          icon: "shield",
+          title: "还没有添加 AI 插件安全锁",
+          desc: "给数据库、电脑文件或命令行插件加上安全锁，高危操作前先发手机由你确认。",
+        }) +
+        "</div>";
       return;
     }
 
@@ -6628,7 +6910,11 @@
           '">' +
           "<div>" +
           '<div class="channel-card-top">' +
-          "<div>" +
+          '<div class="entity-title-row">' +
+          '<span class="entity-icon tone-brand">' +
+          (ICONS ? ICONS.renderUi("shield") : "") +
+          "</span>" +
+          '<div style="min-width:0;">' +
           '<h3 class="channel-name">' +
           '<span class="status-dot ' +
           (up.enabled ? "online" : "") +
@@ -6639,7 +6925,7 @@
           '<span class="badge level-info">' + (isHttp ? "远程网络接口" : "本机运行") + "</span>" +
           "<code>" + escapeHtml(up.id) + "</code>" +
           '<span class="badge">规则 ' + (up.rules || []).length + " 条</span>" +
-          "</div></div>" +
+          "</div></div></div>" +
           '<label class="switch" title="启用或暂停这道安全锁">' +
           '<input type="checkbox" class="mcpup-toggle-chk" data-id="' +
           escapeHtml(up.id) +
@@ -6659,8 +6945,8 @@
           '<div class="channel-actions">' +
           '<button type="button" class="btn btn-sm mcpup-copy-cli" data-val="' + escapeHtml(localProxyCmd) + '">复制本机接入命令</button>' +
           '<div style="display:flex;gap:6px;">' +
-          '<button type="button" class="btn btn-sm mcpup-btn-edit" data-id="' + escapeHtml(up.id) + '">修改</button>' +
-          '<button type="button" class="btn btn-sm btn-icon btn-danger mcpup-btn-del" data-id="' + escapeHtml(up.id) + '" title="删除">' +
+          '<button type="button" class="btn btn-sm mcpup-btn-edit" data-id="' + escapeHtml(up.id) + '">编辑</button>' +
+          '<button type="button" class="btn btn-sm btn-icon btn-danger mcpup-btn-del" data-id="' + escapeHtml(up.id) + '" title="删除" aria-label="删除">' +
           SVGS.trash +
           "</button></div></div></div>"
         );
@@ -6706,7 +6992,11 @@
 
     box.querySelectorAll(".mcpup-btn-del").forEach(function (btn) {
       btn.addEventListener("click", async function () {
-        if (!window.confirm("确定删除这道 AI 插件安全锁吗？")) return;
+        const ok = await confirmAction({
+          title: "删除安全锁",
+          message: "确定删除这道 AI 插件安全锁吗？",
+        });
+        if (!ok) return;
         try {
           await apiFetch("/api/v1/mcp-guard/upstreams/" + encodeURIComponent(btn.getAttribute("data-id")), {
             method: "DELETE",
@@ -6768,7 +7058,7 @@
         MCP_GUARD_TEMPLATES.map(function (tpl) {
           return (
             '<button type="button" class="scenario-tpl-btn" data-uptpl="' + escapeHtml(tpl.id) + '">' +
-            '<span class="scenario-tpl-icon">' + tpl.icon + "</span>" +
+            renderTemplateBadge(tpl.iconKey, tpl.tone) +
             '<span class="scenario-tpl-title">' + escapeHtml(tpl.title) + "</span>" +
             '<span class="scenario-tpl-sub">' + escapeHtml(tpl.sub) + "</span>" +
             "</button>"
@@ -6988,8 +7278,12 @@
   function renderApprovalsList(records) {
     const box = $("approvals-list-container");
     if (!records.length) {
-      box.innerHTML =
-        '<div class="empty-state">目前没有待你确认的请求。想看看手机点按钮确认或验证码表单回填是什么样子，可以点右上角「发一条模拟审批试试」！</div>';
+      box.innerHTML = renderEmptyStateHtml({
+        icon: "shieldCheck",
+        compact: true,
+        title: "暂无待你确认的请求",
+        desc: "点右上角「发模拟审批」可立即体验手机审批按钮和验证码表单回填。",
+      });
       return;
     }
 
@@ -7131,12 +7425,19 @@
             submittedHtml +
             "</div>";
 
+        const tone = isPending ? "warning" : rec.status === "approved" ? "success" : rec.status === "rejected" ? "danger" : "neutral";
         return (
-          '<div class="channel-card">' +
-          '<div class="channel-card-top">' +
-          "<div>" +
+          '<div class="approval-card">' +
+          '<div class="approval-card-head">' +
+          '<div class="entity-title-row">' +
+          '<span class="entity-icon tone-' +
+          tone +
+          '">' +
+          (ICONS ? ICONS.renderUi(isPending ? "shieldAlert" : "shieldCheck") : "") +
+          "</span>" +
+          '<div style="min-width:0;">' +
           '<h3 class="channel-name">' +
-          escapeHtml(rec.title) +
+          escapeHtml(cleanTitle(rec.title)) +
           "</h3>" +
           '<div class="channel-meta">' +
           "发起人 <strong>" +
@@ -7145,7 +7446,7 @@
           escapeHtml(formatTime(rec.created_at)) +
           (inputFields.length ? ' · <span class="badge level-info">含表单回填</span>' : "") +
           (attachTokens.length ? ' · <span class="badge">附图 ' + attachTokens.length + "</span>" : "") +
-          "</div></div>" +
+          "</div></div></div>" +
           '<span class="badge status-' +
           escapeHtml(rec.status) +
           '">' +
@@ -7156,7 +7457,7 @@
           '<div style="font-size:12px;"><a href="/approve/' +
           encodeURIComponent(rec.token) +
           '" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:4px;color:var(--info);text-decoration:none;">' +
-          "<span>点此预览你在手机上点开链接看到的卡片页面</span>" +
+          "<span>预览手机端审批页面</span>" +
           SVGS.external +
           "</a></div>" +
           actionHtml +
@@ -7477,7 +7778,7 @@
               levelBadge(it.level) +
               "</td>" +
               "<td><strong>" +
-              escapeHtml(it.title) +
+              escapeHtml(cleanTitle(it.title)) +
               "</strong>" +
               attBadge +
               topicBadge +
@@ -7608,7 +7909,7 @@
         escapeHtml(formatTime(item.created_at)) +
         "</span></div>" +
         '<h2 style="font-size:16px;font-weight:620;margin:0 0 12px;">' +
-        escapeHtml(item.title) +
+        escapeHtml(cleanTitle(item.title)) +
         "</h2>" +
         (item.url
           ? '<div style="margin-bottom:12px;font-size:12px;">跳转链接：<a href="' +
@@ -7787,8 +8088,12 @@
     const box = $("apptokens-list-container");
     if (!box) return;
     if (!state.appTokens.length) {
-      box.innerHTML =
-        '<div class="empty-state" style="padding:18px;">还没有生成软件独立通行密码。点右上角「生成一个新通行密码」，给不同的脚本或程序单独发一把密码，随时可以限速或停用！</div>';
+      box.innerHTML = renderEmptyStateHtml({
+        icon: "key",
+        compact: true,
+        title: "还没有软件独立通行密码",
+        desc: "点右上角「生成通行密码」，给不同脚本或程序单独发一把密码，可随时限速或停用。",
+      });
       return;
     }
 
@@ -7796,26 +8101,29 @@
       .map(function (t) {
         const rlText = Number(t.rate_limit_per_minute || 0) > 0 ? t.rate_limit_per_minute + " 次/分" : "不限速";
         return (
-          '<div class="channel-card ' +
+          '<div class="list-row-card ' +
           (t.enabled ? "" : "disabled") +
           '">' +
-          '<div class="channel-card-top">' +
-          "<div>" +
-          '<h3 class="channel-name">' +
+          '<div class="list-row-main">' +
+          '<span class="entity-icon tone-brand">' +
+          (ICONS ? ICONS.renderUi("key") : "") +
+          "</span>" +
+          '<div class="list-row-body">' +
+          '<div class="list-row-title">' +
           '<span class="status-dot ' +
           (t.enabled ? "online" : "") +
           '"></span><span>' +
           escapeHtml(t.name) +
           "</span> <code>" +
           escapeHtml(t.token) +
-          "</code></h3>" +
-          '<div class="channel-meta">' +
+          "</code></div>" +
+          '<div class="list-row-meta">' +
           (t.default_profile ? '<span class="badge level-info">默认分组: ' + escapeHtml(t.default_profile) + "</span>" : "") +
           '<span class="badge">限速: ' + escapeHtml(rlText) + "</span>" +
           '<span class="badge">累计使用: ' + Number(t.total_calls || 0) + " 次</span>" +
           (t.last_used_at ? "<span>最近使用: " + escapeHtml(formatTime(t.last_used_at)) + "</span>" : "<span>尚未使用</span>") +
-          "</div></div>" +
-          '<div style="display:flex;gap:6px;align-items:center;">' +
+          "</div></div></div>" +
+          '<div class="list-row-actions">' +
           '<label class="switch" title="启用或停用这把通行密码">' +
           '<input type="checkbox" class="atok-toggle-chk" data-id="' +
           escapeHtml(t.id) +
@@ -7824,12 +8132,12 @@
           ' /><span class="switch-slider"></span></label>' +
           '<button type="button" class="btn btn-sm atok-btn-edit" data-id="' +
           escapeHtml(t.id) +
-          '">修改</button>' +
+          '">编辑</button>' +
           '<button type="button" class="btn btn-sm btn-icon btn-danger atok-btn-del" data-id="' +
           escapeHtml(t.id) +
-          '" title="作废并删除">' +
+          '" title="作废并删除" aria-label="作废并删除">' +
           SVGS.trash +
-          "</button></div></div></div>"
+          "</button></div></div>"
         );
       })
       .join("");
@@ -7860,7 +8168,12 @@
 
     box.querySelectorAll(".atok-btn-del").forEach(function (btn) {
       btn.addEventListener("click", async function () {
-        if (!window.confirm("确定作废并删除这把通行密码吗？使用它的外部程序将立即失效。")) return;
+        const ok = await confirmAction({
+          title: "作废独立通行密码",
+          message: "确定作废并删除这把通行密码吗？使用它的外部程序将立即失效。",
+          confirmText: "作废并删除",
+        });
+        if (!ok) return;
         try {
           await apiFetch("/api/v1/app-tokens/" + encodeURIComponent(btn.getAttribute("data-id")), {
             method: "DELETE",
@@ -8300,8 +8613,12 @@
     syncSmtpRelayNoUpstreamGuide();
 
     if (!state.smtpRelayAccounts.length) {
-      box.innerHTML =
-        '<div class="empty-state" style="padding:20px;">还没有给软件分配独立密码。点右上角「新建独立密码」，给群晖 NAS、博客或脚本各发一套专属密码，哪个泄密就关哪个！</div>';
+      box.innerHTML = renderEmptyStateHtml({
+        icon: "key",
+        compact: true,
+        title: "还没有软件独立发信密码",
+        desc: "点右上角「新建独立密码」，给群晖 NAS、博客或脚本各发一套专属密码，单点泄露随时停用。",
+      });
       return;
     }
 
@@ -8317,12 +8634,15 @@
           : 0;
 
         return (
-          '<div class="channel-card ' +
+          '<div class="list-row-card ' +
           (acc.enabled ? "" : "disabled") +
           '">' +
-          '<div class="channel-card-top">' +
-          "<div>" +
-          '<h3 class="channel-name">' +
+          '<div class="list-row-main">' +
+          '<span class="entity-icon tone-info">' +
+          (ICONS ? ICONS.renderUi("key") : "") +
+          "</span>" +
+          '<div class="list-row-body">' +
+          '<div class="list-row-title">' +
           '<span class="status-dot ' +
           (acc.enabled ? "online" : "") +
           '"></span>' +
@@ -8334,8 +8654,8 @@
           '">' +
           (acc.enabled ? "已启用" : "已停用") +
           "</span>" +
-          "</h3>" +
-          '<div class="channel-meta">' +
+          "</div>" +
+          '<div class="list-row-meta">' +
           "<span>用户名 <code>" +
           escapeHtml(acc.username) +
           "</code></span>" +
@@ -8361,8 +8681,8 @@
               Number(acc.total_failed) +
               "</span>"
             : "") +
-          "</div></div>" +
-          '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">' +
+          "</div></div></div>" +
+          '<div class="list-row-actions">' +
           '<label class="switch" title="启用或停用这套独立密码">' +
           '<input type="checkbox" class="sra-toggle-chk" data-id="' +
           escapeHtml(acc.id) +
@@ -8374,11 +8694,13 @@
           '">换新密码</button>' +
           '<button type="button" class="btn btn-sm sra-btn-edit" data-id="' +
           escapeHtml(acc.id) +
-          '">设置</button>' +
-          '<button type="button" class="btn btn-sm btn-danger sra-btn-del" data-id="' +
+          '">编辑</button>' +
+          '<button type="button" class="btn btn-sm btn-icon btn-danger sra-btn-del" data-id="' +
           escapeHtml(acc.id) +
-          '">删除</button>' +
-          "</div></div></div>"
+          '" title="删除独立密码" aria-label="删除独立密码">' +
+          SVGS.trash +
+          "</button>" +
+          "</div></div>"
         );
       })
       .join("");
@@ -8405,15 +8727,13 @@
         const id = btn.getAttribute("data-id");
         const acc = state.smtpRelayAccounts.find(function (x) { return x.id === id; });
         if (!acc) return;
-        if (
-          !window.confirm(
-            "确定给「" +
-              acc.name +
-              "」换一套新密码吗？旧密码会立刻失效，不影响其他软件。"
-          )
-        ) {
-          return;
-        }
+        const ok = await confirmAction({
+          title: "更换独立密码",
+          message: "确定给「" + acc.name + "」换一套新密码吗？旧密码会立刻失效，不影响其他软件。",
+          confirmText: "确认换新密码",
+          danger: false,
+        });
+        if (!ok) return;
         btn.disabled = true;
         try {
           const res = await apiFetch(
@@ -8446,13 +8766,11 @@
         const id = btn.getAttribute("data-id");
         const acc = state.smtpRelayAccounts.find(function (x) { return x.id === id; });
         const label = acc ? acc.name : "这套独立密码";
-        if (
-          !window.confirm(
-            "确定删除「" + label + "」吗？使用这套密码的软件将立刻无法继续发信。"
-          )
-        ) {
-          return;
-        }
+        const ok = await confirmAction({
+          title: "删除独立密码",
+          message: "确定删除「" + label + "」吗？使用这套密码的软件将立刻无法继续发信。",
+        });
+        if (!ok) return;
         try {
           await apiFetch("/api/v1/smtp-relay/accounts/" + encodeURIComponent(id), {
             method: "DELETE",
@@ -8792,7 +9110,13 @@
 
     if (!state.smtpRelayUpstreams.length) {
       box.innerHTML =
-        '<div class="empty-state" style="grid-column:1/-1;">还没有添加真实发件邮箱。点右上角「添加发件邮箱」（支持 QQ、163、企业邮、Gmail、Resend 一键预设），或直接点「从已有接收方式导入」！</div>';
+        '<div style="grid-column:1/-1;">' +
+        renderEmptyStateHtml({
+          icon: "mail",
+          title: "还没有添加真实发件邮箱",
+          desc: "点右上角「添加发件邮箱」（支持 QQ、163、企业邮、Gmail、Resend 一键预设），或从已有接收方式直接导入。",
+        }) +
+        "</div>";
       return;
     }
 
@@ -8819,7 +9143,11 @@
           '">' +
           "<div>" +
           '<div class="channel-card-top">' +
-          "<div>" +
+          '<div class="entity-title-row">' +
+          '<span class="entity-icon tone-neutral">' +
+          (ICONS ? ICONS.renderUi("mail") : "") +
+          "</span>" +
+          '<div style="min-width:0;">' +
           '<h3 class="channel-name">' +
           '<span class="status-dot ' +
           dotCls +
@@ -8834,7 +9162,7 @@
           '<span class="badge">' +
           escapeHtml(formatSmtpUpstreamSecurityLabel(u.security)) +
           "</span>" +
-          "</div></div>" +
+          "</div></div></div>" +
           '<label class="switch" title="启用或暂停此发件邮箱">' +
           '<input type="checkbox" class="sru-toggle-chk" data-id="' +
           escapeHtml(u.id) +
@@ -8857,16 +9185,18 @@
           statusLine +
           "</div></div>" +
           '<div class="channel-actions">' +
-          '<button type="button" class="btn btn-sm sru-btn-test" data-id="' +
+          '<button type="button" class="btn btn-sm btn-subtle sru-btn-test" data-id="' +
           escapeHtml(u.id) +
           '">测连接</button>' +
           '<div style="display:flex;gap:6px;">' +
           '<button type="button" class="btn btn-sm sru-btn-edit" data-id="' +
           escapeHtml(u.id) +
           '">编辑</button>' +
-          '<button type="button" class="btn btn-sm btn-danger sru-btn-del" data-id="' +
+          '<button type="button" class="btn btn-sm btn-icon btn-danger sru-btn-del" data-id="' +
           escapeHtml(u.id) +
-          '">删除</button>' +
+          '" title="删除发件邮箱" aria-label="删除发件邮箱">' +
+          SVGS.trash +
+          "</button>" +
           "</div></div></div>"
         );
       })
@@ -8929,7 +9259,11 @@
         const id = btn.getAttribute("data-id");
         const u = state.smtpRelayUpstreams.find(function (x) { return x.id === id; });
         const label = u ? u.name : "此发件邮箱";
-        if (!window.confirm("确定删除发件邮箱「" + label + "」吗？")) return;
+        const ok = await confirmAction({
+          title: "删除发件邮箱",
+          message: "确定删除发件邮箱「" + label + "」吗？",
+        });
+        if (!ok) return;
         try {
           await apiFetch("/api/v1/smtp-relay/upstreams/" + encodeURIComponent(id), {
             method: "DELETE",
@@ -9002,11 +9336,14 @@
       "</div>" +
       '<div class="form-group">' +
       '<label class="form-label" for="modal-sru-pass">授权码 / 密码</label>' +
+      '<div class="password-wrap">' +
       '<input type="password" class="input mono" id="modal-sru-pass" value="' +
       escapeHtml(isEdit ? existingUp.password || "" : "") +
       '" placeholder="' +
       (isEdit ? "保持 ******** 不改原密码，清空则清除密码" : "填邮箱设置里生成的授权码") +
       '" autocomplete="new-password" />' +
+      '<button type="button" class="pwd-eye-btn" data-toggle-pwd="modal-sru-pass" aria-label="显示或隐藏密码"></button>' +
+      "</div>" +
       "</div>" +
       '<div class="form-group full">' +
       '<label class="form-label" for="modal-sru-host">发件服务器地址 <span class="tag-required">必填</span></label>' +
@@ -9522,9 +9859,11 @@
         return;
       }
       if (ev.key === "Escape") {
+        if ($("confirm-backdrop") && $("confirm-backdrop").classList.contains("open")) { closeConfirmModal(false); return; }
         if ($("cmdk-backdrop") && $("cmdk-backdrop").classList.contains("open")) { closeCmdk(); return; }
         if ($("modal-backdrop").classList.contains("open")) { closeModal(); return; }
-        if ($("drawer-backdrop").classList.contains("open")) { closeDrawer(); }
+        if ($("drawer-backdrop").classList.contains("open")) { closeDrawer(); return; }
+        closeMobileSidebar();
         return;
       }
       if ($("cmdk-backdrop") && $("cmdk-backdrop").classList.contains("open")) {
@@ -9552,6 +9891,30 @@
       showToast("数据已刷新", "info");
     });
 
+    // Mobile Sidebar Drawer
+    if ($("btn-mobile-menu")) {
+      $("btn-mobile-menu").addEventListener("click", openMobileSidebar);
+    }
+    if ($("sidebar-backdrop")) {
+      $("sidebar-backdrop").addEventListener("click", closeMobileSidebar);
+    }
+
+    // Confirm Modal
+    if ($("btn-confirm-close")) {
+      $("btn-confirm-close").addEventListener("click", function () { closeConfirmModal(false); });
+    }
+    if ($("btn-confirm-cancel")) {
+      $("btn-confirm-cancel").addEventListener("click", function () { closeConfirmModal(false); });
+    }
+    if ($("btn-confirm-ok")) {
+      $("btn-confirm-ok").addEventListener("click", function () { closeConfirmModal(true); });
+    }
+    if ($("confirm-backdrop")) {
+      $("confirm-backdrop").addEventListener("click", function (ev) {
+        if (ev.target === $("confirm-backdrop")) closeConfirmModal(false);
+      });
+    }
+
     // Modal & Drawer close
     $("btn-modal-close").addEventListener("click", closeModal);
     $("modal-backdrop").addEventListener("click", function (ev) {
@@ -9569,16 +9932,21 @@
       $("btn-sse-pause").textContent = state.ssePaused ? "恢复刷新" : "暂停刷新";
     });
     $("btn-sse-clear").addEventListener("click", function () {
-      $("sse-event-list").innerHTML = '<div class="empty-state">列表已清空，新发出的通知会继续实时显示在这里。</div>';
+      $("sse-event-list").innerHTML = renderEmptyStateHtml({
+        icon: "inbox",
+        compact: true,
+        title: "列表已清空",
+        desc: "新发出的通知会继续实时显示在这里。",
+      });
     });
 
     // Channels controls
     $("btn-open-new-channel").addEventListener("click", function () {
       openChannelModal(null, null);
     });
-    document.querySelectorAll("#channel-category-tabs .seg-tab").forEach(function (tab) {
+    document.querySelectorAll("#channel-category-tabs .chip-tab, #channel-category-tabs .seg-tab").forEach(function (tab) {
       tab.addEventListener("click", function () {
-        document.querySelectorAll("#channel-category-tabs .seg-tab").forEach(function (t) {
+        document.querySelectorAll("#channel-category-tabs .chip-tab, #channel-category-tabs .seg-tab").forEach(function (t) {
           t.classList.remove("active");
         });
         tab.classList.add("active");
@@ -10017,9 +10385,9 @@
       }
     });
 
-    document.querySelectorAll("#pg-code-tabs .seg-tab").forEach(function (tab) {
+    document.querySelectorAll("#pg-code-tabs .chip-tab, #pg-code-tabs .seg-tab").forEach(function (tab) {
       tab.addEventListener("click", function () {
-        document.querySelectorAll("#pg-code-tabs .seg-tab").forEach(function (t) {
+        document.querySelectorAll("#pg-code-tabs .chip-tab, #pg-code-tabs .seg-tab").forEach(function (t) {
           t.classList.remove("active");
         });
         tab.classList.add("active");
@@ -10031,9 +10399,9 @@
       copyText($("pg-generated-code").textContent, "代码");
     });
 
-    document.querySelectorAll("#webhook-provider-tabs .seg-tab").forEach(function (tab) {
+    document.querySelectorAll("#webhook-provider-tabs .chip-tab, #webhook-provider-tabs .seg-tab").forEach(function (tab) {
       tab.addEventListener("click", function () {
-        document.querySelectorAll("#webhook-provider-tabs .seg-tab").forEach(function (t) {
+        document.querySelectorAll("#webhook-provider-tabs .chip-tab, #webhook-provider-tabs .seg-tab").forEach(function (t) {
           t.classList.remove("active");
         });
         tab.classList.add("active");
@@ -10059,9 +10427,9 @@
     });
 
     // Legacy Compat tabs
-    document.querySelectorAll("#compat-protocol-tabs .seg-tab").forEach(function (tab) {
+    document.querySelectorAll("#compat-protocol-tabs .chip-tab, #compat-protocol-tabs .seg-tab").forEach(function (tab) {
       tab.addEventListener("click", function () {
-        document.querySelectorAll("#compat-protocol-tabs .seg-tab").forEach(function (t) {
+        document.querySelectorAll("#compat-protocol-tabs .chip-tab, #compat-protocol-tabs .seg-tab").forEach(function (t) {
           t.classList.remove("active");
         });
         tab.classList.add("active");
@@ -10519,12 +10887,6 @@
         showToast("已填入命令模板", "info");
       });
     });
-    $("btn-toggle-ag-key").addEventListener("click", function () {
-      const inp = $("ag-api-key");
-      const next = inp.type === "password" ? "text" : "password";
-      inp.type = next;
-      $("btn-toggle-ag-key").textContent = next === "password" ? "显示" : "隐藏";
-    });
     $("form-agent-config").addEventListener("submit", async function (ev) {
       ev.preventDefault();
       const dirs = $("ag-log-dirs")
@@ -10621,9 +10983,9 @@
     $("btn-refresh-agent-logs").addEventListener("click", loadAgentLogs);
 
     // MCP & Approvals controls
-    document.querySelectorAll("#mcp-client-tabs .seg-tab").forEach(function (tab) {
+    document.querySelectorAll("#mcp-client-tabs .chip-tab, #mcp-client-tabs .seg-tab").forEach(function (tab) {
       tab.addEventListener("click", function () {
-        document.querySelectorAll("#mcp-client-tabs .seg-tab").forEach(function (t) {
+        document.querySelectorAll("#mcp-client-tabs .chip-tab, #mcp-client-tabs .seg-tab").forEach(function (t) {
           t.classList.remove("active");
         });
         tab.classList.add("active");
@@ -10861,18 +11223,12 @@
       loadHistory();
     });
 
-    $("btn-sec-toggle-key").addEventListener("click", function () {
-      const inp = $("sec-api-key");
-      const next = inp.type === "password" ? "text" : "password";
-      inp.type = next;
-      $("btn-sec-toggle-key").textContent = next === "password" ? "显示" : "隐藏";
-    });
     $("btn-sec-gen-key").addEventListener("click", function () {
       const newKey = generateStrongRandomKey();
       const inp = $("sec-api-key");
       inp.type = "text";
       inp.value = newKey;
-      $("btn-sec-toggle-key").textContent = "隐藏";
+      syncPasswordEyeButton($("btn-sec-toggle-key"), inp);
       copyText(newKey, "随机生成的密码");
     });
     $("form-security-settings").addEventListener("submit", async function (ev) {
@@ -11077,7 +11433,12 @@
     }
     if ($("btn-sr-logs-clear")) {
       $("btn-sr-logs-clear").addEventListener("click", async function () {
-        if (!window.confirm("确定清空所有发信记录吗？清空后无法恢复。")) return;
+        const ok = await confirmAction({
+          title: "清空发信记录",
+          message: "确定清空所有发信记录吗？清空后无法恢复。",
+          confirmText: "确认清空",
+        });
+        if (!ok) return;
         try {
           await apiFetch("/api/v1/smtp-relay/logs", { method: "DELETE" });
           state.smtpRelayLogsOffset = 0;
@@ -11113,6 +11474,7 @@
     }
     initDesktopBridge();
     updateAuthButtonUI();
+    initPasswordEyeToggles(document);
     bindGlobalEvents();
     if (urlParams.get("nosse") === "1") {
       setSSEIndicator("online", "实时同步中");

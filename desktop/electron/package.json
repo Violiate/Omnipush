@@ -1,6 +1,6 @@
 {
   "name": "omnipush-desktop",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "OmniPush Universal Notification, Remote Approval & AI Diagnostic Desktop Client (Electron Shell)",
   "main": "main.js",
   "private": true,
