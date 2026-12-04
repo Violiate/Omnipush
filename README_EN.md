@@ -461,6 +461,12 @@ python -m unittest discover -s tests -v
 
 ---
 
+## 🙏 Community & Links
+
+- **[LINUX DO](https://linux.do)** — Thanks to the LINUX DO open-source developer community for feedback and support.
+
+---
+
 <div align="center">
 
 **If OmniPush saved you from babysitting a training job at 3 AM or blocked a rogue AI database delete, please give it a ⭐ Star!**
